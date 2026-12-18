@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/AppLock.h"
+#include "core/PictureStrip.h"
+#include "db/Database.h"
 #include "db/DerivedStore.h"
 #include "db/LibraryStore.h"
 
@@ -111,6 +113,11 @@ private slots:
         QVERIFY(poster.open(QIODevice::WriteOnly));
         poster.write("RIFF-fake-webp");
         poster.close();
+        QFile strip(QFile::decodeName(
+            PictureStrip::file(old_.data() / "thumbnails", taggedVideo_).c_str()));
+        QVERIFY(strip.open(QIODevice::WriteOnly));
+        strip.write(PictureStrip::pack({{0, "one"}, {9000, "two"}}));
+        strip.close();
 
         QSettings settings(QString::fromStdString((old_.config() / "settings.ini").native()),
                            QSettings::IniFormat);
@@ -194,6 +201,16 @@ private slots:
         QCOMPARE(derived.mediaInfo().value(taggedVideo_).durationMs, 61000);
         QVERIFY(std::filesystem::exists(fresh.data() / "thumbnails" /
                                         (std::to_string(taggedVideo_) + ".webp")));
+        QFile strip(QFile::decodeName(
+            PictureStrip::file(fresh.data() / "thumbnails", taggedVideo_).c_str()));
+        QVERIFY(strip.open(QIODevice::ReadOnly));
+        QCOMPARE(PictureStrip::times(strip), (QList<qint64>{0, 9000}));
+        // The extra tables of the backup don't end up in the library.
+        Database library(fresh.data() / "library.db", Database::Mode::ReadOnly);
+        Statement extra =
+            library.prepare("SELECT count(*) FROM sqlite_master WHERE name LIKE 'backup_%'");
+        QVERIFY(extra.step());
+        QCOMPARE(extra.integer(0), 0);
     }
 
     void keepsWhatItReplaces()

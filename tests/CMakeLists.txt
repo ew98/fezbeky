@@ -6,6 +6,8 @@ function(fezbeky_test NAME)
     set_tests_properties(${NAME} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 
+find_package(WebP CONFIG REQUIRED)
+
 fezbeky_test(TestNetworkGuard)
 fezbeky_test(TestAppPaths)
 fezbeky_test(TestMessageChannel)
@@ -39,15 +41,17 @@ add_dependencies(TestLibraryService fezbeky-worker)
 fezbeky_test(TestBackup fezbeky_library)
 target_compile_definitions(TestBackup PRIVATE FEZBEKY_PROGRAM="$<TARGET_FILE:fezbeky>")
 add_dependencies(TestBackup fezbeky)
-fezbeky_test(TestLibraryView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2)
+fezbeky_test(TestLibraryView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestLibraryView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
 target_compile_definitions(TestLibraryView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestFolderPicker Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(TestFolderPicker PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
-fezbeky_test(TestPlayerView fezbeky_player_client Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES)
+fezbeky_test(TestPlayerView fezbeky_player_client Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES
+             WebP::webp)
 target_sources(TestPlayerView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerController.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/VideoItem.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/VideoItem.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
 target_compile_definitions(TestPlayerView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerView fezbeky-player)

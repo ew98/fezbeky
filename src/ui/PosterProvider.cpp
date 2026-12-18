@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "ui/PosterProvider.h"
 
+#include "core/PictureStrip.h"
+
 #include <QFile>
 #include <QImage>
 #include <QQuickTextureFactory>
@@ -8,6 +10,9 @@
 #include <QThreadPool>
 
 #include <webp/decode.h>
+
+#include <algorithm>
+#include <string>
 
 namespace fezbeky
 {
@@ -18,7 +23,9 @@ namespace
 class PosterResponse : public QQuickImageResponse, public QRunnable
 {
 public:
-    PosterResponse(QString file, QSize requested) : file_(std::move(file)), requested_(requested)
+    // stripIndex: which picture of a strip, or -1 if the file is the picture.
+    PosterResponse(QString file, int stripIndex, QSize requested)
+        : file_(std::move(file)), stripIndex_(stripIndex), requested_(requested)
     {
         setAutoDelete(false);
     }
@@ -42,7 +49,8 @@ public:
             emit finished();
             return;
         }
-        const QByteArray bytes = file.readAll();
+        const QByteArray bytes =
+            stripIndex_ < 0 ? file.readAll() : PictureStrip::image(file, stripIndex_);
         int width = 0;
         int height = 0;
         const auto* data = reinterpret_cast<const uint8_t*>(bytes.constData());
@@ -73,6 +81,7 @@ public:
 
 private:
     QString file_;
+    int stripIndex_;
     QSize requested_;
     QImage image_;
     QString error_;
@@ -80,7 +89,8 @@ private:
 
 } // namespace
 
-PosterProvider::PosterProvider(std::filesystem::path folder) : folder_(std::move(folder))
+PosterProvider::PosterProvider(std::filesystem::path folder, Kind kind)
+    : folder_(std::move(folder)), kind_(kind)
 {
 }
 
@@ -88,10 +98,17 @@ QQuickImageResponse* PosterProvider::requestImageResponse(const QString& id,
                                                           const QSize& requestedSize)
 {
     bool ok = false;
-    const qint64 video = id.section(u'?', 0, 0).toLongLong(&ok);
-    const QString file =
-        ok ? QFile::decodeName((folder_ / (std::to_string(video) + ".webp")).c_str()) : QString();
-    auto* response = new PosterResponse(file, requestedSize);
+    const QString path = id.section(u'?', 0, 0);
+    const qint64 video = path.section(u'/', 0, 0).toLongLong(&ok);
+    int index = -1;
+    std::filesystem::path file = folder_ / (std::to_string(video) + ".webp");
+    if (kind_ == Kind::Strip)
+    {
+        index = std::max(0, path.section(u'/', 1, 1).toInt());
+        file = PictureStrip::file(folder_, video);
+    }
+    auto* response =
+        new PosterResponse(ok ? QFile::decodeName(file.c_str()) : QString(), index, requestedSize);
     QThreadPool::globalInstance()->start(response);
     return response;
 }

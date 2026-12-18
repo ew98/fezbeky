@@ -20,6 +20,7 @@ const QString kTileWidth = QStringLiteral("view/tileWidth");
 const QString kVolume = QStringLiteral("player/volume");
 const QString kMuted = QStringLiteral("player/muted");
 const QString kLoud = QStringLiteral("player/allowVolumeAbove100");
+const QString kStrip = QStringLiteral("player/pictureStrip");
 
 } // namespace
 
@@ -179,6 +180,16 @@ void AppSettings::setMuted(bool muted)
 bool AppSettings::allowLoudVolume() const
 {
     return settings_->value(kLoud, false).toBool();
+}
+
+bool AppSettings::showPictureStrip() const
+{
+    return settings_->value(kStrip, true).toBool();
+}
+
+void AppSettings::setShowPictureStrip(bool show)
+{
+    settings_->setValue(kStrip, show);
 }
 
 } // namespace fezbeky

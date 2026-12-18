@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "core/PictureStrip.h"
 #include "ui/AppSettings.h"
 #include "ui/PlayerController.h"
 
@@ -99,6 +100,42 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(player_->position() > 20.2, 10000);
         QVERIFY(player_->position() < 25);
         QVERIFY(!player_->hasEnded());
+    }
+
+    void picturesFollowThePositionAndCanBeJumpedTo()
+    {
+        QVERIFY(player_->strip().isEmpty());
+        QCOMPARE(player_->stripIndex(), -1);
+        const std::filesystem::path folder(dir_.path().toStdString());
+        QFile file(QFile::decodeName(PictureStrip::file(folder, 7).c_str()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(PictureStrip::pack({{0, "a"}, {8000, "b"}, {16000, "c"}, {24000, "d"}}));
+        file.close();
+        player_->setThumbnailFolder(folder);
+        player_->stripMade(8); // another video
+        QVERIFY(player_->strip().isEmpty());
+        player_->stripMade(7); // made while this one plays
+        QCOMPARE(player_->strip().size(), 4);
+        QCOMPARE(player_->stripIndex(), 1); // playing from 10 s
+
+        player_->togglePause();
+        QTRY_VERIFY(!player_->isPlaying());
+        player_->jumpPicture(1);
+        player_->jumpPicture(1); // faster than the first seek finishes
+        QCOMPARE(player_->stripIndex(), 3);
+        waitForPosition(24);
+        player_->jumpPicture(1); // none left
+        waitForPosition(24);
+        player_->jumpPicture(-1);
+        waitForPosition(16);
+        player_->seekTo(20);
+        player_->jumpPicture(-1); // to the start of this one first
+        waitForPosition(16);
+        player_->seekTo(0.5);
+        player_->jumpPicture(-1);
+        waitForPosition(0);
+        QCOMPARE(player_->stripIndex(), 0);
+        QVERIFY(QFile::remove(file.fileName()));
     }
 
     void heldKeySeeksAddUpThenLandExactly()

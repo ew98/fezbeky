@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/PictureStrip.h"
+
 #include <QByteArray>
 #include <QString>
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 struct AVFormatContext;
 
@@ -43,6 +47,12 @@ public:
     // A poster frame as a WebP image, its longest side at most maxSide pixels. Empty if the file
     // has no video stream or no frame can be decoded.
     QByteArray poster(int maxSide);
+    // Pictures from the whole length of the video, for PictureStrip. They are taken from the
+    // keyframes nearest before each wanted time, which needs little reading and decoding. Empty
+    // if there is no video stream or its length is unknown. keepGoing is asked after each
+    // picture; if it says no, the result is nullopt.
+    std::optional<std::vector<PictureStrip::Picture>> strip(int maxSide,
+                                                            const std::function<bool()>& keepGoing);
 
 private:
     struct Input;

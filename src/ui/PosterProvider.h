@@ -8,18 +8,26 @@
 namespace fezbeky
 {
 
-// Serves posters from the thumbnail cache as image://poster/<video id>, decoding off the GUI
-// thread.
+// Serves pictures from the thumbnail folder, reading and decoding them off the GUI thread:
+// posters as image://poster/<video id>, and those of a picture strip as
+// image://strip/<video id>/<number>. Anything after a ? only tells versions apart.
 class PosterProvider : public QQuickAsyncImageProvider
 {
 public:
-    explicit PosterProvider(std::filesystem::path folder);
+    enum class Kind
+    {
+        Poster,
+        Strip
+    };
+
+    PosterProvider(std::filesystem::path folder, Kind kind);
 
     QQuickImageResponse* requestImageResponse(const QString& id,
                                               const QSize& requestedSize) override;
 
 private:
     std::filesystem::path folder_;
+    Kind kind_;
 };
 
 } // namespace fezbeky

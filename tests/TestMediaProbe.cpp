@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "media/MediaProbe.h"
 
+#include <QBuffer>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
@@ -80,6 +81,82 @@ private slots:
         {
             QVERIFY(hasPoster(file));
         }
+    }
+
+    void stripCoversTheWholeVideo_data()
+    {
+        QTest::addColumn<QString>("options");
+        QTest::addColumn<QString>("name");
+        // Keyframes every 5 s; only one, at the start; and times that don't begin at zero.
+        QTest::newRow("usual") << "-g 50 -keyint_min 50 -sc_threshold 0" << "usual.mp4";
+        QTest::newRow("one keyframe") << "-g 9999 -keyint_min 9999 -sc_threshold 0" << "single.mkv";
+        QTest::newRow("transport stream") << "-g 50 -output_ts_offset 100" << "offset.ts";
+    }
+
+    void stripCoversTheWholeVideo()
+    {
+        QFETCH(QString, options);
+        QFETCH(QString, name);
+        const QString file =
+            make(name, (QStringLiteral("-f lavfi -i testsrc2=size=424x316:rate=10:duration=60 "
+                                       "-c:v libx264 -preset ultrafast -pix_fmt yuv420p ") +
+                        options)
+                           .split(u' '));
+        QVERIFY(!file.isEmpty());
+        MediaFile media(file.toStdString());
+        const auto pictures = media.strip(192,
+                                          []
+                                          {
+                                              return true;
+                                          });
+        QVERIFY(pictures.has_value());
+        QVERIFY2(pictures->size() >= 9, qPrintable(QString::number(pictures->size())));
+        std::int64_t last = -1;
+        for (const PictureStrip::Picture& picture : *pictures)
+        {
+            QVERIFY(picture.image.startsWith("RIFF"));
+            QVERIFY2(picture.timeMs > last && picture.timeMs - last < 11000,
+                     qPrintable(QStringLiteral("%1 after %2").arg(picture.timeMs).arg(last)));
+            last = picture.timeMs;
+        }
+        QVERIFY(pictures->front().timeMs < 500);
+        QVERIFY(last >= 50000 && last < 60000);
+
+        int asked = 0;
+        QVERIFY(!media
+                     .strip(192,
+                            [&]
+                            {
+                                return ++asked < 3;
+                            })
+                     .has_value());
+        QCOMPARE(asked, 3);
+    }
+
+    void stripFileRejectsDamage()
+    {
+        QByteArray bytes = PictureStrip::pack({{0, "first"}, {5000, "second"}});
+        QBuffer good(&bytes);
+        QVERIFY(good.open(QIODevice::ReadOnly));
+        QCOMPARE(PictureStrip::times(good), (QList<qint64>{0, 5000}));
+        QCOMPARE(PictureStrip::image(good, 1), QByteArray("second"));
+        QVERIFY(PictureStrip::image(good, 2).isEmpty());
+        QVERIFY(PictureStrip::image(good, -1).isEmpty());
+        for (qsizetype length = 0; length < bytes.size(); ++length)
+        {
+            QByteArray cut = bytes.first(length);
+            QBuffer damaged(&cut);
+            QVERIFY(damaged.open(QIODevice::ReadOnly));
+            QVERIFY(PictureStrip::times(damaged).isEmpty());
+        }
+        QByteArray huge = bytes;
+        huge[8] = '\x7f'; // claims two billion pictures
+        QBuffer damaged(&huge);
+        QVERIFY(damaged.open(QIODevice::ReadOnly));
+        QVERIFY(PictureStrip::times(damaged).isEmpty());
+        QCOMPARE(PictureStrip::intervalMs(41000), 3416);
+        QCOMPARE(PictureStrip::intervalMs(600000), 10000);
+        QVERIFY(3 * 3600 * 1000 / PictureStrip::intervalMs(3 * 3600 * 1000) <= 360);
     }
 
     void soundOnlyHasNoPoster()

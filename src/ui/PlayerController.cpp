@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 #include "ui/PlayerController.h"
 
+#include "core/PictureStrip.h"
 #include "ui/AppSettings.h"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QFile>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 
 namespace fezbeky
 {
@@ -90,8 +93,7 @@ PlayerController::PlayerController(QString playerProgram, AppSettings* settings,
                 }
                 else if (name == u"time-pos")
                 {
-                    position_ = value.toDouble();
-                    emit positionChanged();
+                    setPosition(value.toDouble());
                 }
                 else if (name == u"duration")
                 {
@@ -200,7 +202,8 @@ void PlayerController::open(const std::filesystem::path& file, std::int64_t vide
     file_ = file;
     videoId_ = videoId;
     startSeconds_ = startSeconds;
-    position_ = startSeconds;
+    stripTimes_.clear();
+    setPosition(startSeconds);
     duration_ = 0;
     speed_ = 1;
     loaded_ = false;
@@ -208,7 +211,7 @@ void PlayerController::open(const std::filesystem::path& file, std::int64_t vide
     seekTarget_.reset();
     emit fileChanged();
     emit stateChanged();
-    emit positionChanged();
+    loadStrip();
     start();
 }
 
@@ -283,8 +286,7 @@ void PlayerController::sendSeek(double target, bool exact)
     target = std::clamp(target, 0.0, end);
     seekTarget_ = target;
     seekSettle_.start();
-    position_ = target;
-    emit positionChanged();
+    setPosition(target);
     if (ended_)
     {
         ended_ = false;
@@ -419,6 +421,110 @@ QString PlayerController::trackText(const QString& kind) const
     const QString name =
         parts.isEmpty() ? tr("track %1").arg(id) : parts.join(QStringLiteral(" · "));
     return kind == u"sub" ? tr("Subtitles: %1").arg(name) : tr("Audio: %1").arg(name);
+}
+
+QVariantList PlayerController::strip() const
+{
+    return strip_;
+}
+
+int PlayerController::stripIndex() const
+{
+    return stripIndex_;
+}
+
+bool PlayerController::isStripShown() const
+{
+    return settings_->showPictureStrip();
+}
+
+void PlayerController::setThumbnailFolder(const std::filesystem::path& folder)
+{
+    thumbnails_ = folder;
+}
+
+void PlayerController::stripMade(std::int64_t videoId)
+{
+    if (videoId == videoId_)
+    {
+        loadStrip();
+    }
+}
+
+void PlayerController::loadStrip()
+{
+    stripTimes_.clear();
+    strip_.clear();
+    QFile file(QFile::decodeName(PictureStrip::file(thumbnails_, videoId_).c_str()));
+    if (videoId_ != 0 && file.open(QIODevice::ReadOnly))
+    {
+        // The file's time keeps pictures of an older strip from being shown for this one.
+        const qint64 version = file.fileTime(QFileDevice::FileModificationTime).toMSecsSinceEpoch();
+        for (const qint64 timeMs : PictureStrip::times(file))
+        {
+            const double seconds = static_cast<double>(timeMs) / 1000.0;
+            strip_.append(
+                QVariantMap{{QStringLiteral("seconds"), seconds},
+                            {QStringLiteral("source"), QStringLiteral("image://strip/%1/%2?v=%3")
+                                                           .arg(videoId_)
+                                                           .arg(stripTimes_.size())
+                                                           .arg(version)}});
+            stripTimes_.append(seconds);
+        }
+    }
+    emit stripChanged();
+    setPosition(position_);
+}
+
+void PlayerController::setPosition(double seconds)
+{
+    position_ = seconds;
+    emit positionChanged();
+    // The last picture at or before here. Just after jumping to one, the position can be a
+    // moment early.
+    const auto after = std::upper_bound(stripTimes_.cbegin(), stripTimes_.cend(), seconds + 0.1);
+    const int index = static_cast<int>(after - stripTimes_.cbegin()) - 1;
+    if (index != stripIndex_)
+    {
+        stripIndex_ = index;
+        emit stripIndexChanged();
+    }
+}
+
+void PlayerController::toggleStrip()
+{
+    settings_->setShowPictureStrip(!isStripShown());
+    emit stripShownChanged();
+    if (isStripShown() && strip_.isEmpty())
+    {
+        emit notice(tr("No pictures for this video yet"), false);
+    }
+}
+
+void PlayerController::jumpPicture(int direction)
+{
+    if (!loaded_)
+    {
+        return;
+    }
+    if (stripTimes_.isEmpty())
+    {
+        emit notice(tr("No pictures for this video yet"), false);
+        return;
+    }
+    const double from = seekTarget_.value_or(position_);
+    if (direction > 0)
+    {
+        const auto next = std::upper_bound(stripTimes_.cbegin(), stripTimes_.cend(), from + 0.1);
+        if (next != stripTimes_.cend())
+        {
+            sendSeek(*next, true);
+        }
+        return;
+    }
+    // Like a music player's back button: first to the start of this one, then to the one before.
+    const auto here = std::lower_bound(stripTimes_.cbegin(), stripTimes_.cend(), from - 1.5);
+    sendSeek(here == stripTimes_.cbegin() ? 0.0 : *std::prev(here), true);
 }
 
 void PlayerController::setProblem(const QString& problem)

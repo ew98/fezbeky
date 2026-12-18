@@ -135,12 +135,12 @@ void WorkerSupervisor::handle(const QCborMap& message)
     {
         delay_ = firstDelay_; // it started fine, so the next failure starts the backoff over
     }
-    else if (type == u"indexing")
+    else if (type == u"indexing" || type == u"stripping")
     {
         busyWithFile_ = true;
         sinceFileStarted_.start();
     }
-    else if (type == u"indexed" || type == u"indexIdle")
+    else if (type == u"indexed" || type == u"stripped" || type == u"indexIdle")
     {
         busyWithFile_ = false;
     }

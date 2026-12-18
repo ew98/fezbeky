@@ -22,7 +22,7 @@ namespace fezbeky
 
 // Keeps the library in step with the video folders: scans at startup, on changes the worker
 // sees, when drives come and go, and every few minutes, then asks the worker to read details
-// and make posters for new videos.
+// and make posters and picture strips for new videos.
 class LibraryService : public QObject
 {
     Q_OBJECT
@@ -37,6 +37,9 @@ class LibraryService : public QObject
     Q_PROPERTY(bool backupBusy READ backupBusy NOTIFY backupBusyChanged)
 
 public:
+    // Enough to see what a video holds, without a long one taking minutes to flip through.
+    static constexpr int kPreviewPictures = 40;
+
     LibraryService(AppSettings* settings, LibraryWriter::Paths paths, QString workerProgram,
                    QObject* parent = nullptr);
     ~LibraryService() override;
@@ -61,6 +64,10 @@ public:
     Q_INVOKABLE void createLabel(int kind, const QString& name, const QVariantList& videoIds);
     Q_INVOKABLE void renameLabel(qint64 labelId, const QString& name);
     Q_INVOKABLE void deleteLabel(qint64 labelId);
+    // For flipping through a video in the grid: pictures of its strip from start to end, each with
+    // its image source and how far into the video it is, from 0 to 1. Empty if there is no strip
+    // yet, or it has only one picture.
+    Q_INVOKABLE QVariantList preview(qint64 videoId) const;
     // Remembers where playback stopped. Near the start or end it is forgotten, so the video
     // starts from the beginning next time.
     void savePosition(std::int64_t videoId, double positionSeconds, double durationSeconds);
@@ -82,6 +89,8 @@ signals:
     void labelsChanged();
     void problemChanged();
     void snapshotChanged();
+    // The pictures for the player's strip have been made.
+    void stripReady(std::int64_t videoId);
     void backupBusyChanged();
     void backupFinished(bool ok, const QString& message);
     void restoreFinished(bool ok, const QString& message);
@@ -112,6 +121,7 @@ private:
     QStringList unreadable_;
     QStringList unreadableNext_;
     bool indexing_ = false;
+    int stripsLeft_ = 0;
     QString problem_;
     std::shared_ptr<const LibrarySnapshot> snapshot_;
     QVariantList labels_;

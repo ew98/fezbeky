@@ -18,7 +18,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - showing why a video couldn't be read
 - a `.deb` package, and automatic builds on GitHub
 
-**Not decided:** scenes (a strip of pictures in the player to jump between scenes).
+**Not decided:** finding real scene changes. The picture strip (decision 19) takes pictures at regular intervals instead.
 
 ## Decisions
 
@@ -90,6 +90,16 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - `DerivedStore::kIndexerRevision` is raised when the indexer learns to read more files. Failed and skipped videos are then tried again.
     - A failed video is tried once more each time the indexer starts, five attempts at most, and again whenever the file changes. The reason is logged.
 
+19. **Picture strip in the player.**
+    - One picture about every 10 seconds: closer together in videos shorter than 2 minutes, and further apart in ones longer than an hour, with at most 360 per video.
+    - Each is the keyframe just before the wanted time, so spacing varies by a few seconds, and only a small part of the file is read and decoded. A 20-minute 1080p video took 4 seconds. Where keyframes are too far apart, frames between them are decoded, for up to about 30 seconds per video.
+    - Every picture keeps its exact time, so a click lands on the picture that was clicked.
+    - Measured on test clips, only 5 of 11 cuts had a keyframe, so keyframes alone can't find scene changes.
+    - A video's pictures are one file, `<id>.strip`, beside its thumbnail. `derived.db` keeps its schema, so existing thumbnails aren't made again. Backups with thumbnails include the strips.
+    - Strips are made after all thumbnails. New work interrupts them between videos, so a new video's thumbnail never waits for the strips of old ones.
+    - At the start of each indexing run, thumbnails, strips and details of videos no longer in the library are deleted.
+20. **Flip-through preview in the grid.** Resting the mouse on a thumbnail for half a second flips through the video's strip, three pictures a second, and starts again at the end. At most 40 pictures, spread over the whole video, so a long one takes about 13 seconds. It uses the strips of decision 19, so it opens no video file and works while a drive is unplugged. Scrolling under a still mouse doesn't start it.
+
 ## Requirements that conflict or have limits
 
 - **Playback crashes (agreed):** libmpv runs in its own process, `fezbeky-player`, so a file that crashes or hangs it cannot take down the app. The app shows a warning dialog and stays open. Video frames are shared between the processes.
@@ -114,11 +124,11 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Modules (`src/`)
 
-- `core/`: `AppPaths` (QStandardPaths), `AppLock` (one instance), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
+- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `UserDataBackup` (decision 13).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `VolumeResolver`, `DriveMonitor` (UDisks2).
-- `media/`: `MediaFile` (details and thumbnails, with FFmpeg).
+- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`.
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
@@ -145,7 +155,7 @@ Each file has exactly one writing process. The worker reports the files it finds
 
 ## Indexing (per video, per stage)
 
-The stages are `metadata`, then `poster`.
+The stages are `metadata`, then `poster`, then `strip` (decision 19).
 
 - **States:** `pending`, `running`, `done`, `failed`, `skipped`.
 - `running → done`: the results are saved.

@@ -86,6 +86,13 @@ Rectangle {
             c.cycleSubtitles()
         } else if (event.key === Qt.Key_A) {
             c.cycleAudio()
+        } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+            c.jumpPicture(event.key === Qt.Key_PageUp ? -1 : 1)
+            view.poke()
+        } else if (event.key === Qt.Key_P) {
+            if (!repeat)
+                c.toggleStrip()
+            view.poke()
         } else if (event.key === Qt.Key_F) {
             if (!repeat)
                 view.fullScreenToggled()
@@ -256,6 +263,96 @@ Rectangle {
         contentItem: ColumnLayout {
             spacing: 4
 
+            // Pictures from the whole video, to find a moment by eye.
+            ListView {
+                id: strip
+                objectName: "strip"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 76
+                Layout.bottomMargin: 4
+                visible: view.controller.stripShown && count > 0
+                orientation: ListView.Horizontal
+                spacing: 6
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: view.controller.strip
+
+                function follow() {
+                    // Not while someone is looking through it.
+                    if (!stripHover.hovered && view.controller.stripIndex >= 0)
+                        positionViewAtIndex(view.controller.stripIndex, ListView.Center)
+                }
+
+                onCountChanged: Qt.callLater(follow)
+                onVisibleChanged: Qt.callLater(follow)
+                onWidthChanged: Qt.callLater(follow)
+                Connections {
+                    target: view.controller
+                    function onStripIndexChanged() {
+                        strip.follow()
+                    }
+                }
+                HoverHandler {
+                    id: stripHover
+                }
+                WheelHandler {
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                        const pixels = event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y
+                        const notches = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                        const dx = pixels !== 0 ? pixels : notches / 120 * 252
+                        const last = Math.max(strip.originX, strip.originX + strip.contentWidth - strip.width)
+                        strip.contentX = Math.min(last, Math.max(strip.originX, strip.contentX - dx))
+                        event.accepted = true
+                    }
+                }
+
+                delegate: Rectangle {
+                    id: picture
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool current: index === view.controller.stripIndex
+
+                    width: 120
+                    height: 76
+                    color: "#c0000000"
+                    border.width: current || pictureArea.containsMouse ? 2 : 0
+                    border.color: current ? Theme.accent : "#a0ffffff"
+
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        source: picture.modelData.source
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    Label {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 4
+                        leftPadding: 4
+                        rightPadding: 4
+                        text: view.clock(picture.modelData.seconds)
+                        font.pixelSize: 11
+                        color: "white"
+                        background: Rectangle {
+                            color: "#b0000000"
+                            radius: 3
+                        }
+                    }
+                    MouseArea {
+                        id: pictureArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Go to %1").arg(view.clock(picture.modelData.seconds))
+                        onClicked: view.controller.seekTo(picture.modelData.seconds, true)
+                    }
+                }
+            }
+
             Slider {
                 id: seekBar
                 Layout.fillWidth: true
@@ -332,6 +429,19 @@ Rectangle {
                 }
 
                 ToolButton {
+                    objectName: "stripButton"
+                    icon.source: "icons/strip.svg"
+                    icon.width: 22
+                    icon.height: 22
+                    opacity: view.controller.stripShown ? 1 : 0.5
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: view.controller.stripShown ? qsTr("Hide pictures") : qsTr("Show pictures")
+                    ToolTip.visible: hovered
+                    ToolTip.text: (view.controller.stripShown ? qsTr("Hide pictures") : qsTr("Show pictures")) + " (P)"
+                    onClicked: view.controller.toggleStrip()
+                }
+
+                ToolButton {
                     icon.source: "icons/help.svg"
                     icon.width: 22
                     icon.height: 22
@@ -370,6 +480,8 @@ Rectangle {
             ["Shift+← / →", qsTr("Back / forward 1 s")],
             ["Ctrl+← / →", qsTr("Back / forward 60 s")],
             ["0 – 9", qsTr("Jump to 0% – 90% (keypad or top row)")],
+            ["PageUp / PageDown", qsTr("Previous / next picture of the strip")],
+            ["P", qsTr("Show or hide the picture strip")],
             ["↑ / ↓", qsTr("Volume up / down")],
             ["M", qsTr("Mute")],
             [", / .", qsTr("Previous / next frame")],

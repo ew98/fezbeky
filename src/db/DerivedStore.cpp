@@ -139,6 +139,44 @@ void DerivedStore::finishStage(std::int64_t videoId, const QString& stage, bool 
     finish.bind(3, ok ? QStringLiteral("done") : QStringLiteral("failed")).bind(4, error).run();
 }
 
+void DerivedStore::postponeStage(std::int64_t videoId, const QString& stage)
+{
+    Statement postpone =
+        db_->prepare("UPDATE stage_run SET state = 'pending' WHERE video_id = ?1 AND stage = ?2");
+    postpone.bind(1, videoId).bind(2, stage).run();
+}
+
+void DerivedStore::keepOnly(const QSet<std::int64_t>& videoIds)
+{
+    std::vector<std::int64_t> gone;
+    {
+        Statement known =
+            db_->prepare("SELECT video_id FROM stage_run UNION SELECT video_id FROM media_info");
+        while (known.step())
+        {
+            if (!videoIds.contains(known.integer(0)))
+            {
+                gone.push_back(known.integer(0));
+            }
+        }
+    }
+    if (gone.empty())
+    {
+        return;
+    }
+    Transaction transaction(*db_);
+    for (const char* sql : {"DELETE FROM stage_run WHERE video_id = ?1",
+                            "DELETE FROM media_info WHERE video_id = ?1"})
+    {
+        for (const std::int64_t id : gone)
+        {
+            Statement forget = db_->prepare(sql);
+            forget.bind(1, id).run();
+        }
+    }
+    transaction.commit();
+}
+
 void DerivedStore::saveMediaInfo(std::int64_t videoId, const MediaInfo& info)
 {
     Statement save = db_->prepare(

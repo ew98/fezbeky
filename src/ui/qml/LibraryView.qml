@@ -160,6 +160,19 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
 
+                // Scrolling moves tiles under a mouse that stays still. Their previews wait until it
+                // moves again.
+                property bool scrolled: false
+                property point pointer: Qt.point(-1, -1)
+                onContentYChanged: scrolled = true
+
+                function pointerMoved(position) {
+                    if (Math.abs(position.x - pointer.x) < 1 && Math.abs(position.y - pointer.y) < 1)
+                        return
+                    pointer = position
+                    scrolled = false
+                }
+
                 // Each wheel notch moves half a thumbnail. Touchpads scroll by their own distance.
                 WheelHandler {
                     target: null
@@ -256,6 +269,9 @@ Item {
                                 video: modelData
                                 width: view.tileWidth
                                 height: view.tileHeight
+                                previewOf: id => view.library.preview(id)
+                                previewAllowed: !grid.scrolled
+                                onPointerMoved: position => grid.pointerMoved(position)
                                 onClicked: modifiers => {
                                     grid.forceActiveFocus()
                                     view.model.click(rowItem.index, index, modifiers)

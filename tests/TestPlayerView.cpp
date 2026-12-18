@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+#include "core/PictureStrip.h"
 #include "ui/AppSettings.h"
 #include "ui/PlayerController.h"
+#include "ui/PosterProvider.h"
 #include "ui/VideoItem.h"
 
 #include <QProcess>
@@ -66,17 +68,67 @@ private slots:
             QTest::mouseClick(&view, Qt::LeftButton, {}, button->mapToScene(middle).toPoint());
         };
 
+        // Real pictures of four moments.
+        std::vector<PictureStrip::Picture> pictures;
+        for (int i = 0; i < 4; ++i)
+        {
+            const QString file = dir_.filePath(QStringLiteral("%1.webp").arg(i));
+            QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"),
+                                       {QStringLiteral("-v"), QStringLiteral("error"),
+                                        QStringLiteral("-ss"), QString::number(i * 5),
+                                        QStringLiteral("-i"), clip, QStringLiteral("-frames:v"),
+                                        QStringLiteral("1"), file}),
+                     0);
+            QFile image(file);
+            QVERIFY(image.open(QIODevice::ReadOnly));
+            pictures.push_back(PictureStrip::Picture{i * 5000, image.readAll()});
+        }
+        const std::filesystem::path folder(dir_.path().toStdString());
+        QFile packed(QFile::decodeName(PictureStrip::file(folder, 1).c_str()));
+        QVERIFY(packed.open(QIODevice::WriteOnly));
+        packed.write(PictureStrip::pack(pictures));
+        packed.close();
+        player.setThumbnailFolder(folder);
+        view.engine()->addImageProvider(QStringLiteral("strip"),
+                                        new PosterProvider(folder, PosterProvider::Kind::Strip));
+
         player.open(clip.toStdString(), 1, 0);
         QTRY_COMPARE_WITH_TIMEOUT(action(), QStringLiteral("Pause"), 10000);
         QTRY_VERIFY_WITH_TIMEOUT(player.duration() > 19, 10000);
         player.seekPercent(100);
         QTRY_COMPARE_WITH_TIMEOUT(action(), QStringLiteral("Replay"), 10000);
         QTRY_VERIFY(!player.isPlaying());
+
+        // The picture strip: shown with the controls, clicked, hidden and shown again.
+        auto* strip = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("strip"));
+        auto* stripButton =
+            view.rootObject()->findChild<QQuickItem*>(QStringLiteral("stripButton"));
+        QVERIFY(strip && stripButton);
+        QCOMPARE(strip->property("count").toInt(), 4);
+        QVERIFY(strip->isVisible());
         const QString picture = qEnvironmentVariable("FEZBEKY_SCREENSHOT");
         if (!picture.isEmpty())
         {
+            QTest::qWait(500); // the pictures load in the background
             QVERIFY(view.grabWindow().save(picture));
         }
+
+        const auto clickAt = [&](const QQuickItem* item, double x, double y)
+        {
+            QTest::mouseClick(&view, Qt::LeftButton, {}, item->mapToScene(QPointF(x, y)).toPoint());
+        };
+        clickAt(strip, 126 + 60, 30); // the second picture
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(player.position() - 5) < 0.3, 10000);
+        QCOMPARE(player.stripIndex(), 1);
+        clickAt(stripButton, 5, 5);
+        QVERIFY(!strip->isVisible());
+        QTest::keyClick(&view, Qt::Key_P);
+        QVERIFY(strip->isVisible());
+        QTest::keyClick(&view, Qt::Key_PageDown);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(player.position() - 10) < 0.3, 10000);
+        player.seekPercent(100);
+        player.togglePause();
+        QTRY_COMPARE_WITH_TIMEOUT(action(), QStringLiteral("Replay"), 10000);
 
         click();
         QTRY_COMPARE_WITH_TIMEOUT(action(), QStringLiteral("Pause"), 10000);

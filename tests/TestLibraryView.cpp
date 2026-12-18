@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
+#include "core/PictureStrip.h"
 #include "ui/AppSettings.h"
 #include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
+#include "ui/PosterProvider.h"
 
+#include <QProcess>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -56,6 +59,71 @@ private:
         return std::any_of(children.begin(), children.end(), titleShown);
     }
 
+    // The preview being shown, if there is one.
+    static QQuickItem* shownPreview(QQuickItem* item)
+    {
+        if (item->objectName() == u"preview" && item->isVisible())
+        {
+            return item;
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            if (QQuickItem* found = shownPreview(child))
+            {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    // The first video has 4 pictures and the third has 100; the second has none. So do those in
+    // the rows below that the wheel test scrolls to: every video from 4 on has 4.
+    void makeStrips()
+    {
+        const std::filesystem::path folder =
+            std::filesystem::path(dir_.path().toStdString()) / "thumbnails";
+        std::filesystem::create_directories(folder);
+        std::vector<PictureStrip::Picture> pictures;
+        for (int i = 0; i < 4; ++i)
+        {
+            const QString file = dir_.filePath(QStringLiteral("%1.webp").arg(i));
+            QCOMPARE(QProcess::execute(
+                         QStringLiteral("ffmpeg"),
+                         QStringLiteral("-v error -f lavfi -i testsrc=size=192x108:duration=40 "
+                                        "-ss %1 -frames:v 1")
+                                 .arg(i * 10)
+                                 .split(u' ')
+                             << file),
+                     0);
+            QFile image(file);
+            QVERIFY(image.open(QIODevice::ReadOnly));
+            pictures.push_back(PictureStrip::Picture{i * 10000, image.readAll()});
+        }
+        const auto save = [&](int id, const std::vector<PictureStrip::Picture>& strip)
+        {
+            QFile file(QFile::decodeName(PictureStrip::file(folder, id).c_str()));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(PictureStrip::pack(strip));
+        };
+        save(1, pictures);
+        for (int id = 4; id <= 80; ++id)
+        {
+            save(id, pictures);
+        }
+        std::vector<PictureStrip::Picture> many;
+        for (int i = 0; i < 100; ++i)
+        {
+            many.push_back(PictureStrip::Picture{i * 10000, pictures[0].image});
+        }
+        save(3, many);
+    }
+
+    void moveTo(const QPointF& at)
+    {
+        QTest::mouseMove(view_.get(), at.toPoint() + QPoint(3, 0));
+        QTest::mouseMove(view_.get(), at.toPoint());
+    }
+
     double position() const
     {
         return grid_->property("contentY").toDouble();
@@ -77,6 +145,7 @@ private slots:
         qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
         qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
         qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
+        makeStrips();
     }
 
     void init()
@@ -104,6 +173,9 @@ private slots:
         model_->setSnapshot(snapshot);
 
         view_ = std::make_unique<QQuickView>();
+        view_->engine()->addImageProvider(
+            QStringLiteral("strip"),
+            new PosterProvider(folder / "thumbnails", PosterProvider::Kind::Strip));
         view_->setResizeMode(QQuickView::SizeRootObjectToView);
         view_->resize(1280, 800);
         view_->setInitialProperties(
@@ -125,6 +197,59 @@ private slots:
         model_.reset();
         library_.reset();
         settings_.reset();
+    }
+
+    void previewCoversTheWholeVideo()
+    {
+        const QVariantList few = library_->preview(1);
+        QCOMPARE(few.size(), 4);
+        QCOMPARE(few[0].toMap()[QStringLiteral("position")].toDouble(), 0.0);
+        QCOMPARE(few[3].toMap()[QStringLiteral("position")].toDouble(), 0.75);
+        QVERIFY(library_->preview(2).isEmpty());
+        const QVariantList many = library_->preview(3);
+        QCOMPARE(many.size(), LibraryService::kPreviewPictures);
+        QVERIFY(many.first().toMap()[QStringLiteral("source")].toString().startsWith(
+            QStringLiteral("image://strip/3/0?")));
+        QVERIFY(many.last().toMap()[QStringLiteral("source")].toString().startsWith(
+            QStringLiteral("image://strip/3/99?")));
+    }
+
+    void restingFlipsThroughTheVideo()
+    {
+        moveTo(grid_->mapToScene(QPointF(120, 60)));
+        QVERIFY(!shownPreview(grid_)); // not before resting
+        QTRY_VERIFY(shownPreview(grid_));
+        QQuickItem* preview = shownPreview(grid_);
+        for (const int index : {1, 2, 3, 0, 1}) // and round again
+        {
+            QTRY_COMPARE_WITH_TIMEOUT(preview->property("index").toInt(), index, 3000);
+            QVERIFY(preview->isVisible()); // never blank between pictures
+        }
+        const QString picture = qEnvironmentVariable("FEZBEKY_SCREENSHOT");
+        if (!picture.isEmpty())
+        {
+            QTRY_COMPARE(preview->property("index").toInt(), 2);
+            QTRY_COMPARE(preview->property("status").toInt(), 1);
+            QVERIFY(view_->grabWindow().save(picture));
+        }
+        // The second video has no pictures, so it keeps its thumbnail.
+        moveTo(grid_->mapToScene(QPointF(120 + 232, 60)));
+        QTRY_VERIFY(!shownPreview(grid_));
+        QTest::qWait(900);
+        QVERIFY(!shownPreview(grid_));
+    }
+
+    void scrollingDoesNotStartPreviews()
+    {
+        const QPointF at = grid_->mapToScene(QPointF(120, 60));
+        moveTo(at);
+        QTRY_VERIFY(shownPreview(grid_));
+        wheel(at, -2); // the same place on the next row, which has pictures too
+        QTRY_VERIFY(!shownPreview(grid_));
+        QTest::qWait(900);
+        QVERIFY(!shownPreview(grid_));
+        moveTo(at + QPointF(8, 8)); // until the mouse itself moves
+        QTRY_VERIFY(shownPreview(grid_));
     }
 
     void fullTitleAppearsAfterResting()

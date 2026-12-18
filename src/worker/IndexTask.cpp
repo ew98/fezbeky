@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 #include "worker/IndexTask.h"
 
+#include "core/PictureStrip.h"
 #include "db/DerivedStore.h"
 #include "db/LibraryStore.h"
 #include "media/MediaProbe.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSaveFile>
 
 #include <exception>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -18,21 +21,14 @@ namespace fezbeky
 namespace
 {
 
-struct Candidate
-{
-    std::int64_t videoId = 0;
-    std::int64_t volumeId = 0;
-    QByteArray relPath;
-    std::int64_t mtimeNs = 0;
-};
-
 class Stages
 {
 public:
     static inline const QString kMetadata = QStringLiteral("metadata");
     static inline const QString kPoster = QStringLiteral("poster");
+    static inline const QString kStrip = QStringLiteral("strip");
 
-    static bool needed(DerivedStore& store, const Candidate& video, const QString& stage,
+    static bool needed(DerivedStore& store, const IndexCandidate& video, const QString& stage,
                        bool triedNow)
     {
         const auto state = store.stage(video.videoId, stage);
@@ -65,6 +61,11 @@ void IndexTask::cancel()
     cancel_ = true;
 }
 
+void IndexTask::setHurry(bool hurry)
+{
+    hurry_ = hurry;
+}
+
 void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
 {
     cancel_ = false;
@@ -79,7 +80,8 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
             recovered = derived.recoverStages(paths_.previousCrashed);
             recovered_ = true;
         }
-        std::vector<Candidate> candidates;
+        std::vector<IndexCandidate> candidates;
+        QSet<std::int64_t> inLibrary;
         {
             Database library(paths_.libraryDb, Database::Mode::ReadOnly);
             Statement query =
@@ -87,11 +89,17 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                                 "WHERE state = 'present' GROUP BY video_id ORDER BY video_id DESC");
             while (query.step())
             {
-                candidates.push_back(
-                    Candidate{query.integer(0), query.integer(1), query.blob(2), query.integer(3)});
+                candidates.push_back(IndexCandidate{query.integer(0), query.integer(1),
+                                                    query.blob(2), query.integer(3)});
+            }
+            Statement all = library.prepare("SELECT id FROM video");
+            while (all.step())
+            {
+                inLibrary.insert(all.integer(0));
             }
         }
-        for (const Candidate& video : candidates)
+        removeLeftovers(derived, inLibrary);
+        for (const IndexCandidate& video : candidates)
         {
             if (cancel_)
             {
@@ -180,12 +188,109 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
             ++done;
             emit indexed(video.videoId, ok, error);
         }
+        makeStrips(derived, candidates, mounts);
     }
     catch (const DatabaseError& failure)
     {
         qWarning("Indexing stopped: %s", failure.what());
     }
     emit idle(recovered, done, unreachable);
+}
+
+void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandidate>& videos,
+                           const QHash<std::int64_t, QByteArray>& mounts)
+{
+    std::vector<const IndexCandidate*> wanted;
+    for (const IndexCandidate& video : videos)
+    {
+        // Files that couldn't be read for a poster aren't worth opening again.
+        const auto poster = derived.stage(video.videoId, Stages::kPoster);
+        if (!mounts.contains(video.volumeId) || !poster || poster->state != u"done")
+        {
+            continue;
+        }
+        const auto strip = derived.stage(video.videoId, Stages::kStrip);
+        const bool lost =
+            strip && strip->state == u"done" &&
+            !std::filesystem::exists(PictureStrip::file(paths_.thumbnails, video.videoId));
+        if (lost ||
+            Stages::needed(derived, video, Stages::kStrip, triedStrips_.contains(video.videoId)))
+        {
+            wanted.push_back(&video);
+        }
+    }
+    int left = static_cast<int>(wanted.size());
+    for (const IndexCandidate* video : wanted)
+    {
+        if (cancel_ || hurry_)
+        {
+            return;
+        }
+        const std::int64_t id = video->videoId;
+        triedStrips_.insert(id);
+        emit stripping(id, left);
+        derived.startStage(id, Stages::kStrip, video->mtimeNs);
+        QString error;
+        try
+        {
+            MediaFile media(std::filesystem::path(mounts.value(video->volumeId).toStdString()) /
+                            video->relPath.toStdString());
+            QElapsedTimer sinceReport;
+            sinceReport.start();
+            const auto pictures = media.strip(kStripSide,
+                                              [&]
+                                              {
+                                                  if (sinceReport.elapsed() > 5000)
+                                                  {
+                                                      sinceReport.restart();
+                                                      emit stripping(id, left);
+                                                  }
+                                                  return !cancel_;
+                                              });
+            if (!pictures)
+            {
+                derived.postponeStage(id, Stages::kStrip);
+                return;
+            }
+            // Saved even without pictures, so that the video isn't read again for nothing.
+            const QByteArray bytes = PictureStrip::pack(*pictures);
+            QSaveFile out(QFile::decodeName(PictureStrip::file(paths_.thumbnails, id).c_str()));
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() ||
+                !out.commit())
+            {
+                throw std::runtime_error("cannot save the picture strip");
+            }
+        }
+        catch (const std::exception& failure)
+        {
+            error = QString::fromUtf8(failure.what());
+        }
+        derived.finishStage(id, Stages::kStrip, error.isEmpty(), error);
+        --left;
+        emit stripped(id, error.isEmpty(), error);
+    }
+}
+
+void IndexTask::removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>& videoIds) const
+{
+    derived.keepOnly(videoIds);
+    std::vector<std::filesystem::path> leftovers;
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(paths_.thumbnails, error))
+    {
+        const std::filesystem::path extension = entry.path().extension();
+        bool isNumber = false;
+        const qint64 id =
+            QByteArray::fromStdString(entry.path().stem().string()).toLongLong(&isNumber);
+        if (isNumber && (extension == ".webp" || extension == ".strip") && !videoIds.contains(id))
+        {
+            leftovers.push_back(entry.path());
+        }
+    }
+    for (const std::filesystem::path& file : leftovers)
+    {
+        std::filesystem::remove(file, error);
+    }
 }
 
 } // namespace fezbeky

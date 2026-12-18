@@ -18,8 +18,10 @@ extern "C"
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fezbeky
@@ -56,6 +58,221 @@ public:
         }
         return static_cast<int>(total / (rgba.size() / (4 * 7) + 1));
     }
+};
+
+// A decoded frame as RGBA, scaled so its longest side is at most maxSide.
+struct Scaled
+{
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+
+    QByteArray webp(float quality) const
+    {
+        std::uint8_t* encoded = nullptr;
+        const std::size_t length =
+            WebPEncodeRGBA(rgba.data(), width, height, width * 4, quality, &encoded);
+        QByteArray result(reinterpret_cast<const char*>(encoded), static_cast<qsizetype>(length));
+        WebPFree(encoded);
+        return result;
+    }
+};
+
+// The video stream's decoder, with the buffers for reading one frame at a time.
+class Decoder
+{
+public:
+    explicit Decoder(AVFormatContext* format) : format_(format)
+    {
+        const AVCodec* decoder = nullptr;
+        stream_ = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
+        if (stream_ < 0 || decoder == nullptr ||
+            (format->streams[stream_]->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
+        {
+            return; // no video, or only cover art
+        }
+        context_ = avcodec_alloc_context3(decoder);
+        if (context_ == nullptr ||
+            avcodec_parameters_to_context(context_, format->streams[stream_]->codecpar) < 0)
+        {
+            return;
+        }
+        context_->thread_count = 2;
+        ready_ = avcodec_open2(context_, decoder, nullptr) == 0;
+    }
+
+    ~Decoder()
+    {
+        av_packet_free(&packet_);
+        av_frame_free(&frame_);
+        av_frame_free(&earlier_);
+        sws_freeContext(scaler_);
+        avcodec_free_context(&context_);
+    }
+
+    Decoder(const Decoder&) = delete;
+    Decoder& operator=(const Decoder&) = delete;
+
+    bool isReady() const
+    {
+        return ready_;
+    }
+
+    std::int64_t toStreamTime(std::int64_t us) const
+    {
+        return av_rescale_q(us, AVRational{1, AV_TIME_BASE}, format_->streams[stream_]->time_base);
+    }
+
+    std::int64_t toMs(std::int64_t streamTime) const
+    {
+        return av_rescale_q(streamTime, format_->streams[stream_]->time_base, AVRational{1, 1000});
+    }
+
+    AVFrame* frame()
+    {
+        return frame_;
+    }
+
+    bool seek(std::int64_t streamTime)
+    {
+        const int code = av_seek_frame(format_, stream_, streamTime, AVSEEK_FLAG_BACKWARD);
+        avcodec_flush_buffers(context_);
+        return code >= 0;
+    }
+
+    // Decodes only the next keyframe. The decoder must be sought again afterwards.
+    bool readKeyframe()
+    {
+        av_frame_unref(frame_);
+        for (int packets = 0; packets < 2000; ++packets)
+        {
+            if (av_read_frame(format_, packet_) < 0)
+            {
+                return false;
+            }
+            const bool wanted =
+                packet_->stream_index == stream_ && (packet_->flags & AV_PKT_FLAG_KEY) != 0;
+            if (wanted)
+            {
+                avcodec_send_packet(context_, packet_);
+            }
+            av_packet_unref(packet_);
+            if (wanted)
+            {
+                avcodec_send_packet(context_, nullptr);
+                return avcodec_receive_frame(context_, frame_) == 0 && frame_->width > 0;
+            }
+        }
+        return false;
+    }
+
+    // Decodes on from where the stream is to the first frame at or after the wanted time, or,
+    // with noTime, to the next frame. If that can't be reached, settles for the last frame before
+    // it: keyframes can be far apart, and the picture can end before the stated length.
+    bool readUntil(std::int64_t wanted, bool noTime, std::chrono::steady_clock::time_point giveUp)
+    {
+        bool got = false;
+        bool ended = false;
+        av_frame_unref(frame_);
+        av_frame_unref(earlier_);
+        int packets = 0; // of the picture, not the sound
+        while (packets < 1000 && !got && !ended)
+        {
+            if (av_read_frame(format_, packet_) < 0)
+            {
+                avcodec_send_packet(context_, nullptr); // end of file: drain the decoder
+            }
+            else if (packet_->stream_index != stream_)
+            {
+                av_packet_unref(packet_);
+                continue;
+            }
+            else
+            {
+                ++packets;
+                avcodec_send_packet(context_, packet_);
+                av_packet_unref(packet_);
+            }
+            int code = 0;
+            while ((code = avcodec_receive_frame(context_, frame_)) == 0)
+            {
+                const std::int64_t pts = frame_->best_effort_timestamp;
+                if (!noTime && pts != AV_NOPTS_VALUE && pts < wanted)
+                {
+                    av_frame_unref(earlier_);
+                    av_frame_move_ref(earlier_, frame_);
+                    continue;
+                }
+                got = true;
+                break;
+            }
+            ended = code == AVERROR_EOF ||
+                    (earlier_->width > 0 && std::chrono::steady_clock::now() > giveUp);
+        }
+        if (!got && earlier_->width > 0)
+        {
+            av_frame_unref(frame_);
+            av_frame_move_ref(frame_, earlier_);
+            got = true;
+        }
+        return got && frame_->width > 0 && frame_->height > 0;
+    }
+
+    std::optional<Scaled> scaled(int maxSide)
+    {
+        const int sourceWidth = frame_->width;
+        // Non-square pixels are shown at their display shape.
+        const AVRational sar = frame_->sample_aspect_ratio;
+        const double displayWidth = sar.num > 0 && sar.den > 0 ? sourceWidth * av_q2d(sar)
+                                                               : static_cast<double>(sourceWidth);
+        const int sourceHeight = frame_->height;
+        const double scale =
+            std::min(1.0, maxSide / std::max(displayWidth, static_cast<double>(sourceHeight)));
+        Scaled result;
+        result.width = std::max(2, static_cast<int>(displayWidth * scale) & ~1);
+        result.height = std::max(2, static_cast<int>(sourceHeight * scale) & ~1);
+        scaler_ = sws_getCachedContext(
+            scaler_, sourceWidth, sourceHeight, static_cast<AVPixelFormat>(frame_->format),
+            result.width, result.height, AV_PIX_FMT_RGBA, SWS_BICUBIC, nullptr, nullptr, nullptr);
+        if (scaler_ == nullptr)
+        {
+            return std::nullopt;
+        }
+        // The scaler writes whole blocks of pixels, past the end of a row whose width isn't a
+        // multiple of the block, so it gets aligned rows with room to spare.
+        constexpr int kAlign = 64;
+        constexpr int kSpare = 256;
+        const int stride = (result.width * 4 + kSpare + kAlign - 1) / kAlign * kAlign;
+        const std::unique_ptr<std::uint8_t, decltype(&av_free)> padded(
+            static_cast<std::uint8_t*>(
+                av_mallocz(static_cast<std::size_t>(stride) * result.height + kSpare)),
+            &av_free);
+        if (!padded)
+        {
+            return std::nullopt;
+        }
+        std::uint8_t* planes[4] = {padded.get(), nullptr, nullptr, nullptr};
+        int strides[4] = {stride, 0, 0, 0};
+        sws_scale(scaler_, frame_->data, frame_->linesize, 0, sourceHeight, planes, strides);
+        const std::size_t rowBytes = static_cast<std::size_t>(result.width) * 4;
+        result.rgba.resize(rowBytes * result.height);
+        for (int row = 0; row < result.height; ++row)
+        {
+            std::memcpy(result.rgba.data() + rowBytes * row,
+                        padded.get() + static_cast<std::size_t>(stride) * row, rowBytes);
+        }
+        return result;
+    }
+
+private:
+    AVFormatContext* format_;
+    int stream_ = -1;
+    bool ready_ = false;
+    AVCodecContext* context_ = nullptr;
+    AVPacket* packet_ = av_packet_alloc();
+    AVFrame* frame_ = av_frame_alloc();
+    AVFrame* earlier_ = av_frame_alloc(); // the last frame before the wanted time
+    SwsContext* scaler_ = nullptr;
 };
 
 } // namespace
@@ -204,187 +421,113 @@ MediaInfo MediaFile::info() const
 
 QByteArray MediaFile::poster(int maxSide)
 {
-    AVFormatContext* format = input_->format;
-    const AVCodec* decoder = nullptr;
-    const int streamIndex = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, &decoder, 0);
-    if (streamIndex < 0 || decoder == nullptr)
+    using Clock = std::chrono::steady_clock;
+    Decoder decoder(input_->format);
+    if (!decoder.isReady())
     {
         return {};
     }
-    AVStream* stream = format->streams[streamIndex];
-    if ((stream->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
-    {
-        return {}; // cover art is not a frame of the video
-    }
-
-    struct Codec
-    {
-        AVCodecContext* context = nullptr;
-        ~Codec()
-        {
-            avcodec_free_context(&context);
-        }
-    } codec;
-    codec.context = avcodec_alloc_context3(decoder);
-    if (codec.context == nullptr ||
-        avcodec_parameters_to_context(codec.context, stream->codecpar) < 0)
-    {
-        return {};
-    }
-    codec.context->thread_count = 2;
-    if (avcodec_open2(codec.context, decoder, nullptr) < 0)
-    {
-        return {};
-    }
-
-    struct Buffers
-    {
-        AVPacket* packet = av_packet_alloc();
-        AVFrame* frame = av_frame_alloc();
-        AVFrame* earlier = av_frame_alloc(); // the last frame before the wanted time
-        SwsContext* scaler = nullptr;
-        ~Buffers()
-        {
-            av_packet_free(&packet);
-            av_frame_free(&frame);
-            av_frame_free(&earlier);
-            sws_freeContext(scaler);
-        }
-    } buffers;
-
-    const std::int64_t durationUs = format->duration > 0 ? format->duration : 0;
-    std::vector<std::uint8_t> best;
-    int bestWidth = 0;
-    int bestHeight = 0;
+    const std::int64_t durationUs = input_->format->duration > 0 ? input_->format->duration : 0;
+    Scaled best;
     int bestBrightness = -1;
     // A large video with few keyframes can need a lot of decoding: settle for what there is then.
-    const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    const auto giveUp = Clock::now() + std::chrono::seconds(20);
     // Try 10%, 25% and 40% in, keeping the first frame that isn't nearly black.
     for (const double fraction : {0.10, 0.25, 0.40})
     {
-        const std::int64_t targetUs =
-            static_cast<std::int64_t>(static_cast<double>(durationUs) * fraction);
-        const std::int64_t target =
-            av_rescale_q(targetUs, AVRational{1, AV_TIME_BASE}, stream->time_base);
+        const std::int64_t target = decoder.toStreamTime(
+            static_cast<std::int64_t>(static_cast<double>(durationUs) * fraction));
         if (durationUs > 0)
         {
-            av_seek_frame(format, streamIndex, target, AVSEEK_FLAG_BACKWARD);
-            avcodec_flush_buffers(codec.context);
+            decoder.seek(target);
         }
-        bool got = false;
-        bool ended = false;
-        av_frame_unref(buffers.earlier);
-        int packets = 0; // of the picture, not the sound
-        while (packets < 1000 && !got && !ended)
-        {
-            if (av_read_frame(format, buffers.packet) < 0)
-            {
-                avcodec_send_packet(codec.context, nullptr); // end of file: drain the decoder
-            }
-            else if (buffers.packet->stream_index != streamIndex)
-            {
-                av_packet_unref(buffers.packet);
-                continue;
-            }
-            else
-            {
-                ++packets;
-                avcodec_send_packet(codec.context, buffers.packet);
-                av_packet_unref(buffers.packet);
-            }
-            int code = 0;
-            while ((code = avcodec_receive_frame(codec.context, buffers.frame)) == 0)
-            {
-                const std::int64_t pts = buffers.frame->best_effort_timestamp;
-                if (durationUs > 0 && pts != AV_NOPTS_VALUE && pts < target)
-                {
-                    av_frame_unref(buffers.earlier);
-                    av_frame_move_ref(buffers.earlier, buffers.frame);
-                    continue;
-                }
-                got = true;
-                break;
-            }
-            ended = code == AVERROR_EOF ||
-                    (buffers.earlier->width > 0 && std::chrono::steady_clock::now() > giveUp);
-        }
-        if (!got && buffers.earlier->width > 0)
-        {
-            // The wanted time was out of reach: keyframes are far apart, or the picture ends
-            // before the stated length. Any frame of the video is better than none.
-            av_frame_unref(buffers.frame);
-            av_frame_move_ref(buffers.frame, buffers.earlier);
-            got = true;
-        }
-        if (!got || buffers.frame->width <= 0 || buffers.frame->height <= 0)
+        if (!decoder.readUntil(target, durationUs == 0, giveUp))
         {
             continue;
         }
-        const int sourceWidth = buffers.frame->width;
-        // Non-square pixels are shown at their display shape.
-        const AVRational sar = buffers.frame->sample_aspect_ratio;
-        const double displayWidth = sar.num > 0 && sar.den > 0 ? sourceWidth * av_q2d(sar)
-                                                               : static_cast<double>(sourceWidth);
-        const int sourceHeight = buffers.frame->height;
-        const double scale =
-            std::min(1.0, maxSide / std::max(displayWidth, static_cast<double>(sourceHeight)));
-        const int width = std::max(2, static_cast<int>(displayWidth * scale) & ~1);
-        const int height = std::max(2, static_cast<int>(sourceHeight * scale) & ~1);
-        buffers.scaler =
-            sws_getCachedContext(buffers.scaler, sourceWidth, sourceHeight,
-                                 static_cast<AVPixelFormat>(buffers.frame->format), width, height,
-                                 AV_PIX_FMT_RGBA, SWS_BICUBIC, nullptr, nullptr, nullptr);
-        if (buffers.scaler == nullptr)
+        std::optional<Scaled> picture = decoder.scaled(maxSide);
+        if (!picture)
         {
             continue;
         }
-        // The scaler writes whole blocks of pixels, past the end of a row whose width isn't a
-        // multiple of the block, so it gets aligned rows with room to spare.
-        constexpr int kAlign = 64;
-        constexpr int kSpare = 256;
-        const int stride = (width * 4 + kSpare + kAlign - 1) / kAlign * kAlign;
-        const std::unique_ptr<std::uint8_t, decltype(&av_free)> padded(
-            static_cast<std::uint8_t*>(
-                av_mallocz(static_cast<std::size_t>(stride) * height + kSpare)),
-            &av_free);
-        if (!padded)
-        {
-            continue;
-        }
-        std::uint8_t* planes[4] = {padded.get(), nullptr, nullptr, nullptr};
-        int strides[4] = {stride, 0, 0, 0};
-        sws_scale(buffers.scaler, buffers.frame->data, buffers.frame->linesize, 0, sourceHeight,
-                  planes, strides);
-        const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
-        std::vector<std::uint8_t> rgba(rowBytes * height);
-        for (int row = 0; row < height; ++row)
-        {
-            std::memcpy(rgba.data() + rowBytes * row,
-                        padded.get() + static_cast<std::size_t>(stride) * row, rowBytes);
-        }
-        const int brightness = Frames::brightness(rgba);
+        const int brightness = Frames::brightness(picture->rgba);
         if (brightness > bestBrightness)
         {
-            best = std::move(rgba);
-            bestWidth = width;
-            bestHeight = height;
+            best = std::move(*picture);
             bestBrightness = brightness;
         }
-        if (bestBrightness >= 24 || durationUs == 0 || std::chrono::steady_clock::now() > giveUp)
+        if (bestBrightness >= 24 || durationUs == 0 || Clock::now() > giveUp)
         {
             break;
         }
     }
-    if (best.empty())
+    return best.rgba.empty() ? QByteArray() : best.webp(80.0f);
+}
+
+std::optional<std::vector<PictureStrip::Picture>>
+MediaFile::strip(int maxSide, const std::function<bool()>& keepGoing)
+{
+    using Clock = std::chrono::steady_clock;
+    std::vector<PictureStrip::Picture> pictures;
+    Decoder decoder(input_->format);
+    const std::int64_t durationMs =
+        input_->format->duration > 0 ? input_->format->duration / (AV_TIME_BASE / 1000) : 0;
+    if (!decoder.isReady() || durationMs == 0)
     {
-        return {};
+        return pictures;
     }
-    std::uint8_t* encoded = nullptr;
-    const std::size_t length =
-        WebPEncodeRGBA(best.data(), bestWidth, bestHeight, bestWidth * 4, 80.0f, &encoded);
-    QByteArray result(reinterpret_cast<const char*>(encoded), static_cast<qsizetype>(length));
-    WebPFree(encoded);
-    return result;
+    // Times are from the start of the file, as the player counts them.
+    const std::int64_t startUs =
+        input_->format->start_time != AV_NOPTS_VALUE ? input_->format->start_time : 0;
+    const std::int64_t interval = PictureStrip::intervalMs(durationMs);
+    const auto giveUp = Clock::now() + std::chrono::minutes(5);
+    // Where keyframes are further apart than the pictures, decoding on from one gives the
+    // pictures between them, for as long as this lasts.
+    auto extraDecoding = std::chrono::duration_cast<Clock::duration>(std::chrono::seconds(30));
+    std::int64_t last = -interval;
+    const auto timeOfFrame = [&]
+    {
+        const std::int64_t pts = decoder.frame()->best_effort_timestamp;
+        return pts == AV_NOPTS_VALUE ? last : decoder.toMs(pts) - startUs / 1000;
+    };
+    int failures = 0;
+    for (std::int64_t wanted = 0; wanted < durationMs; wanted += interval)
+    {
+        if (!keepGoing())
+        {
+            return std::nullopt;
+        }
+        if (Clock::now() > giveUp || failures > 10)
+        {
+            break; // keep what there is
+        }
+        const std::int64_t target = decoder.toStreamTime(startUs + wanted * 1000);
+        bool got = decoder.seek(target) && decoder.readKeyframe();
+        if ((!got || timeOfFrame() < last + interval / 2) &&
+            extraDecoding > Clock::duration::zero())
+        {
+            const auto began = Clock::now();
+            got = decoder.seek(target) && decoder.readUntil(target, false, began + extraDecoding);
+            extraDecoding -= Clock::now() - began;
+        }
+        if (!got)
+        {
+            ++failures;
+            continue;
+        }
+        const std::int64_t time = std::max<std::int64_t>(0, timeOfFrame());
+        if (time < last + interval / 2)
+        {
+            continue; // nearly the same picture again
+        }
+        if (const std::optional<Scaled> picture = decoder.scaled(maxSide))
+        {
+            pictures.push_back(PictureStrip::Picture{time, picture->webp(70.0f)});
+            last = time;
+            failures = 0;
+        }
+    }
+    return pictures;
 }
 
 } // namespace fezbeky

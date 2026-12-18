@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "TreeSnapshot.h"
+#include "core/PictureStrip.h"
 #include "db/Database.h"
 #include "db/DerivedStore.h"
 #include "db/LibraryStore.h"
@@ -185,6 +186,25 @@ private slots:
         }
     }
 
+    void indexMakesStripsAfterThePosters()
+    {
+        bool strips = false;
+        int made = 0;
+        for (const QCborMap& message : std::as_const(messages_))
+        {
+            const QString type = message[QStringLiteral("type")].toString();
+            strips = strips || type == u"stripping";
+            QVERIFY(!(strips && type == u"indexing"));
+            made += type == u"stripped" && message[QStringLiteral("ok")].toBool() ? 1 : 0;
+        }
+        QCOMPARE(made, 2); // not for the broken file
+        QFile strip(QFile::decodeName(
+            PictureStrip::file(dataPath("thumbnails"), videoAt("Videos/red.mp4")).c_str()));
+        QVERIFY(strip.open(QIODevice::ReadOnly));
+        QVERIFY(PictureStrip::times(strip).size() >= 1);
+        QVERIFY(PictureStrip::image(strip, 0).startsWith("RIFF"));
+    }
+
     void brokenFileFailsWithoutHarm()
     {
         const std::int64_t broken = videoAt("Videos/broken.mp4");
@@ -213,7 +233,48 @@ private slots:
         for (const QCborMap& message : std::as_const(messages_))
         {
             QVERIFY(message[QStringLiteral("type")].toString() != u"indexing");
+            QVERIFY(message[QStringLiteral("type")].toString() != u"stripping");
         }
+    }
+
+    void newWorkInterruptsStrips()
+    {
+        // With every strip gone, they are all made again. A second request during the first one
+        // starts over at once, and still everything is made.
+        for (const char* rel : {"Videos/red.mp4", "Videos/Trips/testsrc.mkv"})
+        {
+            QVERIFY(
+                std::filesystem::remove(PictureStrip::file(dataPath("thumbnails"), videoAt(rel))));
+        }
+        const QCborMap request = WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}});
+        worker_->send(request);
+        worker_->send(request);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            std::filesystem::exists(
+                PictureStrip::file(dataPath("thumbnails"), videoAt("Videos/red.mp4"))) &&
+                std::filesystem::exists(PictureStrip::file(dataPath("thumbnails"),
+                                                           videoAt("Videos/Trips/testsrc.mkv"))),
+            20000);
+        index();
+    }
+
+    void filesOfForgottenVideosAreRemoved()
+    {
+        const auto poster = dataPath("thumbnails") / "987654.webp";
+        const auto strip = PictureStrip::file(dataPath("thumbnails"), 987654);
+        const auto other = dataPath("thumbnails") / "notes.txt";
+        for (const auto& path : {poster, strip, other})
+        {
+            QFile file(QFile::decodeName(path.c_str()));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x");
+        }
+        index();
+        QVERIFY(!std::filesystem::exists(poster));
+        QVERIFY(!std::filesystem::exists(strip));
+        QVERIFY(std::filesystem::exists(other));
+        QVERIFY(std::filesystem::exists(dataPath("thumbnails") /
+                                        (std::to_string(videoAt("Videos/red.mp4")) + ".webp")));
     }
 
     void moveIsRecognisedWithoutReindexing()

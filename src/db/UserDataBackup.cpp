@@ -2,6 +2,7 @@
 #include "db/UserDataBackup.h"
 
 #include "core/AppInfo.h"
+#include "core/PictureStrip.h"
 #include "db/Database.h"
 #include "db/DerivedStore.h"
 #include "db/LibraryStore.h"
@@ -23,7 +24,7 @@ namespace
 
 // Tables that only exist in a backup file, never in library.db.
 const char* const kExtraTables[] = {"backup_info", "backup_media_info", "backup_stage_run",
-                                    "backup_thumbnail"};
+                                    "backup_thumbnail", "backup_strip"};
 
 class Files
 {
@@ -141,10 +142,13 @@ UserDataBackup::Summary UserDataBackup::create(const std::filesystem::path& out,
             backup.exec("CREATE TABLE backup_media_info AS SELECT * FROM derived.media_info;"
                         "CREATE TABLE backup_stage_run AS SELECT * FROM derived.stage_run");
             backup.exec(
-                "CREATE TABLE backup_thumbnail (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
+                "CREATE TABLE backup_thumbnail (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL);"
+                "CREATE TABLE backup_strip (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
             Statement videos = backup.prepare("SELECT id FROM video");
             Statement insert =
                 backup.prepare("INSERT INTO backup_thumbnail (video_id, data) VALUES (?1, ?2)");
+            Statement insertStrip =
+                backup.prepare("INSERT INTO backup_strip (video_id, data) VALUES (?1, ?2)");
             while (videos.step())
             {
                 const std::int64_t id = videos.integer(0);
@@ -153,6 +157,11 @@ UserDataBackup::Summary UserDataBackup::create(const std::filesystem::path& out,
                 if (!image.isEmpty())
                 {
                     insert.bind(1, id).bindBlob(2, image).run();
+                }
+                const QByteArray strip = Files::read(PictureStrip::file(paths_.thumbnails, id));
+                if (!strip.isEmpty())
+                {
+                    insertStrip.bind(1, id).bindBlob(2, strip).run();
                 }
             }
         }
@@ -352,6 +361,15 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
             {
                 Files::write(paths_.thumbnails / (std::to_string(thumbnails.integer(0)) + ".webp"),
                              thumbnails.blob(1));
+            }
+            if (Info::hasTable(source, "backup_strip")) // not in older backups
+            {
+                Statement strips = source.prepare("SELECT video_id, data FROM backup_strip");
+                while (strips.step())
+                {
+                    Files::write(PictureStrip::file(paths_.thumbnails, strips.integer(0)),
+                                 strips.blob(1));
+                }
             }
         }
 

@@ -105,12 +105,20 @@ int main(int argc, char* argv[])
                          model.setHiddenLabels(settings.hiddenLabels());
                      });
     PlayerController controller(programs + QStringLiteral(PLAYER_PATH), &settings);
+    controller.setThumbnailFolder(AppPaths::thumbnailDir());
+    QObject::connect(&library, &LibraryService::stripReady, &controller,
+                     &PlayerController::stripMade);
     QObject::connect(&model, &LibraryModel::playRequested, &controller, &PlayerController::open);
     QObject::connect(&controller, &PlayerController::stopped, &library,
                      &LibraryService::savePosition);
 
     QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("poster"), new PosterProvider(AppPaths::thumbnailDir()));
+    engine.addImageProvider(
+        QStringLiteral("poster"),
+        new PosterProvider(AppPaths::thumbnailDir(), PosterProvider::Kind::Poster));
+    engine.addImageProvider(
+        QStringLiteral("strip"),
+        new PosterProvider(AppPaths::thumbnailDir(), PosterProvider::Kind::Strip));
     engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)},
                                  {QStringLiteral("library"), QVariant::fromValue(&library)},
                                  {QStringLiteral("model"), QVariant::fromValue(&model)},

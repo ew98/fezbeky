@@ -10,6 +10,8 @@ A local video library for Ubuntu. Point it at the folders where your videos are,
 - several video folders, on internal or removable drives, kept in sync as files change
 - a grid of thumbnails, grouped by category, tag or folder, with a filter by name or folder
 - tags and categories, and hiding the ones you don't want to see
+- a preview in the grid: rest the mouse on a thumbnail to flip through the video
+- a strip of pictures from the whole video in the player, to find a moment by eye and jump to it
 - a player with seeking, speed, subtitles, audio tracks, full screen and keyboard shortcuts (press `?` while playing)
 - backup and restore of everything except the videos, from Settings or the command line
 

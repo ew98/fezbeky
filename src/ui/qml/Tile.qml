@@ -8,6 +8,12 @@ Item {
 
     required property var video
 
+    // Returns the pictures to flip through for a video id, as LibraryService.preview does.
+    property var previewOf: id => []
+    // False while the grid scrolls under a mouse that isn't moving.
+    property bool previewAllowed: true
+
+    signal pointerMoved(point scenePosition)
     signal clicked(int modifiers)
     signal activated
     signal menuRequested
@@ -45,21 +51,85 @@ Item {
             cache: true
         }
 
+        // After resting on the tile: flips through pictures from the whole video.
+        Image {
+            id: preview
+
+            property var pictures: []
+            property int index: 0
+            readonly property bool wanted: mouse.containsMouse && tile.previewAllowed && tile.visible
+            // Stays true while the next picture loads: the last one is kept until then.
+            property bool showing: false
+
+            objectName: "preview"
+            anchors.fill: parent
+            visible: showing
+            source: pictures.length > 0 ? pictures[index].source : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            retainWhileLoading: true
+
+            function stop() {
+                showing = false
+                pictures = []
+            }
+
+            onWantedChanged: if (!wanted) stop()
+            onStatusChanged: {
+                if (status === Image.Ready && pictures.length > 0)
+                    showing = true
+                else if (status === Image.Error)
+                    stop()
+            }
+
+            Timer {
+                interval: 500
+                running: preview.wanted
+                onTriggered: {
+                    preview.index = 0
+                    preview.pictures = tile.previewOf(tile.video.id)
+                }
+            }
+            Timer {
+                interval: 333
+                repeat: true
+                running: preview.pictures.length > 0
+                // A slow disk delays the next picture rather than skipping some.
+                onTriggered: if (preview.status !== Image.Loading)
+                                 preview.index = (preview.index + 1) % preview.pictures.length
+            }
+        }
+
         Image {
             anchors.centerIn: parent
-            visible: poster.status !== Image.Ready
+            visible: poster.status !== Image.Ready && !preview.showing
             source: "icons/play.svg"
             sourceSize.width: 40
             sourceSize.height: 40
         }
 
         Rectangle {
-            visible: tile.video.progress > 0
+            visible: tile.video.progress > 0 && !preview.showing
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             width: parent.width * tile.video.progress
             height: 4
             color: Theme.accent
+        }
+
+        Rectangle {
+            visible: preview.showing
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 4
+            color: "#80000000"
+
+            Rectangle {
+                height: parent.height
+                width: preview.showing ? parent.width * preview.pictures[preview.index].position : 0
+                color: "white"
+            }
         }
 
         Label {
@@ -134,7 +204,8 @@ Item {
         }
     }
 
-    // The whole title, after resting on the tile. Part of the tile rather than a ToolTip: a
+    // The whole title, after resting on the tile. It covers the short title and the tags first, to
+    // leave the picture free. Part of the tile rather than a ToolTip: a
     // ToolTip is a popup, and popups swallow the mouse wheel, so the grid would stop scrolling.
     Label {
         id: fullTitle
@@ -143,7 +214,7 @@ Item {
 
         objectName: "fullTitle"
         visible: rested && mouse.containsMouse && title.truncated
-        anchors.bottom: frame.bottom
+        anchors.bottom: parent.bottom
         width: parent.width
         text: tile.video.title
         textFormat: Text.PlainText
@@ -169,6 +240,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         onContainsMouseChanged: if (!containsMouse) fullTitle.rested = false
+        onEntered: tile.pointerMoved(mapToItem(null, mouseX, mouseY))
+        onPositionChanged: event => tile.pointerMoved(mapToItem(null, event.x, event.y))
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: event => {
             if (event.button === Qt.RightButton)

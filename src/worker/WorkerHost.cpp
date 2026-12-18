@@ -168,6 +168,21 @@ void WorkerHost::configure(const QCborMap& message)
                                {QStringLiteral("ok"), ok},
                                {QStringLiteral("error"), error}});
             });
+    connect(indexTask_.get(), &IndexTask::stripping, this,
+            [this](std::int64_t videoId, int left)
+            {
+                channel_.send({{QStringLiteral("type"), QStringLiteral("stripping")},
+                               {QStringLiteral("video"), static_cast<qint64>(videoId)},
+                               {QStringLiteral("left"), left}});
+            });
+    connect(indexTask_.get(), &IndexTask::stripped, this,
+            [this](std::int64_t videoId, bool ok, const QString& error)
+            {
+                channel_.send({{QStringLiteral("type"), QStringLiteral("stripped")},
+                               {QStringLiteral("video"), static_cast<qint64>(videoId)},
+                               {QStringLiteral("ok"), ok},
+                               {QStringLiteral("error"), error}});
+            });
     connect(indexTask_.get(), &IndexTask::idle, this,
             [this](int recovered, int done, int unreachable)
             {
@@ -206,9 +221,11 @@ void WorkerHost::startIndex()
     if (indexing_)
     {
         indexAgain_ = true;
+        indexTask_->setHurry(true); // new videos don't wait for the strips of old ones
         return;
     }
     indexing_ = true;
+    indexTask_->setHurry(false);
     QMetaObject::invokeMethod(indexTask_.get(),
                               [task = indexTask_.get(), mounts = mounts_]
                               {

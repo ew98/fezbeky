@@ -53,6 +53,8 @@ public:
     bool muted() const;
     void setMuted(bool muted);
     bool allowLoudVolume() const;
+    bool showPictureStrip() const;
+    void setShowPictureStrip(bool show);
 
 signals:
     void videoFoldersChanged();

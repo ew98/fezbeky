@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QObject>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <cstdint>
@@ -36,6 +37,11 @@ class PlayerController : public QObject
     Q_PROPERTY(bool muted READ isMuted NOTIFY stateChanged)
     Q_PROPERTY(double speed READ speed NOTIFY stateChanged)
     Q_PROPERTY(int maxVolume READ maxVolume CONSTANT)
+    // The picture strip: each picture's time in seconds and image source, and which one belongs
+    // to the current position (-1 for none).
+    Q_PROPERTY(QVariantList strip READ strip NOTIFY stripChanged)
+    Q_PROPERTY(int stripIndex READ stripIndex NOTIFY stripIndexChanged)
+    Q_PROPERTY(bool stripShown READ isStripShown NOTIFY stripShownChanged)
 
 public:
     static constexpr double kEndMargin = 0.25; // seconds kept before the end when seeking
@@ -54,6 +60,13 @@ public:
     bool isMuted() const;
     double speed() const;
     int maxVolume() const;
+    QVariantList strip() const;
+    int stripIndex() const;
+    bool isStripShown() const;
+
+    // Where the worker keeps picture strips.
+    void setThumbnailFolder(const std::filesystem::path& folder);
+    void stripMade(std::int64_t videoId);
 
     void open(const std::filesystem::path& file, std::int64_t videoId, double startSeconds);
 
@@ -77,12 +90,18 @@ public:
     Q_INVOKABLE void changeSpeed(int direction);
     Q_INVOKABLE void cycleSubtitles();
     Q_INVOKABLE void cycleAudio();
+    Q_INVOKABLE void toggleStrip();
+    // To the next or previous picture of the strip.
+    Q_INVOKABLE void jumpPicture(int direction);
 
 signals:
     void fileChanged();
     void problemChanged();
     void stateChanged();
     void positionChanged();
+    void stripChanged();
+    void stripIndexChanged();
+    void stripShownChanged();
     // For the brief on-screen message after a command.
     void notice(const QString& text, bool showPosition);
     // When playback stops, so the position can be remembered.
@@ -94,6 +113,8 @@ private:
     void sendSeek(double target, bool exact);
     void reportStopped();
     void applyAudioSettings();
+    void loadStrip();
+    void setPosition(double seconds);
     QString trackText(const QString& kind) const;
 
     PlayerSupervisor supervisor_;
@@ -114,6 +135,10 @@ private:
     QTimer seekSettle_;
     QHash<QString, QString> tracks_;
     QString pendingTrackNotice_;
+    std::filesystem::path thumbnails_;
+    QList<double> stripTimes_;
+    QVariantList strip_;
+    int stripIndex_ = -1;
     QString playbackStats_; // the player's drawing times, logged when playback stops
 };
 

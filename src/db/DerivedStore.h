@@ -5,6 +5,7 @@
 #include "media/MediaProbe.h"
 
 #include <QHash>
+#include <QSet>
 #include <QString>
 
 #include <cstdint>
@@ -49,6 +50,11 @@ public:
     std::optional<StageState> stage(std::int64_t videoId, const QString& stage);
     void startStage(std::int64_t videoId, const QString& stage, std::int64_t sourceMtimeNs);
     void finishStage(std::int64_t videoId, const QString& stage, bool ok, const QString& error);
+
+    // Back to waiting: the work was stopped, which is not the file's fault.
+    void postponeStage(std::int64_t videoId, const QString& stage);
+    // Forgets every video that isn't listed: they have left the library.
+    void keepOnly(const QSet<std::int64_t>& videoIds);
 
     void saveMediaInfo(std::int64_t videoId, const MediaInfo& info);
     QHash<std::int64_t, MediaInfo> mediaInfo();

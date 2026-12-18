@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/LibraryService.h"
 
+#include "core/PictureStrip.h"
 #include "db/UserDataBackup.h"
 #include "index/WorkerProtocol.h"
 #include "library/SourceFile.h"
@@ -10,6 +11,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
+
+#include <algorithm>
 
 namespace fezbeky
 {
@@ -106,6 +109,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 // Scans in flight died with the old worker.
                 scansRunning_.clear();
                 indexing_ = false;
+                stripsLeft_ = 0;
                 sync();
             });
 
@@ -154,7 +158,10 @@ QString LibraryService::status() const
         return tr("Reading video details…");
     }
     const std::size_t count = snapshot_ ? snapshot_->videos.size() : 0;
-    return count == 1 ? tr("1 video") : tr("%1 videos").arg(count);
+    const QString videos = count == 1 ? tr("1 video") : tr("%1 videos").arg(count);
+    // Everything is usable meanwhile, so this doesn't count as busy.
+    return stripsLeft_ > 0 ? tr("%1 · making picture strips, %2 to go").arg(videos).arg(stripsLeft_)
+                           : videos;
 }
 
 bool LibraryService::busy() const
@@ -403,6 +410,29 @@ void LibraryService::handleWorker(const QCborMap& message)
         indexing_ = true;
         setStatus();
     }
+    else if (type == u"stripping")
+    {
+        const int left = static_cast<int>(message[QStringLiteral("left")].toInteger());
+        if (indexing_ || left != stripsLeft_)
+        {
+            indexing_ = false;
+            stripsLeft_ = left;
+            setStatus();
+        }
+    }
+    else if (type == u"stripped")
+    {
+        const qint64 video = message[QStringLiteral("video")].toInteger();
+        if (message[QStringLiteral("ok")].toBool())
+        {
+            emit stripReady(video);
+        }
+        else
+        {
+            qInfo("No picture strip for video %lld: %s", video,
+                  qPrintable(message[QStringLiteral("error")].toString()));
+        }
+    }
     else if (type == u"indexed")
     {
         if (!message[QStringLiteral("ok")].toBool())
@@ -422,9 +452,40 @@ void LibraryService::handleWorker(const QCborMap& message)
                   unreachable);
         }
         indexing_ = false;
+        stripsLeft_ = 0;
         requestSnapshot();
         setStatus();
     }
+}
+
+QVariantList LibraryService::preview(qint64 videoId) const
+{
+    QFile file(QFile::decodeName(PictureStrip::file(paths_.thumbnails, videoId).c_str()));
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        return {};
+    }
+    const QList<qint64> times = PictureStrip::times(file);
+    if (times.size() < 2)
+    {
+        return {};
+    }
+    const qint64 version = file.fileTime(QFileDevice::FileModificationTime).toMSecsSinceEpoch();
+    // The video goes on for about one more step after its last picture.
+    const double length = static_cast<double>(times.last()) * static_cast<double>(times.size()) /
+                          static_cast<double>(times.size() - 1);
+    const qsizetype count = std::min<qsizetype>(times.size(), kPreviewPictures);
+    QVariantList result;
+    for (qsizetype i = 0; i < count; ++i)
+    {
+        const qsizetype index = i * (times.size() - 1) / (count - 1);
+        result.append(QVariantMap{
+            {QStringLiteral("source"),
+             QStringLiteral("image://strip/%1/%2?v=%3").arg(videoId).arg(index).arg(version)},
+            {QStringLiteral("position"),
+             length > 0 ? static_cast<double>(times[index]) / length : 0.0}});
+    }
+    return result;
 }
 
 void LibraryService::requestSnapshot()
