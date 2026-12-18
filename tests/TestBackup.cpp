@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: MIT
+#include "core/AppLock.h"
+#include "db/DerivedStore.h"
+#include "db/LibraryStore.h"
+
+#include <QFile>
+#include <QProcess>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace fezbeky;
+
+// Backup on one "machine" and restore on another, through the real program's command line, the
+// way it is used from the Flatpak: the backup goes through stdout and stdin.
+class TestBackup : public QObject
+{
+    Q_OBJECT
+
+private:
+    struct Machine
+    {
+        QTemporaryDir home;
+
+        std::filesystem::path data() const
+        {
+            return std::filesystem::path(home.path().toStdString()) / "data/fezbeky";
+        }
+        std::filesystem::path config() const
+        {
+            return std::filesystem::path(home.path().toStdString()) / "config/fezbeky";
+        }
+        QProcessEnvironment environment() const
+        {
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("XDG_DATA_HOME"), home.filePath(QStringLiteral("data")));
+            env.insert(QStringLiteral("XDG_CONFIG_HOME"), home.filePath(QStringLiteral("config")));
+            env.insert(QStringLiteral("XDG_CACHE_HOME"), home.filePath(QStringLiteral("cache")));
+            return env;
+        }
+    };
+
+    struct Run
+    {
+        int code = -1;
+        QByteArray out;
+        QString messages;
+    };
+
+    static Run fezbeky(const Machine& machine, const QStringList& args,
+                       const QByteArray& input = {})
+    {
+        QProcess process;
+        process.setProcessEnvironment(machine.environment());
+        process.start(QStringLiteral(FEZBEKY_PROGRAM), args);
+        process.write(input);
+        process.closeWriteChannel();
+        process.waitForFinished(30000);
+        return Run{process.exitCode(), process.readAllStandardOutput(),
+                   QString::fromLocal8Bit(process.readAllStandardError())};
+    }
+
+    Machine old_;
+    std::int64_t taggedVideo_ = 0;
+    QByteArray backup_;
+    QByteArray fullBackup_;
+
+    static QStringList folders(const Machine& machine)
+    {
+        QSettings settings(QString::fromStdString((machine.config() / "settings.ini").native()),
+                           QSettings::IniFormat);
+        return settings.value(QStringLiteral("library/videoFolders")).toStringList();
+    }
+
+private slots:
+    void initTestCase()
+    {
+        // A library on the old machine: one folder on the home disk, one on a USB drive.
+        std::filesystem::create_directories(old_.data() / "thumbnails");
+        std::filesystem::create_directories(old_.config());
+        LibraryStore store(old_.data() / "library.db");
+        const std::int64_t home =
+            store.volumeId(QStringLiteral("uuid:old-home"), QStringLiteral("home"));
+        const std::int64_t usb =
+            store.volumeId(QStringLiteral("uuid:usb-1"), QStringLiteral("USB"));
+        store.addRoot("/home/ed/Videos", home, "ed/Videos");
+        store.addRoot("/media/ed/USB/Films", usb, "Films");
+        const std::int64_t scan = store.beginScan();
+        store.applyScan(home, scan, {ScanEntry{"ed/Videos/beach.mp4", 100, 1, "HASH-A", false}});
+        store.applyScan(usb, scan, {ScanEntry{"Films/alps.mkv", 200, 1, "HASH-B", false}});
+        for (const VideoRecord& video : store.videos())
+        {
+            if (video.relPath.endsWith("beach.mp4"))
+            {
+                taggedVideo_ = video.id;
+            }
+        }
+        store.setLabel({taggedVideo_},
+                       store.createLabel(LabelRecord::Kind::Tag, QStringLiteral("beach")), true);
+        store.setLabel({taggedVideo_},
+                       store.createLabel(LabelRecord::Kind::Category, QStringLiteral("Travel")),
+                       true);
+        store.savePosition(taggedVideo_, 42000);
+
+        DerivedStore derived(old_.data() / "derived.db", DerivedStore::Mode::Writer);
+        MediaInfo info;
+        info.durationMs = 61000;
+        derived.saveMediaInfo(taggedVideo_, info);
+        QFile poster(QString::fromStdString(
+            (old_.data() / "thumbnails" / (std::to_string(taggedVideo_) + ".webp")).native()));
+        QVERIFY(poster.open(QIODevice::WriteOnly));
+        poster.write("RIFF-fake-webp");
+        poster.close();
+
+        QSettings settings(QString::fromStdString((old_.config() / "settings.ini").native()),
+                           QSettings::IniFormat);
+        settings.setValue(QStringLiteral("library/videoFolders"),
+                          QStringList{"/home/ed/Videos", "/media/ed/USB/Films"});
+        settings.setValue(QStringLiteral("player/volume"), 35);
+    }
+
+    void backupGoesToStdout()
+    {
+        const Run run = fezbeky(old_, {QStringLiteral("--backup"), QStringLiteral("-"),
+                                       QStringLiteral("--without-thumbnails")});
+        QCOMPARE(run.code, 0);
+        QVERIFY(run.out.startsWith("SQLite format 3"));
+        QVERIFY2(run.messages.contains(QStringLiteral("Videos:      2 (1 with tags")),
+                 qPrintable(run.messages));
+        QVERIFY(run.messages.contains(QStringLiteral("Thumbnails:  not included")));
+        backup_ = run.out;
+
+        // Thumbnails are included unless left out.
+        const Run full = fezbeky(old_, {QStringLiteral("--backup"), QStringLiteral("-")});
+        QCOMPARE(full.code, 0);
+        QVERIFY(full.messages.contains(QStringLiteral("Thumbnails:  1")));
+        fullBackup_ = full.out;
+    }
+
+    void infoChecksTheFile()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("b.db"));
+        QFile out(file);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(backup_);
+        out.close();
+        const Run run = fezbeky(old_, {QStringLiteral("--backup-info"), file});
+        QCOMPARE(run.code, 0);
+        QVERIFY(run.messages.contains(QStringLiteral("Folder:      /media/ed/USB/Films")));
+    }
+
+    void restoresOnAnotherMachine()
+    {
+        Machine fresh;
+        const Run run = fezbeky(fresh,
+                                {QStringLiteral("--restore"), QStringLiteral("-"),
+                                 QStringLiteral("--map-folder"),
+                                 QStringLiteral("/home/ed/Videos=/home/edward/Videos/")},
+                                backup_);
+        QVERIFY2(run.code == 0, qPrintable(run.messages));
+        QVERIFY2(run.messages.contains(QStringLiteral("Library restored")),
+                 qPrintable(run.messages));
+
+        LibraryStore store(fresh.data() / "library.db");
+        QCOMPARE(store.labels().size(), 2u);
+        // The mapped folder's old place is forgotten, but the video and its tags wait for the scan.
+        QCOMPARE(store.videoLabels().value(taggedVideo_).size(), 2);
+        QCOMPARE(store.roots().size(), 1u);
+        QCOMPARE(store.roots().front().path, QByteArray("/media/ed/USB/Films"));
+        QCOMPARE(folders(fresh), (QStringList{"/home/edward/Videos", "/media/ed/USB/Films"}));
+        QSettings settings(QString::fromStdString((fresh.config() / "settings.ini").native()),
+                           QSettings::IniFormat);
+        QCOMPARE(settings.value(QStringLiteral("player/volume")).toInt(), 35);
+        QVERIFY(!std::filesystem::exists(fresh.data() / "derived.db"));
+
+        // The first scan of the new place finds the same video by its content.
+        const std::int64_t home =
+            store.volumeId(QStringLiteral("uuid:new-home"), QStringLiteral("home"));
+        const std::int64_t scan = store.beginScan();
+        store.applyScan(home, scan,
+                        {ScanEntry{"edward/Videos/beach renamed.mp4", 100, 5, "HASH-A", false}});
+        store.finishScan(home, "edward/Videos", scan);
+        QCOMPARE(store.videoLabels().value(taggedVideo_).size(), 2);
+    }
+
+    void restoresThumbnailsWhenIncluded()
+    {
+        Machine fresh;
+        QCOMPARE(
+            fezbeky(fresh, {QStringLiteral("--restore"), QStringLiteral("-")}, fullBackup_).code,
+            0);
+        DerivedStore derived(fresh.data() / "derived.db", DerivedStore::Mode::Reader);
+        QCOMPARE(derived.mediaInfo().value(taggedVideo_).durationMs, 61000);
+        QVERIFY(std::filesystem::exists(fresh.data() / "thumbnails" /
+                                        (std::to_string(taggedVideo_) + ".webp")));
+    }
+
+    void keepsWhatItReplaces()
+    {
+        Machine machine;
+        QCOMPARE(fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, backup_).code,
+                 0);
+        const Run again =
+            fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, backup_);
+        QCOMPARE(again.code, 0);
+        QVERIFY(again.messages.contains(QStringLiteral("was kept as")));
+        int kept = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(machine.data()))
+        {
+            kept +=
+                entry.path().filename().native().find("library.db.before-restore-") == 0 ? 1 : 0;
+        }
+        QCOMPARE(kept, 1);
+    }
+
+    void refusesDamagedOrForeignFilesAndChangesNothing()
+    {
+        Machine machine;
+        QCOMPARE(fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, backup_).code,
+                 0);
+        const auto before = std::filesystem::file_size(machine.data() / "library.db");
+
+        QByteArray damaged = backup_;
+        damaged.truncate(damaged.size() / 2);
+        Run run = fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, damaged);
+        QCOMPARE(run.code, 1);
+        QVERIFY2(run.messages.contains(QStringLiteral("Nothing was changed")),
+                 qPrintable(run.messages));
+
+        run = fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")},
+                      QByteArray("hello"));
+        QCOMPARE(run.code, 1);
+        QCOMPARE(std::filesystem::file_size(machine.data() / "library.db"), before);
+    }
+
+    void refusesWhileTheAppIsOpen()
+    {
+        Machine machine;
+        std::filesystem::create_directories(machine.data());
+        AppLock running(machine.data() / "app.lock");
+        QVERIFY(running.isHeld());
+        const Run run =
+            fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, backup_);
+        QCOMPARE(run.code, 1);
+        QVERIFY(run.messages.contains(QStringLiteral("Close Fezbeky first")));
+        QVERIFY(!std::filesystem::exists(machine.data() / "library.db"));
+    }
+
+    void backupNeedsALibrary()
+    {
+        Machine empty;
+        const Run run = fezbeky(empty, {QStringLiteral("--backup"), QStringLiteral("-")});
+        QCOMPARE(run.code, 1);
+        QVERIFY(run.out.isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestBackup)
+#include "TestBackup.moc"

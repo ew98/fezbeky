@@ -1,0 +1,43 @@
+# Dependencies, recreated by tools/bootstrap.sh and vcpkg
+/.deps/
+/vcpkg_installed/
+
+# Build output
+/build*/
+/dist/
+/.flatpak-builder/
+*.flatpak
+*.flatpak.sha256
+compile_commands.json
+CMakeUserPresets.json
+__pycache__/
+*.py[cod]
+
+# The app's databases and backups, which hold private file names
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Logs, crash dumps and profiles
+*.log
+core.[0-9]*
+vgcore.*
+perf.data*
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Editors and desktop
+/.vscode/
+/.idea/
+/.cache/
+/.claude/settings.local.json
+*.swp
+*.user
+*~
+.directory
+.Trash-*/

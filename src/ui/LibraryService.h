@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "index/WorkerSupervisor.h"
+#include "library/DriveMonitor.h"
+#include "ui/AppSettings.h"
+#include "ui/LibraryWriter.h"
+
+#include <QObject>
+#include <QTemporaryFile>
+#include <QThread>
+#include <QThreadPool>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+#include <memory>
+
+namespace fezbeky
+{
+
+// Keeps the library in step with the video folders: scans at startup, on changes the worker
+// sees, when drives come and go, and every few minutes, then asks the worker to read details
+// and make posters for new videos.
+class LibraryService : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the app")
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    Q_PROPERTY(QStringList unreachable READ unreachable NOTIFY unreachableChanged)
+    Q_PROPERTY(QStringList unreadable READ unreadable NOTIFY unreadableChanged)
+    Q_PROPERTY(QVariantList labels READ labels NOTIFY labelsChanged)
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    Q_PROPERTY(bool backupBusy READ backupBusy NOTIFY backupBusyChanged)
+
+public:
+    LibraryService(AppSettings* settings, LibraryWriter::Paths paths, QString workerProgram,
+                   QObject* parent = nullptr);
+    ~LibraryService() override;
+
+    void start();
+
+    QString status() const;
+    bool busy() const;
+    QStringList unreachable() const;
+    QStringList unreadable() const;
+    QVariantList labels() const;
+    QString problem() const;
+    std::shared_ptr<const LibrarySnapshot> snapshot() const;
+
+    // Accepts a path or a file: URL. Returns an empty string, or why it can't be added.
+    Q_INVOKABLE QString addFolder(const QString& pathOrUrl);
+    Q_INVOKABLE void removeFolder(const QString& path);
+    Q_INVOKABLE void rescanNow();
+    Q_INVOKABLE void purgeMissing();
+    Q_INVOKABLE void setLabel(const QVariantList& videoIds, qint64 labelId, bool on);
+    // kind: 0 tag, 1 category
+    Q_INVOKABLE void createLabel(int kind, const QString& name, const QVariantList& videoIds);
+    Q_INVOKABLE void renameLabel(qint64 labelId, const QString& name);
+    Q_INVOKABLE void deleteLabel(qint64 labelId);
+    // Remembers where playback stopped. Near the start or end it is forgotten, so the video
+    // starts from the beginning next time.
+    void savePosition(std::int64_t videoId, double positionSeconds, double durationSeconds);
+
+    bool backupBusy() const;
+    // Saves the library to a file (a path or file: URL) in the background; answers with
+    // backupFinished.
+    Q_INVOKABLE void backUp(const QString& fileUrl, bool withThumbnails);
+    // Checks a backup and keeps a copy of it for restoreBackup. Returns ok, and either error or
+    // what the backup holds: created, videos, taggedVideos, tags, categories, thumbnails, folders.
+    Q_INVOKABLE QVariantMap inspectBackup(const QString& fileUrl);
+    // Replaces the library with the backup last inspected; answers with restoreFinished.
+    Q_INVOKABLE void restoreBackup();
+
+signals:
+    void statusChanged();
+    void unreachableChanged();
+    void unreadableChanged();
+    void labelsChanged();
+    void problemChanged();
+    void snapshotChanged();
+    void backupBusyChanged();
+    void backupFinished(bool ok, const QString& message);
+    void restoreFinished(bool ok, const QString& message);
+
+private:
+    void handleWorker(const QCborMap& message);
+    void planned(const std::vector<ScanPlan>& plans, const QHash<std::int64_t, QByteArray>& mounts,
+                 const QStringList& unreachable, bool fullSync);
+    void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
+    void setStatus();
+    void sync();
+    void watchFolders();
+    void requestSnapshot();
+    void setBackupBusy(bool busy);
+    static QString pathOf(const QString& fileUrl);
+
+    AppSettings* settings_;
+    LibraryWriter::Paths paths_;
+    QThread thread_;
+    LibraryWriter* writer_ = nullptr; // lives on thread_
+    WorkerSupervisor worker_;
+    DriveMonitor drives_;
+    QTimer rescanTimer_;
+    QTimer snapshotTimer_;
+    QHash<std::int64_t, QByteArray> mounts_;
+    QSet<std::int64_t> scansRunning_;
+    QStringList unreachable_;
+    QStringList unreadable_;
+    QStringList unreadableNext_;
+    bool indexing_ = false;
+    QString problem_;
+    std::shared_ptr<const LibrarySnapshot> snapshot_;
+    QVariantList labels_;
+    QThreadPool backupPool_;
+    bool backupBusy_ = false;
+    std::unique_ptr<QTemporaryFile> pendingRestore_; // a checked copy of the chosen backup
+};
+
+} // namespace fezbeky

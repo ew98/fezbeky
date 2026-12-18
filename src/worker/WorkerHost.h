@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "ipc/MessageChannel.h"
+#include "worker/IndexTask.h"
+#include "worker/ScanTask.h"
+
+#include <QObject>
+#include <QSet>
+#include <QThread>
+#include <QTimer>
+
+#include <deque>
+#include <memory>
+
+namespace efsw
+{
+class FileWatcher;
+}
+
+namespace fezbeky
+{
+
+class FolderListener;
+
+// The worker process: scans folders, watches them for changes, and reads untrusted video files
+// so that a file that crashes FFmpeg cannot take the app down.
+class WorkerHost : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit WorkerHost(UniqueFd socket);
+    ~WorkerHost() override;
+
+    // Called from efsw's thread.
+    void folderChanged(const std::string& folder);
+
+private:
+    void handle(const QCborMap& message);
+    void configure(const QCborMap& message);
+    void startNextScan();
+    void startIndex();
+    void watch(const QCborArray& folders);
+    void flushChanges();
+
+    MessageChannel channel_;
+    QThread scanThread_;
+    QThread indexThread_;
+    std::unique_ptr<ScanTask> scanTask_;
+    std::unique_ptr<IndexTask> indexTask_;
+    std::deque<ScanRequest> scans_;
+    bool scanning_ = false;
+    bool indexing_ = false;
+    bool indexAgain_ = false;
+    QHash<std::int64_t, QByteArray> mounts_;
+
+    std::unique_ptr<FolderListener> listener_;
+    std::unique_ptr<efsw::FileWatcher> watcher_;
+    QSet<QByteArray> changed_;
+    QTimer changeTimer_;
+};
+
+} // namespace fezbeky

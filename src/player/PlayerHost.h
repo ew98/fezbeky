@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "ipc/MessageChannel.h"
+#include "player/FrameRenderer.h"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QSize>
+#include <QTimer>
+
+#include <array>
+#include <memory>
+#include <vector>
+
+#include <mpv/client.h>
+
+namespace fezbeky
+{
+
+// The player process: runs libmpv, sends frames and state to the UI, and obeys its commands.
+// If a damaged file crashes this process, the UI survives and reports it.
+class PlayerHost : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit PlayerHost(UniqueFd socket, QObject* parent = nullptr);
+    ~PlayerHost() override;
+
+private:
+    struct MpvDeleter
+    {
+        void operator()(mpv_handle* handle) const
+        {
+            mpv_terminate_destroy(handle);
+        }
+    };
+
+    void createMpv();
+    void handle(const QCborMap& message);
+    void startRenderer(const QCborMap& message);
+    void resize(QSize size);
+    // The size frames are drawn at: the video's own size, or the window's if that is smaller.
+    // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more
+    // than a small window.
+    QSize drawSize() const;
+    void applySize();
+    void sendStats();
+    void load(const QCborMap& message);
+    static bool allowed(const std::vector<QByteArray>& words);
+    void runCommand(const QCborMap& message);
+    void setProperty(const QCborMap& message);
+    void drainEvents();
+    void renderIfReady();
+    void send(const QString& type, QCborMap fields = {});
+
+    MessageChannel channel_;
+    std::unique_ptr<mpv_handle, MpvDeleter> mpv_;
+    std::unique_ptr<FrameRenderer> renderer_; // freed before mpv_
+    std::array<bool, FrameRenderer::kBufferCount> busy_{};
+    QSize size_;      // what frames are drawn at now
+    QSize requested_; // the video's area in the window, in pixels
+    QSize video_;     // the video's display size
+    int generation_ = 0;
+    // For the log: how long drawing frames takes, since the last file started.
+    struct
+    {
+        qint64 frames = 0;
+        qint64 totalNs = 0;
+        qint64 slowestNs = 0;
+    } stats_;
+    bool frameWaiting_ = false;
+    QTimer statsTimer_;
+};
+
+} // namespace fezbeky

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "fezbeky",
+  "version": "0.1.0",
+  "license": "MIT",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    { "name": "dbus", "default-features": false },
+    "efsw",
+    { "name": "ffmpeg", "default-features": false,
+      "features": ["avcodec", "avfilter", "avformat", "dav1d", "swresample", "swscale", "vaapi", "zlib"] },
+    { "name": "libwebp", "default-features": false },
+    "mpv",
+    { "name": "qtbase", "default-features": false,
+      "features": ["concurrent", "dbus", "doubleconversion", "egl", "fontconfig", "freetype", "gui", "harfbuzz",
+                   "jpeg", "network", "opengl", "pcre2", "png", "testlib", "thread", "wayland", "xcb", "xcb-xlib",
+                   "xkb", "xkbcommon-x11", "xrender"] },
+    { "name": "qtdeclarative", "default-features": false },
+    { "name": "qtsvg", "default-features": false },
+    { "name": "sqlite3", "default-features": false }
+  ]
+}

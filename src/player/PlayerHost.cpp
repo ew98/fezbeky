@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT
+#include "player/PlayerHost.h"
+
+#include <QCoreApplication>
+#include <QDebug>
+#include <QElapsedTimer>
+#include <QSet>
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+#include <mpv/render.h>
+
+namespace fezbeky
+{
+
+PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
+    : QObject(parent), channel_(std::move(socket))
+{
+    createMpv();
+    connect(&channel_, &MessageChannel::received, this, &PlayerHost::handle);
+    connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStats);
+    statsTimer_.start(2000);
+    // The UI has gone, so there is nobody left to play for.
+    connect(&channel_, &MessageChannel::closed, this, &QCoreApplication::quit);
+    send(QStringLiteral("hello"), {{QStringLiteral("version"), MessageChannel::kVersion}});
+}
+
+PlayerHost::~PlayerHost()
+{
+    renderer_.reset();
+}
+
+void PlayerHost::createMpv()
+{
+    mpv_.reset(mpv_create());
+    if (!mpv_)
+    {
+        throw std::runtime_error("cannot create mpv");
+    }
+    // No config, scripts or shortcuts, nothing written to disk, and no file may pull in others.
+    static constexpr std::pair<const char*, const char*> kOptions[] = {
+        {"config", "no"},
+        {"input-default-bindings", "no"},
+        {"input-vo-keyboard", "no"},
+        {"osd-level", "0"},
+        {"vo", "libmpv"},
+        {"idle", "yes"},
+        {"keep-open", "yes"},
+        {"hwdec", "auto-safe"},
+        {"gpu-hwdec-interop", "vaapi"},
+        {"save-position-on-quit", "no"},
+        {"resume-playback", "no"},
+        {"gpu-shader-cache", "no"},
+        {"cache-on-disk", "no"},
+        {"access-references", "no"},
+        {"load-unsafe-playlists", "no"},
+        {"ordered-chapters", "no"},
+        {"autoload-files", "no"},
+        {"directory-mode", "ignore"},
+        {"volume-max", "130"},
+        // Converting frames on the CPU, when they can't be shared on the GPU: frames are drawn at
+        // the video's own size, so this is only colour conversion, and the accurate mode took 26 ms
+        // per 1080p frame against 1.4 ms, too slow for 60 fps.
+        {"sws-fast", "yes"},
+        {"sws-scaler", "fast-bilinear"},
+    };
+    for (const auto& [name, value] : kOptions)
+    {
+        if (const int error = mpv_set_option_string(mpv_.get(), name, value); error < 0)
+        {
+            throw std::runtime_error(std::string("mpv option ") + name + ": " +
+                                     mpv_error_string(error));
+        }
+    }
+    mpv_request_log_messages(mpv_.get(), "warn");
+    if (const int error = mpv_initialize(mpv_.get()); error < 0)
+    {
+        throw std::runtime_error(std::string("mpv: ") + mpv_error_string(error));
+    }
+    mpv_observe_property(mpv_.get(), 0, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv_.get(), 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv_.get(), 0, "volume", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv_.get(), 0, "speed", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv_.get(), 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv_.get(), 0, "mute", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv_.get(), 0, "eof-reached", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv_.get(), 0, "hwdec-current", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "sid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "aid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "current-tracks/sub/title", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "current-tracks/sub/lang", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "current-tracks/audio/title", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "current-tracks/audio/lang", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "video-params/dw", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv_.get(), 0, "video-params/dh", MPV_FORMAT_INT64);
+    mpv_set_wakeup_callback(
+        mpv_.get(),
+        [](void* self)
+        {
+            QMetaObject::invokeMethod(static_cast<PlayerHost*>(self), &PlayerHost::drainEvents,
+                                      Qt::QueuedConnection);
+        },
+        this);
+}
+
+void PlayerHost::send(const QString& type, QCborMap fields)
+{
+    fields[QStringLiteral("type")] = type;
+    channel_.send(fields);
+}
+
+void PlayerHost::handle(const QCborMap& message)
+{
+    const QString type = message[QStringLiteral("type")].toString();
+    if (type == QLatin1String("start"))
+    {
+        startRenderer(message);
+    }
+    else if (type == QLatin1String("resize"))
+    {
+        resize({static_cast<int>(message[QStringLiteral("width")].toInteger()),
+                static_cast<int>(message[QStringLiteral("height")].toInteger())});
+    }
+    else if (type == QLatin1String("release"))
+    {
+        const auto index = static_cast<size_t>(message[QStringLiteral("buffer")].toInteger());
+        if (message[QStringLiteral("generation")].toInteger() == generation_ &&
+            index < busy_.size())
+        {
+            busy_[index] = false;
+            renderIfReady();
+        }
+    }
+    else if (type == QLatin1String("load"))
+    {
+        load(message);
+    }
+    else if (type == QLatin1String("command"))
+    {
+        runCommand(message);
+    }
+    else if (type == QLatin1String("set"))
+    {
+        setProperty(message);
+    }
+    else if (type == QLatin1String("ping"))
+    {
+        send(QStringLiteral("pong"));
+    }
+}
+
+void PlayerHost::startRenderer(const QCborMap& message)
+{
+    renderer_.reset();
+    const std::string node = message[QStringLiteral("renderNode")].toByteArray().toStdString();
+    QString reason;
+    if (!node.empty())
+    {
+        try
+        {
+            renderer_ = FrameRenderer::createGpu(mpv_.get(), node);
+        }
+        catch (const std::exception& error)
+        {
+            reason = QString::fromLocal8Bit(error.what());
+            qWarning("Using the slower shared-memory video path: %s", error.what());
+        }
+    }
+    const bool gpu = renderer_ != nullptr;
+    if (!gpu)
+    {
+        renderer_ = FrameRenderer::createShared(mpv_.get());
+    }
+    mpv_render_context_set_update_callback(
+        renderer_->context(),
+        [](void* self)
+        {
+            QMetaObject::invokeMethod(
+                static_cast<PlayerHost*>(self),
+                [host = static_cast<PlayerHost*>(self)]
+                {
+                    if (host->renderer_ && (mpv_render_context_update(host->renderer_->context()) &
+                                            MPV_RENDER_UPDATE_FRAME))
+                    {
+                        host->frameWaiting_ = true;
+                        host->renderIfReady();
+                    }
+                },
+                Qt::QueuedConnection);
+        },
+        this);
+    send(QStringLiteral("renderer"),
+         {{QStringLiteral("gpu"), gpu}, {QStringLiteral("reason"), reason}});
+    size_ = QSize();
+    applySize();
+}
+
+void PlayerHost::resize(QSize size)
+{
+    requested_ = size.boundedTo(QSize(7680, 4320));
+    applySize();
+}
+
+QSize PlayerHost::drawSize() const
+{
+    if (requested_.isEmpty() || video_.isEmpty())
+    {
+        return requested_;
+    }
+    // How much mpv would enlarge the video to fit the window. Enlarging is left to the UI.
+    const double enlarge = std::min(double(requested_.width()) / video_.width(),
+                                    double(requested_.height()) / video_.height());
+    if (enlarge <= 1.0)
+    {
+        return requested_;
+    }
+    return QSize(std::max(1, int(std::lround(requested_.width() / enlarge))),
+                 std::max(1, int(std::lround(requested_.height() / enlarge))));
+}
+
+void PlayerHost::applySize()
+{
+    const QSize size = drawSize();
+    if (size.isEmpty() || size == size_ || !renderer_)
+    {
+        return;
+    }
+    size_ = size;
+    ++generation_;
+    busy_.fill(false);
+    std::vector<FrameRenderer::BufferInfo> buffers = renderer_->resize(size);
+    for (size_t i = 0; i < buffers.size(); ++i)
+    {
+        QCborMap message = buffers[i].description;
+        message[QStringLiteral("type")] = QStringLiteral("buffer");
+        message[QStringLiteral("generation")] = generation_;
+        message[QStringLiteral("buffer")] = static_cast<qint64>(i);
+        message[QStringLiteral("width")] = size.width();
+        message[QStringLiteral("height")] = size.height();
+        channel_.send(message, std::move(buffers[i].fds));
+    }
+    frameWaiting_ = true;
+    renderIfReady();
+}
+
+void PlayerHost::renderIfReady()
+{
+    const auto free = std::find(busy_.begin(), busy_.end(), false);
+    if (!renderer_ || size_.isEmpty() || !frameWaiting_ || free == busy_.end())
+    {
+        return;
+    }
+    const auto index = static_cast<int>(free - busy_.begin());
+    frameWaiting_ = false;
+    QElapsedTimer timer;
+    timer.start();
+    renderer_->render(index);
+    const qint64 took = timer.nsecsElapsed();
+    ++stats_.frames;
+    stats_.totalNs += took;
+    stats_.slowestNs = std::max(stats_.slowestNs, took);
+    *free = true;
+    send(QStringLiteral("frame"),
+         {{QStringLiteral("generation"), generation_}, {QStringLiteral("buffer"), index}});
+}
+
+void PlayerHost::load(const QCborMap& message)
+{
+    // Only absolute local paths, so mpv can never read this as a URL.
+    const QByteArray path = message[QStringLiteral("path")].toByteArray();
+    if (!path.startsWith('/'))
+    {
+        send(QStringLiteral("ended"),
+             {{QStringLiteral("error"), QStringLiteral("not a local file")}});
+        return;
+    }
+    const QByteArray start =
+        QByteArray::number(message[QStringLiteral("start")].toDouble(), 'f', 3);
+    mpv_set_property_string(mpv_.get(), "start", start.constData());
+    const char* command[] = {"loadfile", path.constData(), "replace", nullptr};
+    mpv_command_async(mpv_.get(), 0, command);
+}
+
+void PlayerHost::sendStats()
+{
+    // The app logs the last of these when playback closes. This process is stopped without
+    // warning, so it can't log them itself.
+    if (stats_.frames == 0)
+    {
+        return;
+    }
+    std::int64_t dropped = 0;
+    std::int64_t decoderDropped = 0;
+    mpv_get_property(mpv_.get(), "frame-drop-count", MPV_FORMAT_INT64, &dropped);
+    mpv_get_property(mpv_.get(), "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoderDropped);
+    const QString text =
+        QStringLiteral("video %1x%2 drawn at %3x%4; %5 frames, %6 ms each on average, slowest %7 "
+                       "ms; dropped %8 while showing and %9 while decoding")
+            .arg(video_.width())
+            .arg(video_.height())
+            .arg(size_.width())
+            .arg(size_.height())
+            .arg(stats_.frames)
+            .arg(double(stats_.totalNs) / 1e6 / double(stats_.frames), 0, 'f', 1)
+            .arg(double(stats_.slowestNs) / 1e6, 0, 'f', 1)
+            .arg(dropped)
+            .arg(decoderDropped);
+    send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("fezbeky-stats")},
+                                      {QStringLiteral("value"), text}});
+}
+
+bool PlayerHost::allowed(const std::vector<QByteArray>& words)
+{
+    // Only playback commands. mpv can also run programs and open URLs, which a message from the
+    // app must never be able to ask for.
+    static const QSet<QByteArray> kCommands = {"seek",  "frame-step", "frame-back-step",
+                                               "cycle", "set",        "add"};
+    static const QSet<QByteArray> kProperties = {"pause", "volume", "mute", "speed", "sid", "aid"};
+    if (words.empty() || !kCommands.contains(words.front()))
+    {
+        return false;
+    }
+    const QByteArray& command = words.front();
+    if (command == "cycle" || command == "set" || command == "add")
+    {
+        return words.size() >= 2 && kProperties.contains(words[1]);
+    }
+    return true;
+}
+
+void PlayerHost::runCommand(const QCborMap& message)
+{
+    std::vector<QByteArray> words;
+    for (const QCborValue word : message[QStringLiteral("args")].toArray())
+    {
+        words.push_back(word.toString().toUtf8());
+    }
+    if (!allowed(words))
+    {
+        qWarning("Refused player command %s", words.empty() ? "" : words.front().constData());
+        return;
+    }
+    std::vector<const char*> raw;
+    for (const QByteArray& word : words)
+    {
+        raw.push_back(word.constData());
+    }
+    raw.push_back(nullptr);
+    mpv_command_async(mpv_.get(), 0, raw.data());
+}
+
+void PlayerHost::setProperty(const QCborMap& message)
+{
+    const QByteArray name = message[QStringLiteral("name")].toString().toUtf8();
+    const QByteArray value = message[QStringLiteral("value")].toString().toUtf8();
+    if (!allowed({"set", name}))
+    {
+        qWarning("Refused player property %s", name.constData());
+        return;
+    }
+    mpv_set_property_string(mpv_.get(), name.constData(), value.constData());
+}
+
+void PlayerHost::drainEvents()
+{
+    while (true)
+    {
+        const mpv_event* event = mpv_wait_event(mpv_.get(), 0);
+        switch (event->event_id)
+        {
+        case MPV_EVENT_NONE:
+            return;
+        case MPV_EVENT_SHUTDOWN:
+            QCoreApplication::quit();
+            return;
+        case MPV_EVENT_FILE_LOADED:
+            stats_ = {};
+            send(QStringLiteral("loaded"));
+            break;
+        case MPV_EVENT_END_FILE:
+        {
+            const auto* end = static_cast<mpv_event_end_file*>(event->data);
+            if (end->reason == MPV_END_FILE_REASON_ERROR)
+            {
+                send(QStringLiteral("ended"),
+                     {{QStringLiteral("error"), QString::fromUtf8(mpv_error_string(end->error))}});
+            }
+            break;
+        }
+        case MPV_EVENT_LOG_MESSAGE:
+        {
+            const auto* log = static_cast<mpv_event_log_message*>(event->data);
+            qWarning().noquote() << "mpv" << log->prefix << QByteArray(log->text).trimmed();
+            break;
+        }
+        case MPV_EVENT_PROPERTY_CHANGE:
+        {
+            const auto* property = static_cast<mpv_event_property*>(event->data);
+            QCborValue value;
+            if (property->format == MPV_FORMAT_DOUBLE)
+            {
+                value = *static_cast<double*>(property->data);
+            }
+            else if (property->format == MPV_FORMAT_FLAG)
+            {
+                value = *static_cast<int*>(property->data) != 0;
+            }
+            else if (property->format == MPV_FORMAT_INT64)
+            {
+                const auto number = static_cast<int>(*static_cast<std::int64_t*>(property->data));
+                if (qstrcmp(property->name, "video-params/dw") == 0)
+                {
+                    video_.setWidth(number);
+                }
+                else
+                {
+                    video_.setHeight(number);
+                }
+                applySize();
+                break; // only used here
+            }
+            else if (property->format == MPV_FORMAT_STRING)
+            {
+                value = QString::fromUtf8(*static_cast<char**>(property->data));
+            }
+            send(QStringLiteral("property"),
+                 {{QStringLiteral("name"), QString::fromUtf8(property->name)},
+                  {QStringLiteral("value"), value}});
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+} // namespace fezbeky

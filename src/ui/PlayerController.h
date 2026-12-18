@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "player/PlayerSupervisor.h"
+
+#include <QHash>
+#include <QObject>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+
+namespace fezbeky
+{
+
+class AppSettings;
+
+// The player as QML sees it, and its command layer: every key, button and menu calls one of the
+// commands below, so they all behave the same.
+class PlayerController : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the app")
+    Q_PROPERTY(fezbeky::PlayerSupervisor* player READ player CONSTANT)
+    Q_PROPERTY(QString fileName READ fileName NOTIFY fileChanged)
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    Q_PROPERTY(bool playing READ isPlaying NOTIFY stateChanged)
+    // Played to the end and still there.
+    Q_PROPERTY(bool ended READ hasEnded NOTIFY stateChanged)
+    Q_PROPERTY(double position READ position NOTIFY positionChanged)
+    Q_PROPERTY(double duration READ duration NOTIFY stateChanged)
+    Q_PROPERTY(int volume READ volume NOTIFY stateChanged)
+    Q_PROPERTY(bool muted READ isMuted NOTIFY stateChanged)
+    Q_PROPERTY(double speed READ speed NOTIFY stateChanged)
+    Q_PROPERTY(int maxVolume READ maxVolume CONSTANT)
+
+public:
+    static constexpr double kEndMargin = 0.25; // seconds kept before the end when seeking
+
+    PlayerController(QString playerProgram, AppSettings* settings, QObject* parent = nullptr);
+    ~PlayerController() override;
+
+    PlayerSupervisor* player();
+    QString fileName() const;
+    QString problem() const;
+    bool isPlaying() const;
+    bool hasEnded() const;
+    double position() const;
+    double duration() const;
+    int volume() const;
+    bool isMuted() const;
+    double speed() const;
+    int maxVolume() const;
+
+    void open(const std::filesystem::path& file, std::int64_t videoId, double startSeconds);
+
+    Q_INVOKABLE void videoReady(const QByteArray& renderNode);
+    Q_INVOKABLE void retry();
+    Q_INVOKABLE void close();
+
+    // The command layer.
+    // At the end of the video, this plays it again from the start.
+    Q_INVOKABLE void togglePause();
+    // A held key sends repeats: those make fast keyframe seeks, and finishSeek() makes one exact
+    // seek to where they ended up.
+    Q_INVOKABLE void seekRelative(double seconds, bool exact, bool repeat = false);
+    Q_INVOKABLE void finishSeek();
+    Q_INVOKABLE void seekPercent(double percent);
+    Q_INVOKABLE void seekTo(double seconds, bool exact = true);
+    Q_INVOKABLE void changeVolume(int delta);
+    Q_INVOKABLE void setVolume(int volume);
+    Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void frameStep(int direction);
+    Q_INVOKABLE void changeSpeed(int direction);
+    Q_INVOKABLE void cycleSubtitles();
+    Q_INVOKABLE void cycleAudio();
+
+signals:
+    void fileChanged();
+    void problemChanged();
+    void stateChanged();
+    void positionChanged();
+    // For the brief on-screen message after a command.
+    void notice(const QString& text, bool showPosition);
+    // When playback stops, so the position can be remembered.
+    void stopped(std::int64_t videoId, double positionSeconds, double durationSeconds);
+
+private:
+    void setProblem(const QString& problem);
+    void start();
+    void sendSeek(double target, bool exact);
+    void reportStopped();
+    void applyAudioSettings();
+    QString trackText(const QString& kind) const;
+
+    PlayerSupervisor supervisor_;
+    AppSettings* settings_;
+    std::filesystem::path file_;
+    std::int64_t videoId_ = 0;
+    double startSeconds_ = 0;
+    QString problem_;
+    bool videoReady_ = false;
+    bool playing_ = false;
+    bool ended_ = false;
+    double position_ = 0;
+    double duration_ = 0;
+    double speed_ = 1;
+    bool loaded_ = false;
+    // Where repeated seeks are heading, ahead of what mpv has reported.
+    std::optional<double> seekTarget_;
+    QTimer seekSettle_;
+    QHash<QString, QString> tracks_;
+    QString pendingTrackNotice_;
+    QString playbackStats_; // the player's drawing times, logged when playback stops
+};
+
+} // namespace fezbeky

@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT
+#include "db/LibraryStore.h"
+
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <memory>
+
+using namespace fezbeky;
+
+class TestLibraryStore : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir dir_;
+    std::unique_ptr<LibraryStore> store_;
+    std::int64_t volume_ = 0;
+
+    static ScanEntry file(const char* rel, const char* hash, std::int64_t mtime = 1)
+    {
+        return ScanEntry{QByteArray(rel), 100, mtime, QByteArray(hash), false};
+    }
+
+    static ScanEntry unchanged(const char* rel, std::int64_t mtime = 1)
+    {
+        return ScanEntry{QByteArray(rel), 100, mtime, QByteArray(), false};
+    }
+
+    void scan(const std::vector<ScanEntry>& entries, const QByteArray& prefix = "Videos")
+    {
+        const std::int64_t id = store_->beginScan();
+        store_->applyScan(volume_, id, entries);
+        store_->finishScan(volume_, prefix, id);
+    }
+
+    VideoRecord only()
+    {
+        const auto videos = store_->videos();
+        if (videos.size() != 1)
+        {
+            qFatal("expected one video, found %zu", videos.size());
+        }
+        return videos.front();
+    }
+
+    std::int64_t tag(const char* name)
+    {
+        return store_->createLabel(LabelRecord::Kind::Tag, QString::fromUtf8(name));
+    }
+
+    QList<std::int64_t> labelsOf(std::int64_t video)
+    {
+        return store_->videoLabels().value(video);
+    }
+
+private slots:
+    void init()
+    {
+        for (const char* suffix : {"", "-wal", "-shm"})
+        {
+            QFile::remove(dir_.filePath(QStringLiteral("library.db") + QLatin1String(suffix)));
+        }
+        store_ = std::make_unique<LibraryStore>(
+            dir_.filePath(QStringLiteral("library.db")).toStdString());
+        volume_ = store_->volumeId(QStringLiteral("uuid:test"), QStringLiteral("Test"));
+        store_->addRoot("/mnt/test/Videos", volume_, "Videos");
+    }
+
+    void cleanup()
+    {
+        store_.reset();
+    }
+
+    void newFilesBecomeVideos()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/b.mkv", "B")});
+        QCOMPARE(store_->videos().size(), 2u);
+    }
+
+    void movedFileKeepsItsTags()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        const std::int64_t id = only().id;
+        const std::int64_t beach = tag("beach");
+        store_->setLabel({id}, beach, true);
+
+        scan({file("Videos/2024/renamed.mp4", "A")});
+        const VideoRecord moved = only();
+        QCOMPARE(moved.id, id);
+        QCOMPARE(moved.relPath, QByteArray("Videos/2024/renamed.mp4"));
+        QCOMPARE(moved.state, LocationState::Present);
+        QCOMPARE(moved.locationCount, 1); // the old place was forgotten, not just marked
+        QCOMPARE(labelsOf(id), QList<std::int64_t>{beach});
+    }
+
+    void identicalCopiesAreOneVideo()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/copy of a.mp4", "A")});
+        QCOMPARE(only().locationCount, 2);
+    }
+
+    void unchangedFilesAreNotReread()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        const std::int64_t id = only().id;
+        scan({unchanged("Videos/a.mp4")});
+        QCOMPARE(only().id, id);
+        QCOMPARE(only().state, LocationState::Present);
+    }
+
+    void deletedFileIsMarkedMissingAndKeepsTags()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        const std::int64_t id = only().id;
+        const std::int64_t beach = tag("beach");
+        store_->setLabel({id}, beach, true);
+        scan({});
+        QCOMPARE(only().state, LocationState::Missing);
+        QCOMPARE(labelsOf(id), QList<std::int64_t>{beach});
+
+        // Back again, as when a file is restored.
+        scan({unchanged("Videos/a.mp4")});
+        QCOMPARE(only().state, LocationState::Present);
+    }
+
+    void untaggedDeletedFileIsPurged()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        scan({});
+        QCOMPARE(store_->purgeMissing(), 1);
+        QCOMPARE(store_->videos().size(), 0u);
+    }
+
+    void taggedVideoSurvivesPurgeWithoutLocation()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        store_->setLabel({only().id}, tag("beach"), true);
+        scan({});
+        store_->purgeMissing();
+        QCOMPARE(store_->videos().size(), 0u); // not shown: it has nowhere to play from
+        scan({file("Videos/back.mp4", "A")});
+        QCOMPARE(labelsOf(only().id).size(), 1); // and its tag returns with the file
+    }
+
+    void editedInPlaceCarriesTagsToNewIdentity()
+    {
+        scan({file("Videos/a.mp4", "A", 1)});
+        const std::int64_t beach = tag("beach");
+        store_->setLabel({only().id}, beach, true);
+        scan({file("Videos/a.mp4", "A2", 2)});
+        QCOMPARE(labelsOf(only().id), QList<std::int64_t>{beach});
+    }
+
+    void settlingFileIsNotMarkedMissing()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        scan({ScanEntry{"Videos/a.mp4", 150, 9, {}, true}});
+        QCOMPARE(only().state, LocationState::Present);
+    }
+
+    void subfolderScanLeavesTheRestAlone()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/sub/b.mp4", "B")});
+        scan({}, "Videos/sub");
+        int missing = 0;
+        for (const VideoRecord& video : store_->videos())
+        {
+            missing += video.state == LocationState::Missing ? 1 : 0;
+        }
+        QCOMPARE(missing, 1);
+    }
+
+    void unpluggedDriveIsOffline()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        store_->markOffline(volume_, "Videos");
+        QCOMPARE(only().state, LocationState::Offline);
+    }
+
+    void removingAFolderForgetsItsVideos()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        store_->removeRoot(store_->roots().front().id);
+        QCOMPARE(store_->videos().size(), 0u);
+        QCOMPARE(store_->roots().size(), 0u);
+    }
+
+    void nestedRootKeepsSharedLocations()
+    {
+        const RootRecord inner = store_->addRoot("/mnt/test/Videos/sub", volume_, "Videos/sub");
+        scan({file("Videos/a.mp4", "A"), file("Videos/sub/b.mp4", "B")});
+        store_->removeRoot(store_->roots().front().id); // the outer one
+        QCOMPARE(store_->videos().size(), 1u);
+        QCOMPARE(store_->roots().front().id, inner.id);
+    }
+
+    void labelNamesIgnoreCase()
+    {
+        QCOMPARE(tag("Beach"), tag("bEACH"));
+        QVERIFY(store_->createLabel(LabelRecord::Kind::Category, QStringLiteral("beach")) !=
+                tag("beach"));
+    }
+
+    void labelCountsOnlyVideosWithAPlace()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/b.mp4", "B")});
+        const std::int64_t beach = tag("beach");
+        QList<std::int64_t> ids;
+        for (const VideoRecord& video : store_->videos())
+        {
+            ids.append(video.id);
+        }
+        store_->setLabel(ids, beach, true);
+        QCOMPARE(store_->labels().front().count, 2);
+        store_->setLabel({ids.front()}, beach, false);
+        QCOMPARE(store_->labels().front().count, 1);
+    }
+
+    void pathsNeedNotBeUtf8()
+    {
+        scan({file("Videos/caf\xe9.mp4", "A")});
+        QCOMPARE(only().relPath, QByteArray("Videos/caf\xe9.mp4"));
+    }
+
+    void reopensExistingLibrary()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        store_.reset();
+        store_ = std::make_unique<LibraryStore>(
+            dir_.filePath(QStringLiteral("library.db")).toStdString());
+        QCOMPARE(store_->videos().size(), 1u);
+        QVERIFY(store_->beginScan() > 1);
+    }
+
+    void refusesNewerSchema()
+    {
+        store_->database().setUserVersion(LibraryStore::kSchemaVersion + 1);
+        store_.reset();
+        QVERIFY_THROWS_EXCEPTION(
+            DatabaseError, LibraryStore(dir_.filePath(QStringLiteral("library.db")).toStdString()));
+    }
+
+    void sameFolderOnAnotherDiskForgetsTheOldDisk()
+    {
+        LibraryStore store(dir_.filePath(QStringLiteral("newdisk.db")).toStdString());
+        const std::int64_t oldDisk =
+            store.volumeId(QStringLiteral("uuid:old"), QStringLiteral("old"));
+        store.addRoot("/home/ed/Videos", oldDisk, "ed/Videos");
+        std::int64_t scan = store.beginScan();
+        store.applyScan(oldDisk, scan,
+                        {ScanEntry{"ed/Videos/a.mp4", 10, 1, "A", false},
+                         ScanEntry{"ed/Videos/b.mp4", 20, 1, "B", false}});
+        store.finishScan(oldDisk, "ed/Videos", scan);
+        const std::int64_t tagged = store.videos().front().id;
+        store.setLabel({tagged}, store.createLabel(LabelRecord::Kind::Tag, QStringLiteral("t")),
+                       true);
+
+        const std::int64_t newDisk =
+            store.volumeId(QStringLiteral("uuid:new"), QStringLiteral("new"));
+        store.addRoot("/home/ed/Videos", newDisk, "Videos");
+        scan = store.beginScan();
+        store.applyScan(newDisk, scan,
+                        {ScanEntry{"Videos/a.mp4", 10, 1, "A", false},
+                         ScanEntry{"Videos/b.mp4", 20, 1, "B", false}});
+        store.finishScan(newDisk, "Videos", scan);
+
+        const auto videos = store.videos();
+        QCOMPARE(videos.size(), 2u);
+        for (const VideoRecord& video : videos)
+        {
+            QCOMPARE(video.volumeId, newDisk);
+            QCOMPARE(video.locationCount, 1);
+        }
+        QCOMPARE(store.videoLabels().value(tagged).size(), 1);
+        QCOMPARE(store.roots().size(), 1u);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestLibraryStore)
+#include "TestLibraryStore.moc"

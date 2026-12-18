@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+#include <QDir>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickView>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+// The folder picker in Settings, used with the mouse and keyboard.
+class TestFolderPicker : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir dir_;
+    std::unique_ptr<QQuickView> view_;
+    QObject* picker_ = nullptr;
+
+    QUrl folder(const QString& path) const
+    {
+        return QUrl::fromLocalFile(dir_.filePath(path));
+    }
+
+    static QQuickItem* find(QQuickItem* item, const QString& name, const QString& text = {})
+    {
+        if (item->objectName() == name && item->isVisible() &&
+            (text.isEmpty() || item->property("fileName").toString() == text))
+        {
+            return item;
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            if (QQuickItem* found = find(child, name, text))
+            {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    QQuickItem* entry(const QString& name) const
+    {
+        return find(view_->contentItem(), QStringLiteral("pickerEntry"), name);
+    }
+
+    static QPoint centre(const QQuickItem* item)
+    {
+        return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+    }
+
+    void click(const QString& button)
+    {
+        QQuickItem* item = find(view_->contentItem(), button);
+        QVERIFY(item);
+        QVERIFY(item->isEnabled());
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, centre(item));
+    }
+
+    void enter(const QString& name)
+    {
+        QTRY_VERIFY(entry(name));
+        QTest::mouseDClick(view_.get(), Qt::LeftButton, {}, centre(entry(name)));
+    }
+
+    QUrl shown() const
+    {
+        return picker_->property("folder").toUrl();
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        const QString qml = QStringLiteral(QML_FOLDER "/");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(qml + u"Theme.qml"), "Fezbeky", 1, 0, "Theme");
+        qmlRegisterType(QUrl::fromLocalFile(qml + u"FolderPicker.qml"), "Fezbeky", 1, 0,
+                        "FolderPicker");
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Alps 100% #1/Inside")));
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Beach")));
+        QFile main(dir_.filePath(QStringLiteral("Main.qml")));
+        QVERIFY(main.open(QIODevice::WriteOnly));
+        main.write(
+            "import QtQuick\nimport Fezbeky\nItem { FolderPicker { objectName: \"picker\" } }\n");
+    }
+
+    void init()
+    {
+        view_ = std::make_unique<QQuickView>();
+        view_->setResizeMode(QQuickView::SizeRootObjectToView);
+        view_->resize(1000, 700);
+        view_->setSource(QUrl::fromLocalFile(dir_.filePath(QStringLiteral("Main.qml"))));
+        QCOMPARE(view_->status(), QQuickView::Ready);
+        view_->show();
+        QVERIFY(QTest::qWaitForWindowExposed(view_.get()));
+        picker_ = view_->rootObject()->findChild<QObject*>(QStringLiteral("picker"));
+        QVERIFY(picker_);
+        picker_->setProperty("folder", folder(QStringLiteral("Films")));
+        QVERIFY(QMetaObject::invokeMethod(picker_, "open"));
+        QTRY_VERIFY(picker_->property("opened").toBool());
+        QTRY_VERIFY(entry(QStringLiteral("Beach")));
+    }
+
+    void cleanup()
+    {
+        view_.reset();
+    }
+
+    void addsTheFolderItIsIn_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("no folders inside") << QStringLiteral("Beach");
+        QTest::newRow("folders inside, odd name") << QStringLiteral("Alps 100% #1");
+    }
+
+    void addsTheFolderItIsIn()
+    {
+        QFETCH(QString, name);
+        QSignalSpy chosen(picker_, SIGNAL(chosen(QUrl)));
+        enter(name);
+        QTRY_COMPARE(shown(), folder(QStringLiteral("Films/") + name));
+        QCOMPARE(
+            find(view_->contentItem(), QStringLiteral("pickerAdd"))->property("text").toString(),
+            QStringLiteral("Add “%1”").arg(name));
+        click(QStringLiteral("pickerAdd"));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen[0][0].toUrl().toLocalFile(),
+                 dir_.filePath(QStringLiteral("Films/") + name));
+    }
+
+    void addsTheFolderClicked()
+    {
+        QSignalSpy chosen(picker_, SIGNAL(chosen(QUrl)));
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, centre(entry(QStringLiteral("Beach"))));
+        QCOMPARE(shown(), folder(QStringLiteral("Films")));
+        click(QStringLiteral("pickerAdd"));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen[0][0].toUrl(), folder(QStringLiteral("Films/Beach")));
+    }
+
+    void goesUpAndUsesTheKeyboard()
+    {
+        click(QStringLiteral("pickerUp"));
+        QTRY_COMPARE(shown(), QUrl::fromLocalFile(dir_.path()));
+        QTRY_VERIFY(entry(QStringLiteral("Films")));
+        QTest::keyClick(view_.get(), Qt::Key_Down);
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        QTRY_COMPARE(shown(), folder(QStringLiteral("Films")));
+        QTest::keyClick(view_.get(), Qt::Key_Backspace);
+        QTRY_COMPARE(shown(), QUrl::fromLocalFile(dir_.path()));
+    }
+};
+
+QTEST_MAIN(TestFolderPicker)
+#include "TestFolderPicker.moc"

@@ -1,0 +1,17 @@
+{
+  "name": "mpv",
+  "version": "0.42.0",
+  "description": "libmpv, built as LGPL without the command-line player",
+  "homepage": "https://mpv.io",
+  "license": "LGPL-2.1-or-later",
+  "dependencies": [
+    { "name": "ffmpeg", "default-features": false,
+      "features": ["avcodec", "avfilter", "avformat", "swresample", "swscale", "vaapi"] },
+    "libass",
+    "libdisplay-info",
+    "libplacebo",
+    { "name": "libva", "default-features": false },
+    { "name": "vcpkg-tool-meson", "host": true },
+    "zlib"
+  ]
+}

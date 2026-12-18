@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: MIT
+#include "ui/PlayerController.h"
+
+#include "ui/AppSettings.h"
+
+#include <QDebug>
+#include <QFile>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace fezbeky
+{
+
+namespace
+{
+
+class Clock
+{
+public:
+    static QString text(double seconds)
+    {
+        const auto total = static_cast<qint64>(std::max(0.0, seconds));
+        const qint64 h = total / 3600;
+        const qint64 m = total / 60 % 60;
+        const qint64 s = total % 60;
+        return h > 0 ? QStringLiteral("%1:%2:%3")
+                           .arg(h)
+                           .arg(m, 2, 10, QChar(u'0'))
+                           .arg(s, 2, 10, QChar(u'0'))
+                     : QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QChar(u'0'));
+    }
+};
+
+constexpr std::array<double, 9> kSpeeds = {0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0};
+
+} // namespace
+
+PlayerController::PlayerController(QString playerProgram, AppSettings* settings, QObject* parent)
+    : QObject(parent), supervisor_(std::move(playerProgram)), settings_(settings)
+{
+    seekSettle_.setSingleShot(true);
+    seekSettle_.setInterval(1500);
+    connect(&seekSettle_, &QTimer::timeout, this,
+            [this]
+            {
+                seekTarget_.reset();
+            });
+    connect(&supervisor_, &PlayerSupervisor::failed, this,
+            [this](PlayerSupervisor::Failure failure, const QString& detail)
+            {
+                qWarning() << "Playback failed:" << failure << detail;
+                loaded_ = false;
+                ended_ = false;
+                emit stateChanged();
+                setProblem(
+                    failure == PlayerSupervisor::Failure::CannotStart
+                        ? tr("The video player could not be started. Try reinstalling the app.")
+                        : tr("This video can't be played; the file may be damaged."));
+            });
+    connect(&supervisor_, &PlayerSupervisor::rendererChosen, this,
+            [](bool gpu, const QString& reason)
+            {
+                qInfo() << "Video path:" << (gpu ? "shared GPU buffers" : "shared memory")
+                        << reason;
+            });
+    connect(&supervisor_, &PlayerSupervisor::loaded, this,
+            [this]
+            {
+                loaded_ = true;
+                applyAudioSettings();
+            });
+    connect(&supervisor_, &PlayerSupervisor::propertyChanged, this,
+            [this](const QString& name, const QVariant& value)
+            {
+                if (name == u"fezbeky-stats")
+                {
+                    playbackStats_ = value.toString();
+                }
+                else if (name == u"pause")
+                {
+                    playing_ = !value.toBool();
+                    emit stateChanged();
+                }
+                else if (name == u"eof-reached")
+                {
+                    ended_ = value.toBool();
+                    emit stateChanged();
+                }
+                else if (name == u"time-pos")
+                {
+                    position_ = value.toDouble();
+                    emit positionChanged();
+                }
+                else if (name == u"duration")
+                {
+                    duration_ = value.toDouble();
+                    emit stateChanged();
+                }
+                else if (name == u"speed")
+                {
+                    speed_ = value.toDouble();
+                    emit stateChanged();
+                }
+                else if (name == u"volume" || name == u"mute")
+                {
+                    emit stateChanged();
+                }
+                else if (name == u"hwdec-current")
+                {
+                    qInfo() << "Hardware decoding:" << value.toString();
+                }
+                else if (name.startsWith(u"current-tracks/") || name == u"sid" || name == u"aid")
+                {
+                    tracks_.insert(name, value.toString());
+                    if (!pendingTrackNotice_.isEmpty() && (name == u"sid" || name == u"aid"))
+                    {
+                        // Wait for the title and language of the new track to arrive too.
+                        QTimer::singleShot(150, this,
+                                           [this]
+                                           {
+                                               if (!pendingTrackNotice_.isEmpty())
+                                               {
+                                                   emit notice(trackText(pendingTrackNotice_),
+                                                               false);
+                                                   pendingTrackNotice_.clear();
+                                               }
+                                           });
+                    }
+                }
+            });
+}
+
+PlayerController::~PlayerController()
+{
+    reportStopped();
+    supervisor_.stop();
+}
+
+PlayerSupervisor* PlayerController::player()
+{
+    return &supervisor_;
+}
+
+QString PlayerController::fileName() const
+{
+    return QFile::decodeName(QByteArray::fromStdString(file_.filename().native()));
+}
+
+QString PlayerController::problem() const
+{
+    return problem_;
+}
+
+bool PlayerController::isPlaying() const
+{
+    return playing_;
+}
+
+bool PlayerController::hasEnded() const
+{
+    return ended_;
+}
+
+double PlayerController::position() const
+{
+    return position_;
+}
+
+double PlayerController::duration() const
+{
+    return duration_;
+}
+
+int PlayerController::volume() const
+{
+    return settings_->volume();
+}
+
+bool PlayerController::isMuted() const
+{
+    return settings_->muted();
+}
+
+double PlayerController::speed() const
+{
+    return speed_;
+}
+
+int PlayerController::maxVolume() const
+{
+    return settings_->allowLoudVolume() ? 130 : 100;
+}
+
+void PlayerController::open(const std::filesystem::path& file, std::int64_t videoId,
+                            double startSeconds)
+{
+    reportStopped();
+    file_ = file;
+    videoId_ = videoId;
+    startSeconds_ = startSeconds;
+    position_ = startSeconds;
+    duration_ = 0;
+    speed_ = 1;
+    loaded_ = false;
+    ended_ = false;
+    seekTarget_.reset();
+    emit fileChanged();
+    emit stateChanged();
+    emit positionChanged();
+    start();
+}
+
+void PlayerController::videoReady(const QByteArray& renderNode)
+{
+    supervisor_.setRenderNode(renderNode);
+    videoReady_ = true;
+    start();
+}
+
+void PlayerController::retry()
+{
+    startSeconds_ = position_;
+    start();
+}
+
+void PlayerController::close()
+{
+    reportStopped();
+    file_.clear();
+    videoId_ = 0;
+    loaded_ = false;
+    supervisor_.stop();
+    setProblem({});
+    emit fileChanged();
+}
+
+void PlayerController::reportStopped()
+{
+    if (!playbackStats_.isEmpty())
+    {
+        qInfo().noquote() << "Playback:" << playbackStats_;
+        playbackStats_.clear();
+    }
+    if (videoId_ != 0 && loaded_)
+    {
+        emit stopped(videoId_, position_, duration_);
+    }
+}
+
+void PlayerController::start()
+{
+    setProblem({});
+    if (videoReady_ && !file_.empty())
+    {
+        supervisor_.load(file_, startSeconds_);
+    }
+}
+
+void PlayerController::applyAudioSettings()
+{
+    supervisor_.setProperty(QStringLiteral("volume"), QString::number(volume()));
+    supervisor_.setProperty(QStringLiteral("mute"),
+                            isMuted() ? QStringLiteral("yes") : QStringLiteral("no"));
+}
+
+void PlayerController::togglePause()
+{
+    if (ended_)
+    {
+        // mpv paused itself at the end, and only plays on once it is somewhere else.
+        sendSeek(0, true);
+        supervisor_.command({QStringLiteral("set"), QStringLiteral("pause"), QStringLiteral("no")});
+        return;
+    }
+    supervisor_.command({QStringLiteral("cycle"), QStringLiteral("pause")});
+}
+
+void PlayerController::sendSeek(double target, bool exact)
+{
+    const double end = duration_ > 0 ? std::max(0.0, duration_ - kEndMargin) : target;
+    target = std::clamp(target, 0.0, end);
+    seekTarget_ = target;
+    seekSettle_.start();
+    position_ = target;
+    emit positionChanged();
+    if (ended_)
+    {
+        ended_ = false;
+        emit stateChanged();
+    }
+    supervisor_.command(
+        {QStringLiteral("seek"), QString::number(target, 'f', 3),
+         exact ? QStringLiteral("absolute+exact") : QStringLiteral("absolute+keyframes")});
+    emit notice(Clock::text(target) + QStringLiteral(" / ") + Clock::text(duration_), true);
+}
+
+void PlayerController::seekRelative(double seconds, bool exact, bool repeat)
+{
+    if (!loaded_)
+    {
+        return;
+    }
+    const double from = seekTarget_.value_or(position_);
+    // Held keys skip ahead quickly on keyframes; finishSeek lands exactly.
+    sendSeek(from + seconds, exact && !repeat);
+}
+
+void PlayerController::finishSeek()
+{
+    if (seekTarget_)
+    {
+        sendSeek(*seekTarget_, true);
+    }
+}
+
+void PlayerController::seekPercent(double percent)
+{
+    if (loaded_ && duration_ > 0)
+    {
+        sendSeek(duration_ * std::clamp(percent, 0.0, 100.0) / 100.0, true);
+    }
+}
+
+void PlayerController::seekTo(double seconds, bool exact)
+{
+    if (loaded_)
+    {
+        sendSeek(seconds, exact);
+    }
+}
+
+void PlayerController::setVolume(int volume)
+{
+    volume = std::clamp(volume, 0, maxVolume());
+    settings_->setVolume(volume);
+    if (isMuted() && volume > 0)
+    {
+        settings_->setMuted(false);
+    }
+    applyAudioSettings();
+    emit stateChanged();
+    emit notice(isMuted() ? tr("Muted") : tr("Volume %1%").arg(volume), false);
+}
+
+void PlayerController::changeVolume(int delta)
+{
+    setVolume(volume() + delta);
+}
+
+void PlayerController::toggleMute()
+{
+    settings_->setMuted(!isMuted());
+    applyAudioSettings();
+    emit stateChanged();
+    emit notice(isMuted() ? tr("Muted") : tr("Volume %1%").arg(volume()), false);
+}
+
+void PlayerController::frameStep(int direction)
+{
+    if (!loaded_)
+    {
+        return;
+    }
+    if (playing_)
+    {
+        supervisor_.command(
+            {QStringLiteral("set"), QStringLiteral("pause"), QStringLiteral("yes")});
+    }
+    supervisor_.command(
+        {direction < 0 ? QStringLiteral("frame-back-step") : QStringLiteral("frame-step")});
+}
+
+void PlayerController::changeSpeed(int direction)
+{
+    auto current = std::find_if(kSpeeds.begin(), kSpeeds.end(),
+                                [this](double speed)
+                                {
+                                    return std::abs(speed - speed_) < 0.01;
+                                });
+    std::ptrdiff_t index = current == kSpeeds.end() ? 3 : current - kSpeeds.begin();
+    index = std::clamp<std::ptrdiff_t>(index + direction, 0,
+                                       static_cast<std::ptrdiff_t>(kSpeeds.size()) - 1);
+    const double speed = kSpeeds[static_cast<std::size_t>(index)];
+    supervisor_.command({QStringLiteral("set"), QStringLiteral("speed"), QString::number(speed)});
+    emit notice(tr("Speed %1×").arg(speed), false);
+}
+
+void PlayerController::cycleSubtitles()
+{
+    pendingTrackNotice_ = QStringLiteral("sub");
+    supervisor_.command({QStringLiteral("cycle"), QStringLiteral("sid")});
+}
+
+void PlayerController::cycleAudio()
+{
+    pendingTrackNotice_ = QStringLiteral("audio");
+    supervisor_.command({QStringLiteral("cycle"), QStringLiteral("aid")});
+}
+
+QString PlayerController::trackText(const QString& kind) const
+{
+    const QString id =
+        tracks_.value(kind == u"sub" ? QStringLiteral("sid") : QStringLiteral("aid"));
+    if (id.isEmpty() || id == u"no")
+    {
+        return kind == u"sub" ? tr("Subtitles off") : tr("No audio");
+    }
+    QStringList parts;
+    for (const QString& field : {QStringLiteral("title"), QStringLiteral("lang")})
+    {
+        const QString text = tracks_.value(QStringLiteral("current-tracks/%1/%2").arg(kind, field));
+        if (!text.isEmpty())
+        {
+            parts.append(text);
+        }
+    }
+    const QString name =
+        parts.isEmpty() ? tr("track %1").arg(id) : parts.join(QStringLiteral(" · "));
+    return kind == u"sub" ? tr("Subtitles: %1").arg(name) : tr("Audio: %1").arg(name);
+}
+
+void PlayerController::setProblem(const QString& problem)
+{
+    if (problem_ != problem)
+    {
+        problem_ = problem;
+        emit problemChanged();
+    }
+}
+
+} // namespace fezbeky

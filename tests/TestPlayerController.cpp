@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+#include "ui/AppSettings.h"
+#include "ui/PlayerController.h"
+
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace fezbeky;
+
+// The command layer, driving the real player process through the shared-memory video path.
+class TestPlayerController : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir dir_;
+    QString clip_;
+    std::unique_ptr<AppSettings> settings_;
+    std::unique_ptr<PlayerController> player_;
+
+    void waitForPosition(double seconds)
+    {
+        QTRY_VERIFY2_WITH_TIMEOUT(qAbs(player_->position() - seconds) < 0.6,
+                                  qPrintable(QString::number(player_->position())), 10000);
+    }
+
+private slots:
+    void initTestCase()
+    {
+        clip_ = dir_.filePath(QStringLiteral("clip.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"),
+                               QStringLiteral("lavfi"), QStringLiteral("-i"),
+                               QStringLiteral("testsrc=size=160x90:rate=25:duration=40"),
+                               QStringLiteral("-g"), QStringLiteral("25"), QStringLiteral("-c:v"),
+                               QStringLiteral("libx264"), QStringLiteral("-pix_fmt"),
+                               QStringLiteral("yuv420p"), clip_}),
+            0);
+    }
+
+    void init()
+    {
+        settings_ = std::make_unique<AppSettings>(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        player_ =
+            std::make_unique<PlayerController>(QStringLiteral(PLAYER_PROGRAM), settings_.get());
+        PlayerSupervisor* supervisor = player_->player();
+        supervisor->setVideoSize({160, 90});
+        connect(supervisor, &PlayerSupervisor::frameReady, supervisor,
+                [supervisor](int generation, int index)
+                {
+                    supervisor->releaseBuffer(generation, index);
+                });
+        player_->videoReady({}); // shared memory
+        player_->open(clip_.toStdString(), 7, 10);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->duration() > 39, 10000);
+        waitForPosition(10); // started where it was left
+    }
+
+    void cleanup()
+    {
+        player_.reset();
+    }
+
+    void seeksByPercentAndClampsToTheEnds()
+    {
+        player_->seekPercent(50);
+        waitForPosition(20);
+        player_->seekRelative(-1000, true);
+        waitForPosition(0);
+        player_->seekRelative(1000, true);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->position() > 39, 10000);
+    }
+
+    void replaysAfterTheEnd()
+    {
+        QVERIFY(!player_->hasEnded());
+        player_->seekPercent(100);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->hasEnded(), 10000);
+        QTRY_VERIFY(!player_->isPlaying());
+
+        player_->togglePause(); // the button, Space or a click on the picture
+        QVERIFY(!player_->hasEnded());
+        QTRY_VERIFY_WITH_TIMEOUT(player_->isPlaying(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->position() > 0.2 && player_->position() < 5, 10000);
+
+        // Again, but seeking back from the end: then it's an ordinary play.
+        player_->seekPercent(100);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->hasEnded(), 10000);
+        QTRY_VERIFY(!player_->isPlaying());
+        player_->seekPercent(50);
+        QVERIFY(!player_->hasEnded());
+        waitForPosition(20);
+        player_->togglePause();
+        QTRY_VERIFY_WITH_TIMEOUT(player_->isPlaying(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->position() > 20.2, 10000);
+        QVERIFY(player_->position() < 25);
+        QVERIFY(!player_->hasEnded());
+    }
+
+    void heldKeySeeksAddUpThenLandExactly()
+    {
+        player_->togglePause();
+        QTRY_VERIFY(!player_->isPlaying());
+        player_->seekPercent(25); // 10 s
+        waitForPosition(10);
+        for (int i = 0; i < 4; ++i)
+        {
+            player_->seekRelative(5, false, true); // key repeats arrive faster than seeks finish
+        }
+        player_->finishSeek();
+        waitForPosition(30);
+    }
+
+    void volumeIsLimitedAndRemembered()
+    {
+        QSignalSpy notices(player_.get(), &PlayerController::notice);
+        player_->setVolume(90);
+        player_->changeVolume(25);
+        QCOMPARE(player_->volume(), 100);
+        QCOMPARE(notices.last().at(0).toString(), QStringLiteral("Volume 100%"));
+        player_->toggleMute();
+        QVERIFY(player_->isMuted());
+        AppSettings reopened(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        QCOMPARE(reopened.volume(), 100);
+        QVERIFY(reopened.muted());
+        player_->toggleMute();
+    }
+
+    void reportsWhereItStopped()
+    {
+        QSignalSpy stopped(player_.get(), &PlayerController::stopped);
+        player_->seekPercent(50);
+        waitForPosition(20);
+        player_->close();
+        QCOMPARE(stopped.count(), 1);
+        QCOMPARE(stopped.first().at(0).toLongLong(), 7);
+        QVERIFY(qAbs(stopped.first().at(1).toDouble() - 20) < 1);
+    }
+
+    void refusesCommandsOutsidePlayback()
+    {
+        // Sent straight to the process, as a compromised app would.
+        player_->player()->command({QStringLiteral("loadfile"), QStringLiteral("/etc/passwd")});
+        player_->player()->command(
+            {QStringLiteral("run"), QStringLiteral("touch"), dir_.filePath(QStringLiteral("ran"))});
+        player_->player()->setProperty(QStringLiteral("stream-open-filename"),
+                                       QStringLiteral("/etc/hosts"));
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(dir_.filePath(QStringLiteral("ran"))));
+        QVERIFY(player_->duration() > 39); // still the same video
+        QCOMPARE(player_->problem(), QString());
+    }
+};
+
+QTEST_MAIN(TestPlayerController)
+#include "TestPlayerController.moc"

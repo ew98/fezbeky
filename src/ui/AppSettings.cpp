@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: MIT
+#include "ui/AppSettings.h"
+
+#include <QDir>
+#include <QFile>
+
+#include <algorithm>
+
+namespace fezbeky
+{
+
+namespace
+{
+
+const QString kFolders = QStringLiteral("library/videoFolders");
+const QString kRescan = QStringLiteral("library/rescanMinutes");
+const QString kGroupBy = QStringLiteral("view/groupBy");
+const QString kHidden = QStringLiteral("view/hiddenLabels");
+const QString kTileWidth = QStringLiteral("view/tileWidth");
+const QString kVolume = QStringLiteral("player/volume");
+const QString kMuted = QStringLiteral("player/muted");
+const QString kLoud = QStringLiteral("player/allowVolumeAbove100");
+
+} // namespace
+
+AppSettings::AppSettings(const std::filesystem::path& file, QObject* parent)
+    : QObject(parent), file_(file),
+      settings_(std::make_unique<QSettings>(QFile::decodeName(file.c_str()), QSettings::IniFormat))
+{
+}
+
+const std::filesystem::path& AppSettings::file() const
+{
+    return file_;
+}
+
+void AppSettings::sync()
+{
+    settings_->sync();
+}
+
+void AppSettings::reload()
+{
+    settings_.reset();
+    settings_ = std::make_unique<QSettings>(QFile::decodeName(file_.c_str()), QSettings::IniFormat);
+    settings_->sync();
+    emit videoFoldersChanged();
+    emit rescanMinutesChanged();
+    emit groupByChanged();
+    emit hiddenLabelsChanged();
+    emit tileWidthChanged();
+}
+
+QStringList AppSettings::videoFolders() const
+{
+    return settings_->value(kFolders).toStringList();
+}
+
+bool AppSettings::addVideoFolder(const QString& path)
+{
+    QString clean = QDir::cleanPath(path);
+    QStringList folders = videoFolders();
+    if (clean.isEmpty() || folders.contains(clean))
+    {
+        return false;
+    }
+    folders.append(clean);
+    settings_->setValue(kFolders, folders);
+    settings_->sync();
+    emit videoFoldersChanged();
+    return true;
+}
+
+void AppSettings::removeVideoFolder(const QString& path)
+{
+    QStringList folders = videoFolders();
+    if (folders.removeAll(path) > 0)
+    {
+        settings_->setValue(kFolders, folders);
+        settings_->sync();
+        emit videoFoldersChanged();
+    }
+}
+
+int AppSettings::rescanMinutes() const
+{
+    return settings_->value(kRescan, kDefaultRescanMinutes).toInt();
+}
+
+void AppSettings::setRescanMinutes(int minutes)
+{
+    minutes = std::clamp(minutes, 1, 24 * 60);
+    if (minutes != rescanMinutes())
+    {
+        settings_->setValue(kRescan, minutes);
+        emit rescanMinutesChanged();
+    }
+}
+
+QList<qint64> AppSettings::hiddenLabels() const
+{
+    QList<qint64> result;
+    for (const QString& id : settings_->value(kHidden).toStringList())
+    {
+        bool ok = false;
+        const qint64 value = id.toLongLong(&ok);
+        if (ok)
+        {
+            result.append(value);
+        }
+    }
+    return result;
+}
+
+void AppSettings::setHiddenLabels(const QList<qint64>& labelIds)
+{
+    QStringList ids;
+    for (const qint64 id : labelIds)
+    {
+        ids.append(QString::number(id));
+    }
+    ids.sort();
+    if (ids != settings_->value(kHidden).toStringList())
+    {
+        settings_->setValue(kHidden, ids);
+        emit hiddenLabelsChanged();
+    }
+}
+
+QString AppSettings::groupBy() const
+{
+    return settings_->value(kGroupBy, QStringLiteral("none")).toString();
+}
+
+void AppSettings::setGroupBy(const QString& groupBy)
+{
+    if (groupBy != this->groupBy())
+    {
+        settings_->setValue(kGroupBy, groupBy);
+        emit groupByChanged();
+    }
+}
+
+int AppSettings::tileWidth() const
+{
+    return settings_->value(kTileWidth, 220).toInt();
+}
+
+void AppSettings::setTileWidth(int width)
+{
+    width = std::clamp(width, 120, 480);
+    if (width != tileWidth())
+    {
+        settings_->setValue(kTileWidth, width);
+        emit tileWidthChanged();
+    }
+}
+
+int AppSettings::volume() const
+{
+    return settings_->value(kVolume, 100).toInt();
+}
+
+void AppSettings::setVolume(int volume)
+{
+    settings_->setValue(kVolume, volume);
+}
+
+bool AppSettings::muted() const
+{
+    return settings_->value(kMuted, false).toBool();
+}
+
+void AppSettings::setMuted(bool muted)
+{
+    settings_->setValue(kMuted, muted);
+}
+
+bool AppSettings::allowLoudVolume() const
+{
+    return settings_->value(kLoud, false).toBool();
+}
+
+} // namespace fezbeky

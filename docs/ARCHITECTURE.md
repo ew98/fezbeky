@@ -1,0 +1,164 @@
+# Fezbeky: architecture
+
+How Fezbeky works today, and why. The original requirements are in `ORIGIN.md`; where the two differ, this document is right.
+
+## Scope
+
+Fezbeky is a local video library and player: it browses, organises and plays videos.
+
+**Dropped on 2026-12-18:** searching inside videos (speech, subtitles, on-screen text and pictures), recognising people, and the AI models they needed. `ORIGIN.md` still describes them.
+
+**Planned, not built:**
+
+- undo, and merging and colouring labels
+- dragging videos onto a label
+- sorting by date or duration, and grouping by drive, date or duration
+- clearing thumbnails and video details from Settings
+- shortcuts the user can change
+- showing why a video couldn't be read
+- a `.deb` package, and automatic builds on GitHub
+
+**Not decided:** scenes (a strip of pictures in the player to jump between scenes).
+
+## Decisions
+
+1. **App ID and copyright holder: settled.** App ID is `io.github.ew98.Fezbeky`. The licence line is `Copyright (c) 2026 Ed Waldner`.
+2. **Separate worker process.** Making thumbnails decodes untrusted files. Decoding them in the window's process would break "corrupt files must never crash the app".
+3. **Files edited in place: agreed.** Rewriting a file's tags changes its size/hash identity, which would orphan your tags. If the path is the same but the content changed, user data carries over to the new identity and derived data is rebuilt. If another copy of the old content still exists, user data is copied instead.
+4. *Dropped: a face recognition model.*
+5. **Build tools.** `build.sh` lists the packages it needs and checks for them.
+6. **Startup: settled.** The app takes no video file on the command line; it opens on the library.
+7. **Settings: settled.** A settings (gear) button in the main window opens a Settings screen. One of its sections is **Video folders**, where the user adds and removes the folders the library scans. Settings are stored in the app's config folder (QStandardPaths), never hardcoded.
+8. **Quitting.** Ctrl+Q quits from the window. Termination signals (logout, shutdown) also close the app cleanly. Ctrl+C in a terminal isn't a supported way to use the app.
+9. **NVIDIA hardware decoding: not included.** The open-source nouveau driver can't decode video on many cards, so mpv decodes on the CPU there. Intel and AMD GPUs use VA-API. NVDEC can be added later.
+10. **Default grid layout: changed from ORIGIN.md.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags, and the sidebar lists categories and tags with counts.
+11. **The app never writes to video folders.** Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
+    - **In code:** only `FolderScanner`, `FileIdentifier` and the player and worker file openers touch video folders. They use a read-only API, `SourceFile`, with no write methods. A lint check rejects write calls (`O_WRONLY`, `O_RDWR`, `QFile::WriteOnly`, `rename`, `unlink`, `remove`, `chmod`, `utime`, `QFile::setPermissions`, `QDir::mkpath`) outside the app-data code.
+    - **In tests:** an integration test scans, indexes and plays from a fixture tree. It then checks that every file and folder in the tree, including its timestamps, is unchanged.
+    - **Flatpak:** `--filesystem=host:ro`, so folders anywhere on the system are visible but the sandbox refuses writes to all of them. This replaces the earlier `home`, `/media`, `/run/media` and `/mnt` list, which hid folders elsewhere. Flathub reviewers may question `host:ro`, but the app is not going to Flathub for now.
+    - **Outside Flatpak:** there is no sandbox, so the code and test guarantees above are what protect the folders.
+    - Files and folders the user can't read are skipped. They are listed in Settings → Video folders as "not readable" and are never treated as errors.
+12. **Keeping the library in sync with changing source trees.** `library.db` records every folder and video location: volume UUID, path relative to the volume root, size, modification time and content identity. It is synced with the source folders in four ways:
+    - **At startup:** a full rescan, since the app can't see changes made while it was closed.
+    - **While running:** efsw watches each video folder and applies changes within seconds.
+    - **Periodically:** a full rescan every 30 minutes by default, set in Settings → Video folders, plus a "Rescan now" button. This catches missed watch events, which are common on network and removable drives.
+    - **When a drive is mounted:** a rescan of that drive.
+
+    A rescan only reads directory listings and file stats. It re-hashes a file only when its size or modification time changed. It reconciles as follows:
+    - A new file becomes a new video.
+    - A moved or renamed file, recognized by its content identity, keeps its tags, categories, posters and index.
+    - A deleted file's location is marked **missing**. Its user data is kept, and it can be purged from Settings.
+    - Videos on an unplugged drive are marked **offline**, not missing.
+    - A removed or emptied folder disappears from the tree.
+    - Nothing is ever written to the source folders.
+13. **Backup and restore, in Settings and by command, for keeping the library safe and moving it to another machine.**
+    - **In the app:** Settings → Backup has **Back up…** and **Restore from a backup…**.
+      - These use the desktop's own file dialogs. From the Flatpak they go through the file chooser portal, which gives the app access to just the chosen file.
+      - A backup is built in the app's data folder, then copied into the chosen file, because SQLite needs files beside the one it writes.
+      - Before a restore, the chosen file is copied in and checked, and a confirmation shows what it holds.
+      - The restore stops the indexer, then closes, replaces and reopens `library.db` on the library thread, reloads the settings, and starts the indexer again.
+      - Poster URLs carry a library generation, so the window never shows a cached poster for a video number that now means another video.
+    - **By command:** `fezbeky --backup FILE`, `--restore FILE` and `--backup-info FILE` run without a window, so they work over SSH. `-` means standard output or input, which is how they work from the Flatpak: `flatpak run io.github.ew98.Fezbeky --backup - > fezbeky-backup.db`. A restore by command refuses while the app is open; the app holds a lock file.
+    - **What a backup holds:** one SQLite file made with `VACUUM INTO`, so it's consistent while the app runs. It holds `library.db` (tags, categories, video identities, folders, locations, watch positions), `settings.ini`, and by default `derived.db`'s details and the poster images. They can be left out (`--without-thumbnails`, or the checkbox) for a smaller file, and are rebuilt by indexing.
+    - **Restore safety:** the file's integrity, format and schema are checked first, and nothing changes if any check fails. The replaced library and settings are kept beside them as `*.before-restore-<time>`. An older backup is upgraded by the usual migrations.
+    - **Other machine, other paths:**
+      - USB drives are found by filesystem UUID wherever they're mounted.
+      - `--map-folder OLD=NEW`, or removing the folder and adding the new one in Settings, re-points a folder, and its videos are recognised by content on the first scan.
+      - A folder at the same path on a different disk is handled the same way: its old disk's entries are dropped, and videos with user data keep it until found again.
+14. **Fullscreen playback cost.**
+    - Frames are drawn at the video's own size, or the window's if that is smaller, and the window enlarges them on the GPU. Drawing at screen size made a 720p frame take 53 ms on the CPU path in a 2560×1440 window, and dropped 37% of frames.
+    - On the CPU (shared-memory) path, mpv uses libswscale's fast mode: 1.4 ms per 1080p frame instead of 26 ms, which 60 fps video needs. It can soften fine coloured edges slightly; the GPU path isn't affected.
+    - The window updates one texture per buffer in place instead of making a new one per frame.
+    - When playback stops, the log reports the drawing times and mpv's dropped frames.
+
+15. **Hiding a category or tag (a reverse filter).**
+    - The eye button next to a label in the sidebar, or **Hide this category / tag** in its right-click menu, hides it in every view: the flat grid, groupings, other filters and search.
+    - A video stays visible while any category it is in is shown. It is hidden once all its categories are. Uncategorised videos are only affected by tags.
+    - A hidden tag always hides its videos. Otherwise it would do nothing for videos that have a shown category.
+    - A hidden category has no section of its own when grouping by category.
+    - Several labels can be hidden at once. "N videos hidden · Show all" sits under **All videos**.
+    - Choosing a hidden label in the sidebar still shows all its videos, including those in other hidden labels.
+    - Videos that a filter or search takes out of view are deselected, so labels only go to videos that are visible.
+    - Hidden labels are remembered in `settings.ini` (`view/hiddenLabels`, label ids), so they are carried by backups. A deleted label stops being hidden.
+
+16. **No popups over the grid.** A `ToolTip` is a popup and swallows the mouse wheel, so the full title is drawn as part of the tile instead.
+17. **Own folder picker (`FolderPicker.qml`).** Qt's non-native `FolderDialog` can't choose the folder it is showing: it selects the first folder inside, or disables its button if there is none. Ours adds the folder it is in, or the one clicked, and its button names that folder. It only lists folders.
+18. **Posters from awkward videos.**
+    - If the wanted time can't be reached (keyframes far apart, or a picture that ends before the stated length), the last decoded frame is used.
+    - Decoding for a poster stops after 1,000 picture packets per position, or about 20 seconds once there is a frame.
+    - The scaler draws into padded, aligned rows. It writes whole blocks of pixels, which went past the end of the buffer for some picture widths and crashed the indexer.
+    - `DerivedStore::kIndexerRevision` is raised when the indexer learns to read more files. Failed and skipped videos are then tried again.
+    - A failed video is tried once more each time the indexer starts, five attempts at most, and again whenever the file changes. The reason is logged.
+
+## Requirements that conflict or have limits
+
+- **Playback crashes (agreed):** libmpv runs in its own process, `fezbeky-player`, so a file that crashes or hangs it cannot take down the app. The app shows a warning dialog and stays open. Video frames are shared between the processes.
+- **Hash limits:** an edit only in the unhashed middle of a file keeps the same identity. A changed modification time therefore also triggers re-indexing.
+
+## Platform choices
+
+- **Qt 6.10 minimum**, built by vcpkg and identical in Flatpak and `.deb`. From 6.10 the Wayland client [lives in qtbase](https://lists.qt-project.org/pipermail/development/2025-May/046362.html), so we avoid the qtwayland module, whose compositor is [GPL-only](https://doc.qt.io/qt-6/qtwaylandcompositor-index.html).
+- **Flatpak runtime:** `org.freedesktop.Platform`, not KDE's, so there is only one Qt. The version is pinned in the manifest.
+- **vcpkg:** pinned baseline and a custom dynamic `x64-linux` triplet. libmpv gets our own overlay port with `-Dgpl=false -Dlibmpv=true -Dcplayer=false`. libplacebo and libdisplay-info, which mpv needs, have overlay ports too.
+- **FFmpeg:** LGPL build with `--disable-network`, no GPL or nonfree flags.
+
+## Processes and threads
+
+- **`fezbeky` (UI process):** the GUI thread, Qt's render thread, and one thread that writes `library.db`.
+- **`fezbeky-worker`:** scans and hashes files, reads video details and makes thumbnails. It is the only writer of `derived.db`. Runs at nice 19 with idle I/O priority.
+- **`fezbeky-player`:** runs libmpv and its audio output at normal priority. It draws through the render API into GPU buffers and passes them to the UI as dma-buf handles. If the graphics driver can't share buffers, it falls back to shared memory, which is slower.
+- **Player failure:** if the process exits or stops answering, the UI shows "This video can't be played; the file may be damaged" with Try again and Back to library, then starts a fresh player process. Ordinary decode errors show a similar dialog without a restart.
+- **IPC:** unnamed Unix socket pairs (`MessageChannel`), where one packet is one CBOR message. They can also pass file descriptors, which video frames need. Messages cover jobs, progress, discovered files, cancel, heartbeat.
+- **Supervision:** the UI restarts the worker with backoff. The worker records file and stage before starting, so a crash is blamed on the right file; 3 crashes skip it until it changes.
+- **Non-blocking:** scanning, hashing, decoding and library writes never run on the GUI thread.
+
+## Modules (`src/`)
+
+- `core/`: `AppPaths` (QStandardPaths), `AppLock` (one instance), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
+- `ipc/`: `MessageChannel`.
+- `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `UserDataBackup` (decision 13).
+- `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `VolumeResolver`, `DriveMonitor` (UDisks2).
+- `media/`: `MediaFile` (details and thumbnails, with FFmpeg).
+- `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
+- `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`.
+- `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
+- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+
+## Database: two SQLite files in WAL mode
+
+Each file has exactly one writing process. The worker reports the files it finds, and the UI records them.
+
+**`library.db` (user data, written by the UI)**
+- `volume(id, key, label, last_seen)`; `root_folder(id, path, volume_id, rel_path)`
+- `video(id, size, hash, added_at)`, unique on `(size, hash)`
+- `location(id, video_id, volume_id, rel_path, size, mtime_ns, state, seen_scan)`. Paths are raw bytes, so names that aren't valid UTF-8 work.
+- `label(id, kind[tag|category], name, name_folded, description, color, position, pinned)`; `name_folded` makes names match whatever their case.
+- `video_label(video_id, label_id, decision)`
+- `playback(video_id, position_ms, last_played)`
+- `poster_choice` and `smart_collection` exist but aren't used yet, like a label's `description`, `color`, `position` and `pinned`.
+
+**`derived.db` (written by the worker; can always be rebuilt)**
+- `stage_run(video_id, stage, state, attempts, crashes, error, source_mtime)`
+- `media_info(video_id, duration_ms, width, height, video_codec, audio_codec, container, bit_rate, title, creation_time)`
+
+**Schema changes:** a `library.db` from a newer version is refused, not altered. `derived.db` is rebuilt instead of migrated. The schema hasn't changed yet; the first migration must back up `library.db` before it starts.
+
+## Indexing (per video, per stage)
+
+The stages are `metadata`, then `poster`.
+
+- **States:** `pending`, `running`, `done`, `failed`, `skipped`.
+- `running → done`: the results are saved.
+- `running → failed`: the reason is logged. Decision 18 says when it is tried again.
+- `running → pending`, or `skipped` after 3 crashes: the worker crashed or was stopped for hanging. If the app stopped the worker itself, the file isn't blamed.
+- `done → pending`: the file changed.
+- Files still being written wait until their size and modification time stop changing.
+
+## How each hard constraint is enforced
+
+- **No network:** no `--share=network` in Flatpak, and no network support in FFmpeg. `NetworkGuard` installs a hand-written seccomp filter (no libseccomp) at startup in all three processes. It blocks internet sockets and allows Unix ones; a test checks both.
+- **Read-only sources:** our own code opens videos through `SourceFile` (`O_RDONLY`), mpv's file-writing features are disabled, and the Flatpak mounts are read-only. See decision 11.
+- **Local files only:** mpv only receives plain local paths, with its config, scripts and ytdl hook off.
+- **App folders only:** `AppPaths` is the only source of writable paths. The lint test rejects hardcoded ones.
+- **User data safe:** it is in a separate file from everything that can be rebuilt.
+- **Licences:** `tools/check_licences.py` checks every vcpkg package against an allowlist, and the built FFmpeg and libmpv for GPL parts. It runs with the tests and before a Flatpak is made.

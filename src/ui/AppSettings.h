@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QStringList>
+#include <QtQml/qqmlregistration.h>
+
+#include <filesystem>
+#include <memory>
+
+namespace fezbeky
+{
+
+// The user's settings, kept in settings.ini in the app's config folder.
+class AppSettings : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by the app")
+    Q_PROPERTY(QStringList videoFolders READ videoFolders NOTIFY videoFoldersChanged)
+    Q_PROPERTY(
+        int rescanMinutes READ rescanMinutes WRITE setRescanMinutes NOTIFY rescanMinutesChanged)
+    Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
+    Q_PROPERTY(int tileWidth READ tileWidth WRITE setTileWidth NOTIFY tileWidthChanged)
+
+public:
+    static constexpr int kDefaultRescanMinutes = 30;
+
+    explicit AppSettings(const std::filesystem::path& file, QObject* parent = nullptr);
+
+    const std::filesystem::path& file() const;
+    // Reads the file again after something else replaced it, such as a restore.
+    void reload();
+    // Writes changes to the file now.
+    void sync();
+
+    QStringList videoFolders() const;
+    // Returns false if it was there already.
+    bool addVideoFolder(const QString& path);
+    void removeVideoFolder(const QString& path);
+
+    int rescanMinutes() const;
+    void setRescanMinutes(int minutes);
+    QList<qint64> hiddenLabels() const;
+    void setHiddenLabels(const QList<qint64>& labelIds);
+    QString groupBy() const;
+    void setGroupBy(const QString& groupBy);
+    int tileWidth() const;
+    void setTileWidth(int width);
+    int volume() const;
+    void setVolume(int volume);
+    bool muted() const;
+    void setMuted(bool muted);
+    bool allowLoudVolume() const;
+
+signals:
+    void videoFoldersChanged();
+    void rescanMinutesChanged();
+    void groupByChanged();
+    void hiddenLabelsChanged();
+    void tileWidthChanged();
+
+private:
+    std::filesystem::path file_;
+    std::unique_ptr<QSettings> settings_;
+};
+
+} // namespace fezbeky

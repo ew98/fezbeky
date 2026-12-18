@@ -1,0 +1,8 @@
+{
+  "name": "libdisplay-info",
+  "version": "0.3.0",
+  "description": "EDID and DisplayID library. mpv needs it to enable DRM, and so hardware decoding.",
+  "homepage": "https://gitlab.freedesktop.org/emersion/libdisplay-info",
+  "license": "MIT",
+  "dependencies": [ { "name": "vcpkg-tool-meson", "host": true } ]
+}

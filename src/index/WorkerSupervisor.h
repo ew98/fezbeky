@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "ipc/MessageChannel.h"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QProcess>
+#include <QTimer>
+
+#include <memory>
+
+namespace fezbeky
+{
+
+// The UI's side of the worker process. Starts it, restarts it with a growing delay if it dies or
+// stops answering, and replays the configure message to each new process.
+class WorkerSupervisor : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit WorkerSupervisor(QString program, QObject* parent = nullptr);
+    ~WorkerSupervisor() override;
+
+    // Sent first to every worker process this supervisor starts.
+    void setConfiguration(const QCborMap& configure);
+    void start();
+    void stop();
+    // Dropped if the worker is not running; callers resend after restarted().
+    void send(const QCborMap& message);
+    bool isRunning() const;
+    qint64 processId() const;
+
+    void setHangTimeout(int pingMs, int fileMs);
+    void setRestartDelay(int firstMs, int maxMs);
+
+signals:
+    void received(const QCborMap& message);
+    // A new worker process is ready after the previous one died.
+    void restarted(const QString& reason);
+
+private:
+    void launch();
+    void handle(const QCborMap& message);
+    void died(const QString& reason);
+    void checkAlive();
+
+    QString program_;
+    QCborMap configure_;
+    std::unique_ptr<QProcess> process_;
+    std::unique_ptr<MessageChannel> channel_;
+    QTimer watchdog_;
+    QTimer restartTimer_;
+    QElapsedTimer sincePong_;
+    QElapsedTimer sinceFileStarted_;
+    bool busyWithFile_ = false;
+    bool wanted_ = false;
+    bool everStarted_ = false;
+    int pingTimeout_ = 10000;
+    int fileTimeout_ = 120000;
+    int firstDelay_ = 1000;
+    int maxDelay_ = 60000;
+    int delay_ = 1000;
+    QString lastReason_;
+};
+
+} // namespace fezbeky

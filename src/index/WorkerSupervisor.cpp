@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+#include "index/WorkerSupervisor.h"
+
+#include <QCoreApplication>
+
+#include <fcntl.h>
+
+namespace fezbeky
+{
+
+WorkerSupervisor::WorkerSupervisor(QString program, QObject* parent)
+    : QObject(parent), program_(std::move(program))
+{
+    watchdog_.setInterval(1000);
+    connect(&watchdog_, &QTimer::timeout, this, &WorkerSupervisor::checkAlive);
+    restartTimer_.setSingleShot(true);
+    connect(&restartTimer_, &QTimer::timeout, this, &WorkerSupervisor::launch);
+}
+
+WorkerSupervisor::~WorkerSupervisor()
+{
+    stop();
+}
+
+void WorkerSupervisor::setConfiguration(const QCborMap& configure)
+{
+    configure_ = configure;
+}
+
+void WorkerSupervisor::setHangTimeout(int pingMs, int fileMs)
+{
+    pingTimeout_ = pingMs;
+    fileTimeout_ = fileMs;
+}
+
+void WorkerSupervisor::setRestartDelay(int firstMs, int maxMs)
+{
+    firstDelay_ = firstMs;
+    maxDelay_ = maxMs;
+    delay_ = firstMs;
+}
+
+void WorkerSupervisor::start()
+{
+    wanted_ = true;
+    if (!channel_ && !restartTimer_.isActive())
+    {
+        launch();
+    }
+}
+
+bool WorkerSupervisor::isRunning() const
+{
+    return channel_ != nullptr;
+}
+
+qint64 WorkerSupervisor::processId() const
+{
+    return process_ ? process_->processId() : 0;
+}
+
+void WorkerSupervisor::send(const QCborMap& message)
+{
+    if (channel_)
+    {
+        channel_->send(message);
+    }
+}
+
+void WorkerSupervisor::launch()
+{
+    if (!wanted_ || channel_)
+    {
+        return;
+    }
+    auto [ours, theirs] = MessageChannel::createPair();
+    process_ = std::make_unique<QProcess>();
+    process_->setProcessChannelMode(QProcess::ForwardedChannels);
+    const int fd = theirs.get();
+    process_->setChildProcessModifier(
+        [fd]
+        {
+            ::fcntl(fd, F_SETFD, 0);
+        });
+    connect(process_.get(), &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error)
+            {
+                if (error == QProcess::FailedToStart)
+                {
+                    died(QStringLiteral("cannot start: ") + process_->errorString());
+                }
+            });
+    connect(process_.get(), &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus status)
+            {
+                died(status == QProcess::CrashExit
+                         ? QStringLiteral("crashed (signal %1)").arg(code)
+                         : QStringLiteral("exited with code %1").arg(code));
+            });
+    channel_ = std::make_unique<MessageChannel>(std::move(ours));
+    connect(channel_.get(), &MessageChannel::received, this,
+            [this](const QCborMap& message)
+            {
+                handle(message);
+            });
+    process_->start(program_, {QString::number(fd)});
+    if (!channel_)
+    {
+        return;
+    }
+    busyWithFile_ = false;
+    sincePong_.start();
+    watchdog_.start();
+    // A file left running counts against it only if the last worker died on its own, not when
+    // the app stopped it.
+    QCborMap configure = configure_;
+    configure.insert(QStringLiteral("previousCrashed"), everStarted_);
+    channel_->send(configure);
+    if (everStarted_)
+    {
+        emit restarted(lastReason_);
+    }
+    everStarted_ = true;
+}
+
+void WorkerSupervisor::handle(const QCborMap& message)
+{
+    sincePong_.restart();
+    const QString type = message[QStringLiteral("type")].toString();
+    if (type == u"pong")
+    {
+        return;
+    }
+    if (type == u"hello")
+    {
+        delay_ = firstDelay_; // it started fine, so the next failure starts the backoff over
+    }
+    else if (type == u"indexing")
+    {
+        busyWithFile_ = true;
+        sinceFileStarted_.start();
+    }
+    else if (type == u"indexed" || type == u"indexIdle")
+    {
+        busyWithFile_ = false;
+    }
+    emit received(message);
+}
+
+void WorkerSupervisor::checkAlive()
+{
+    if (sincePong_.elapsed() > pingTimeout_)
+    {
+        died(QStringLiteral("stopped answering"));
+    }
+    else if (busyWithFile_ && sinceFileStarted_.elapsed() > fileTimeout_)
+    {
+        // The file is blamed when the new worker finds it still marked as running.
+        died(QStringLiteral("stuck on one file"));
+    }
+    else if (channel_)
+    {
+        channel_->send({{QStringLiteral("type"), QStringLiteral("ping")}});
+    }
+}
+
+void WorkerSupervisor::died(const QString& reason)
+{
+    const bool wasWanted = wanted_;
+    lastReason_ = reason;
+    stop();
+    wanted_ = wasWanted;
+    if (wanted_)
+    {
+        qWarning("The indexer %s; restarting it in %d s", qPrintable(reason), delay_ / 1000);
+        restartTimer_.start(delay_);
+        delay_ = std::min(delay_ * 2, maxDelay_);
+    }
+}
+
+void WorkerSupervisor::stop()
+{
+    wanted_ = false;
+    watchdog_.stop();
+    restartTimer_.stop();
+    if (channel_)
+    {
+        channel_->disconnect(this);
+        channel_.release()->deleteLater();
+    }
+    if (process_)
+    {
+        QProcess* process = process_.release();
+        process->disconnect(this);
+        if (process->state() == QProcess::NotRunning)
+        {
+            process->deleteLater();
+        }
+        else
+        {
+            connect(process, &QProcess::finished, process, &QObject::deleteLater);
+            process->kill(); // every result it reported is already committed
+        }
+    }
+}
+
+} // namespace fezbeky

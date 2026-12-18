@@ -1,0 +1,566 @@
+// SPDX-License-Identifier: MIT
+#include "ui/LibraryService.h"
+
+#include "db/UserDataBackup.h"
+#include "index/WorkerProtocol.h"
+#include "library/SourceFile.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMetaObject>
+
+namespace fezbeky
+{
+
+namespace
+{
+
+class Ids
+{
+public:
+    static QList<std::int64_t> from(const QVariantList& list)
+    {
+        QList<std::int64_t> ids;
+        for (const QVariant& value : list)
+        {
+            ids.append(value.toLongLong());
+        }
+        return ids;
+    }
+};
+
+} // namespace
+
+LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths,
+                               QString workerProgram, QObject* parent)
+    : QObject(parent), settings_(settings), paths_(paths), worker_(std::move(workerProgram))
+{
+    qRegisterMetaType<std::vector<ScanEntry>>();
+    qRegisterMetaType<std::vector<ScanPlan>>();
+    qRegisterMetaType<std::shared_ptr<const LibrarySnapshot>>();
+
+    writer_ = new LibraryWriter(paths_, std::make_shared<UdisksIdentity>());
+    writer_->moveToThread(&thread_);
+    connect(&thread_, &QThread::finished, writer_, &QObject::deleteLater);
+    thread_.setObjectName(QStringLiteral("library"));
+
+    connect(writer_, &LibraryWriter::opened, this,
+            [this](bool ok, const QString& error)
+            {
+                if (!ok)
+                {
+                    problem_ = tr("The library could not be opened: %1").arg(error);
+                    emit problemChanged();
+                    return;
+                }
+                worker_.start();
+                sync();
+            });
+    connect(writer_, &LibraryWriter::planned, this, &LibraryService::planned);
+    connect(writer_, &LibraryWriter::scanSaved, this, &LibraryService::scanSaved);
+    connect(writer_, &LibraryWriter::restored, this,
+            [this](bool ok, const QString& message)
+            {
+                // The library opens again next, and then the folders are scanned and indexed.
+                pendingRestore_.reset();
+                settings_->reload();
+                rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
+                unreadable_.clear();
+                unreadableNext_.clear();
+                emit unreadableChanged();
+                setBackupBusy(false);
+                setStatus();
+                emit restoreFinished(ok, message);
+            });
+    connect(writer_, &LibraryWriter::snapshotReady, this,
+            [this](const std::shared_ptr<const LibrarySnapshot>& snapshot)
+            {
+                snapshot_ = snapshot;
+                labels_.clear();
+                for (const LabelData& label : snapshot->labels)
+                {
+                    labels_.append(QVariantMap{
+                        {QStringLiteral("id"), static_cast<qint64>(label.id)},
+                        {QStringLiteral("kind"), label.kind == LabelRecord::Kind::Category ? 1 : 0},
+                        {QStringLiteral("name"), label.name},
+                        {QStringLiteral("count"), label.count}});
+                }
+                emit labelsChanged();
+                emit snapshotChanged();
+                setStatus();
+            });
+    connect(writer_, &LibraryWriter::failed, this,
+            [this](const QString& error)
+            {
+                qWarning("Library: %s", qPrintable(error));
+            });
+
+    worker_.setConfiguration(
+        WorkerProtocol::configure(paths_.libraryDb, paths_.derivedDb, paths_.thumbnails));
+    connect(&worker_, &WorkerSupervisor::received, this, &LibraryService::handleWorker);
+    connect(&worker_, &WorkerSupervisor::restarted, this,
+            [this](const QString&)
+            {
+                // Scans in flight died with the old worker.
+                scansRunning_.clear();
+                indexing_ = false;
+                sync();
+            });
+
+    connect(&drives_, &DriveMonitor::mountsChanged, this, &LibraryService::sync);
+    connect(settings_, &AppSettings::videoFoldersChanged, this, &LibraryService::sync);
+    connect(settings_, &AppSettings::rescanMinutesChanged, this,
+            [this]
+            {
+                rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
+            });
+    connect(&rescanTimer_, &QTimer::timeout, this, &LibraryService::sync);
+
+    snapshotTimer_.setSingleShot(true);
+    // Often enough to see progress, rarely enough not to disturb scrolling.
+    snapshotTimer_.setInterval(2000);
+    connect(&snapshotTimer_, &QTimer::timeout, this,
+            [this]
+            {
+                QMetaObject::invokeMethod(writer_, &LibraryWriter::snapshot);
+            });
+}
+
+LibraryService::~LibraryService()
+{
+    backupPool_.waitForDone();
+    worker_.stop();
+    thread_.quit();
+    thread_.wait();
+}
+
+void LibraryService::start()
+{
+    thread_.start();
+    QMetaObject::invokeMethod(writer_, &LibraryWriter::open);
+    rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
+}
+
+QString LibraryService::status() const
+{
+    if (!scansRunning_.isEmpty())
+    {
+        return tr("Looking for videos…");
+    }
+    if (indexing_)
+    {
+        return tr("Reading video details…");
+    }
+    const std::size_t count = snapshot_ ? snapshot_->videos.size() : 0;
+    return count == 1 ? tr("1 video") : tr("%1 videos").arg(count);
+}
+
+bool LibraryService::busy() const
+{
+    return !scansRunning_.isEmpty() || indexing_;
+}
+
+QStringList LibraryService::unreachable() const
+{
+    return unreachable_;
+}
+
+QStringList LibraryService::unreadable() const
+{
+    return unreadable_;
+}
+
+QVariantList LibraryService::labels() const
+{
+    return labels_;
+}
+
+QString LibraryService::problem() const
+{
+    return problem_;
+}
+
+std::shared_ptr<const LibrarySnapshot> LibraryService::snapshot() const
+{
+    return snapshot_;
+}
+
+QString LibraryService::addFolder(const QString& pathOrUrl)
+{
+    QString path = pathOrUrl.trimmed();
+    const QUrl url(path);
+    if (url.isLocalFile())
+    {
+        path = url.toLocalFile();
+    }
+    if (path.startsWith(u'~'))
+    {
+        path.replace(0, 1, QDir::homePath());
+    }
+    if (!QDir::isAbsolutePath(path))
+    {
+        return tr("Enter a full folder path, starting with /.");
+    }
+    const auto stat = SourceFile::stat(QFile::encodeName(path).toStdString());
+    if (!stat || !stat->directory)
+    {
+        return tr("There is no folder at %1.").arg(path);
+    }
+    if (!settings_->addVideoFolder(path))
+    {
+        return tr("That folder is already in the list.");
+    }
+    return {};
+}
+
+void LibraryService::removeFolder(const QString& path)
+{
+    settings_->removeVideoFolder(path);
+}
+
+void LibraryService::rescanNow()
+{
+    sync();
+}
+
+void LibraryService::purgeMissing()
+{
+    QMetaObject::invokeMethod(writer_, &LibraryWriter::purgeMissing);
+}
+
+void LibraryService::setLabel(const QVariantList& videoIds, qint64 labelId, bool on)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, ids = Ids::from(videoIds), labelId, on]
+                              {
+                                  writer->setLabel(ids, labelId, on);
+                              });
+}
+
+void LibraryService::createLabel(int kind, const QString& name, const QVariantList& videoIds)
+{
+    if (name.simplified().isEmpty())
+    {
+        return;
+    }
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, kind, name, ids = Ids::from(videoIds)]
+                              {
+                                  writer->createLabel(kind, name, ids);
+                              });
+}
+
+void LibraryService::renameLabel(qint64 labelId, const QString& name)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, labelId, name]
+                              {
+                                  writer->renameLabel(labelId, name);
+                              });
+}
+
+void LibraryService::deleteLabel(qint64 labelId)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, labelId]
+                              {
+                                  writer->deleteLabel(labelId);
+                              });
+}
+
+void LibraryService::savePosition(std::int64_t videoId, double positionSeconds,
+                                  double durationSeconds)
+{
+    const bool nearStart = positionSeconds < 10;
+    const bool nearEnd = durationSeconds > 0 && positionSeconds > durationSeconds - 15;
+    const auto positionMs =
+        nearStart || nearEnd ? std::int64_t{0} : static_cast<std::int64_t>(positionSeconds * 1000);
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, videoId, positionMs]
+                              {
+                                  writer->savePosition(videoId, positionMs);
+                              });
+}
+
+void LibraryService::sync()
+{
+    rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
+    unreadableNext_.clear();
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, folders = settings_->videoFolders()]
+                              {
+                                  writer->sync(folders);
+                              });
+    watchFolders();
+}
+
+void LibraryService::watchFolders()
+{
+    QList<QByteArray> folders;
+    for (const QString& folder : settings_->videoFolders())
+    {
+        folders.append(QFile::encodeName(folder));
+    }
+    worker_.send(WorkerProtocol::watch(folders));
+}
+
+void LibraryService::planned(const std::vector<ScanPlan>& plans,
+                             const QHash<std::int64_t, QByteArray>& mounts,
+                             const QStringList& unreachable, bool fullSync)
+{
+    mounts_ = mounts;
+    if (fullSync && unreachable_ != unreachable)
+    {
+        unreachable_ = unreachable;
+        emit unreachableChanged();
+    }
+    for (const ScanPlan& plan : plans)
+    {
+        scansRunning_.insert(plan.job);
+        worker_.send(WorkerProtocol::scan(plan.job, plan.volumeId, plan.mountPoint, plan.folder));
+    }
+    if (plans.empty() && fullSync)
+    {
+        // Nothing reachable to scan, but drives may have come back with videos to index.
+        worker_.send(WorkerProtocol::index(mounts_));
+    }
+    setStatus();
+}
+
+void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts)
+{
+    mounts_ = mounts;
+    scansRunning_.remove(job);
+    if (scansRunning_.isEmpty())
+    {
+        if (unreadable_ != unreadableNext_)
+        {
+            unreadable_ = unreadableNext_;
+            emit unreadableChanged();
+        }
+        requestSnapshot();
+        indexing_ = true;
+        worker_.send(WorkerProtocol::index(mounts_));
+    }
+    setStatus();
+}
+
+void LibraryService::handleWorker(const QCborMap& message)
+{
+    const QString type = message[QStringLiteral("type")].toString();
+    if (type == u"hello")
+    {
+        watchFolders();
+    }
+    else if (type == u"found")
+    {
+        QMetaObject::invokeMethod(
+            writer_,
+            [writer = writer_, job = message[QStringLiteral("job")].toInteger(),
+             volume = message[QStringLiteral("volume")].toInteger(),
+             entries = WorkerProtocol::decode(message[QStringLiteral("entries")].toArray())]
+            {
+                writer->apply(job, volume, entries);
+            });
+    }
+    else if (type == u"scanned")
+    {
+        const std::int64_t job = message[QStringLiteral("job")].toInteger();
+        QMetaObject::invokeMethod(writer_,
+                                  [writer = writer_, job,
+                                   volume = message[QStringLiteral("volume")].toInteger(),
+                                   prefix = message[QStringLiteral("prefix")].toByteArray(),
+                                   missing = message[QStringLiteral("rootMissing")].toBool(),
+                                   cancelled = message[QStringLiteral("cancelled")].toBool()]
+                                  {
+                                      writer->finish(job, volume, prefix, missing, cancelled);
+                                  });
+        for (const QCborValue& path : message[QStringLiteral("unreadable")].toArray())
+        {
+            unreadableNext_.append(QFile::decodeName(path.toByteArray()));
+        }
+        if (message[QStringLiteral("settling")].toInteger() > 0)
+        {
+            // Files still being copied are looked at again once they have settled.
+            QTimer::singleShot(8000, this, &LibraryService::sync);
+        }
+    }
+    else if (type == u"changed")
+    {
+        for (const QCborValue& folder : message[QStringLiteral("folders")].toArray())
+        {
+            QMetaObject::invokeMethod(writer_,
+                                      [writer = writer_, path = folder.toByteArray()]
+                                      {
+                                          writer->planFolder(path);
+                                      });
+        }
+    }
+    else if (type == u"indexing")
+    {
+        indexing_ = true;
+        setStatus();
+    }
+    else if (type == u"indexed")
+    {
+        if (!message[QStringLiteral("ok")].toBool())
+        {
+            qInfo("Could not read video %lld: %s", message[QStringLiteral("video")].toInteger(),
+                  qPrintable(message[QStringLiteral("error")].toString()));
+        }
+        requestSnapshot();
+    }
+    else if (type == u"indexIdle")
+    {
+        const qint64 done = message[QStringLiteral("done")].toInteger();
+        const qint64 unreachable = message[QStringLiteral("unreachable")].toInteger();
+        if (done > 0 || unreachable > 0)
+        {
+            qInfo("Indexer: read %lld videos; skipped %lld whose drive is not connected", done,
+                  unreachable);
+        }
+        indexing_ = false;
+        requestSnapshot();
+        setStatus();
+    }
+}
+
+void LibraryService::requestSnapshot()
+{
+    if (!snapshotTimer_.isActive())
+    {
+        snapshotTimer_.start();
+    }
+}
+
+void LibraryService::setStatus()
+{
+    emit statusChanged();
+}
+
+bool LibraryService::backupBusy() const
+{
+    return backupBusy_;
+}
+
+void LibraryService::setBackupBusy(bool busy)
+{
+    if (backupBusy_ != busy)
+    {
+        backupBusy_ = busy;
+        emit backupBusyChanged();
+    }
+}
+
+QString LibraryService::pathOf(const QString& fileUrl)
+{
+    const QUrl url(fileUrl);
+    return url.isLocalFile() ? url.toLocalFile() : fileUrl;
+}
+
+void LibraryService::backUp(const QString& fileUrl, bool withThumbnails)
+{
+    if (backupBusy_)
+    {
+        return;
+    }
+    setBackupBusy(true);
+    settings_->sync();
+    const UserDataBackup::Paths paths{paths_.libraryDb, paths_.derivedDb, paths_.thumbnails,
+                                      settings_->file()};
+    // Made in the app's own folder first: SQLite needs files beside the one it writes, and a file
+    // chosen through the Flatpak's file dialog is the only one there the app may write.
+    const std::filesystem::path staging = paths_.libraryDb.parent_path() / "backup-in-progress.db";
+    backupPool_.start(
+        [this, paths, staging, target = pathOf(fileUrl), withThumbnails]
+        {
+            bool ok = false;
+            QString message;
+            try
+            {
+                const UserDataBackup::Summary summary =
+                    UserDataBackup(paths).create(staging, withThumbnails);
+                UserDataBackup::copyInto(QFile::decodeName(staging.c_str()), target);
+                ok = true;
+                const QString count =
+                    summary.videos == 1 ? tr("1 video") : tr("%1 videos").arg(summary.videos);
+                message = withThumbnails
+                              ? tr("Backed up %1, with thumbnails, to %2.")
+                                    .arg(count, QFileInfo(target).fileName())
+                              : tr("Backed up %1 to %2.").arg(count, QFileInfo(target).fileName());
+            }
+            catch (const std::exception& error)
+            {
+                message = tr("The backup failed: %1").arg(QString::fromUtf8(error.what()));
+            }
+            std::error_code ignored;
+            std::filesystem::remove(staging, ignored);
+            QMetaObject::invokeMethod(
+                this,
+                [this, ok, message]
+                {
+                    setBackupBusy(false);
+                    emit backupFinished(ok, message);
+                },
+                Qt::QueuedConnection);
+        });
+}
+
+QVariantMap LibraryService::inspectBackup(const QString& fileUrl)
+{
+    pendingRestore_ = std::make_unique<QTemporaryFile>(
+        QFile::decodeName((paths_.libraryDb.parent_path() / "restore-XXXXXX.db").c_str()));
+    try
+    {
+        if (!pendingRestore_->open())
+        {
+            throw BackupError(pendingRestore_->errorString().toStdString());
+        }
+        pendingRestore_->close();
+        // A copy, so the file can't change between checking it and restoring it.
+        UserDataBackup::copyInto(pathOf(fileUrl), pendingRestore_->fileName());
+        const UserDataBackup::Summary summary =
+            UserDataBackup::inspect(QFile::encodeName(pendingRestore_->fileName()).toStdString());
+        return {{QStringLiteral("ok"), true},
+                {QStringLiteral("created"), QDateTime::fromString(summary.created, Qt::ISODate)
+                                                .toString(QStringLiteral("d MMM yyyy, HH:mm"))},
+                {QStringLiteral("videos"), summary.videos},
+                {QStringLiteral("taggedVideos"), summary.taggedVideos},
+                {QStringLiteral("tags"), summary.tags},
+                {QStringLiteral("categories"), summary.categories},
+                {QStringLiteral("thumbnails"), summary.thumbnails},
+                {QStringLiteral("folders"), summary.folders}};
+    }
+    catch (const std::exception& error)
+    {
+        pendingRestore_.reset();
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QString::fromUtf8(error.what())}};
+    }
+}
+
+void LibraryService::restoreBackup()
+{
+    if (!pendingRestore_ || backupBusy_)
+    {
+        return;
+    }
+    setBackupBusy(true);
+    // Nothing else may touch the library while it is replaced. The library thread finishes what
+    // it was asked before, and the indexer starts again once the restored library is open.
+    worker_.stop();
+    rescanTimer_.stop();
+    scansRunning_.clear();
+    indexing_ = false;
+    setStatus();
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, backup = pendingRestore_->fileName(),
+                               settings = QFile::decodeName(settings_->file().c_str())]
+                              {
+                                  writer->restore(backup, settings);
+                              });
+}
+
+} // namespace fezbeky

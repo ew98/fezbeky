@@ -1,0 +1,8 @@
+{
+  "name": "libplacebo",
+  "version": "7.387.0",
+  "description": "GPU-accelerated image and video processing library (required by mpv)",
+  "homepage": "https://github.com/haasn/libplacebo",
+  "license": "LGPL-2.1-or-later",
+  "dependencies": [ { "name": "vcpkg-tool-meson", "host": true } ]
+}

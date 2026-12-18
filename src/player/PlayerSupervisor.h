@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "ipc/MessageChannel.h"
+#include "player/VideoBuffer.h"
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QProcess>
+#include <QSize>
+#include <QTimer>
+#include <QVariant>
+
+#include <filesystem>
+#include <memory>
+
+namespace fezbeky
+{
+
+// UI side of the player process. Starts it on demand, notices when it dies or hangs, and reports
+// that as a playback failure instead of letting it affect the app.
+class PlayerSupervisor : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum class Failure
+    {
+        Unplayable, // mpv reported an error
+        Crashed,
+        Hung,
+        CannotStart
+    };
+    Q_ENUM(Failure)
+
+    explicit PlayerSupervisor(QString program, QObject* parent = nullptr);
+    ~PlayerSupervisor() override;
+
+    // An empty node selects the shared-memory video path.
+    void setRenderNode(const QByteArray& node);
+    void setVideoSize(QSize size);
+    void load(const std::filesystem::path& file, double startSeconds = 0);
+    void command(const QStringList& args);
+    void setProperty(const QString& name, const QString& value);
+    void releaseBuffer(int generation, int index);
+    void stop();
+
+    qint64 processId() const;
+    void setHangTimeout(int milliseconds);
+
+signals:
+    void rendererChosen(bool gpu, const QString& reason);
+    void bufferAdded(const std::shared_ptr<fezbeky::VideoBuffer>& buffer);
+    void frameReady(int generation, int index);
+    void loaded();
+    void propertyChanged(const QString& name, const QVariant& value);
+    void failed(fezbeky::PlayerSupervisor::Failure failure, const QString& detail);
+
+private:
+    bool ensureRunning();
+    void handle(const QCborMap& message, const std::shared_ptr<MessageChannel::Fds>& fds);
+    void fail(Failure failure, const QString& detail);
+    void checkAlive();
+
+    QString program_;
+    std::unique_ptr<QProcess> process_;
+    std::unique_ptr<MessageChannel> channel_;
+    QTimer watchdog_;
+    QElapsedTimer sincePong_;
+    int hangTimeout_ = 8000;
+    QByteArray renderNode_;
+    QSize videoSize_;
+};
+
+} // namespace fezbeky

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=@FEZBEKY_DISPLAY_NAME@
+Comment=Browse, organise and play your local videos
+Exec=@PROJECT_NAME@
+Icon=@FEZBEKY_APP_ID@
+Categories=AudioVideo;Video;Player;
+Terminal=false

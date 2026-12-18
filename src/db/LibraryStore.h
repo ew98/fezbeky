@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "db/Database.h"
+
+#include <QByteArray>
+#include <QHash>
+#include <QList>
+#include <QString>
+
+#include <cstdint>
+#include <filesystem>
+#include <vector>
+
+namespace fezbeky
+{
+
+// One file found by a scan. An empty hash means its size and modification time match what the
+// library already knows, so it was not read again. A settling file changed seconds ago and may
+// still be written; it keeps its old identity until a later scan.
+struct ScanEntry
+{
+    QByteArray relPath;
+    std::int64_t size = 0;
+    std::int64_t mtimeNs = 0;
+    QByteArray hash;
+    bool settling = false;
+};
+
+enum class LocationState
+{
+    Present,
+    Offline, // its drive is not mounted
+    Missing  // its drive is mounted but the file is gone
+};
+
+struct VideoRecord
+{
+    std::int64_t id = 0;
+    std::int64_t size = 0;
+    std::int64_t addedAt = 0;
+    std::int64_t volumeId = 0;
+    QByteArray relPath; // of the best location: present first
+    LocationState state = LocationState::Present;
+    int locationCount = 0;
+    std::int64_t positionMs = 0; // where the user stopped, 0 if not started or finished
+};
+
+struct LabelRecord
+{
+    enum class Kind
+    {
+        Tag,
+        Category
+    };
+
+    std::int64_t id = 0;
+    Kind kind = Kind::Tag;
+    QString name;
+    QString color;
+    int count = 0;
+};
+
+struct VolumeRecord
+{
+    std::int64_t id = 0;
+    QString key;
+    QString label;
+};
+
+struct RootRecord
+{
+    std::int64_t id = 0;
+    QByteArray path; // as the user chose it
+    std::int64_t volumeId = 0;
+    QByteArray relPath; // from the volume's mount point
+};
+
+// User data in library.db. Only the UI's library thread writes it.
+class LibraryStore
+{
+public:
+    static constexpr int kSchemaVersion = 1;
+
+    // Creates or migrates the database. Throws DatabaseError, including for a database made by a
+    // newer version of the app, which is never changed.
+    explicit LibraryStore(const std::filesystem::path& file);
+
+    Database& database();
+
+    std::int64_t volumeId(const QString& key, const QString& label);
+    QString volumeKey(std::int64_t volumeId);
+    std::vector<VolumeRecord> volumes();
+    RootRecord addRoot(const QByteArray& path, std::int64_t volumeId, const QByteArray& relPath);
+    // Forgets the root's locations, unless another root covers them. Videos with user data are
+    // kept without a location, so their tags return if the folder is added again.
+    void removeRoot(std::int64_t rootId);
+    std::vector<RootRecord> roots();
+
+    std::int64_t beginScan();
+    void applyScan(std::int64_t volumeId, std::int64_t scanId,
+                   const std::vector<ScanEntry>& entries);
+    // Marks locations under relPrefix that the scan did not see as missing.
+    void finishScan(std::int64_t volumeId, const QByteArray& relPrefix, std::int64_t scanId);
+    void markOffline(std::int64_t volumeId, const QByteArray& relPrefix);
+    // Removes locations marked missing, and videos left with no location and no user data.
+    int purgeMissing();
+
+    std::vector<VideoRecord> videos();
+    std::vector<LabelRecord> labels();
+    // video id -> label ids, confirmed only
+    QHash<std::int64_t, QList<std::int64_t>> videoLabels();
+
+    // Returns the existing label if one of that kind already has this name, ignoring case.
+    std::int64_t createLabel(LabelRecord::Kind kind, const QString& name);
+    void renameLabel(std::int64_t labelId, const QString& name);
+    void deleteLabel(std::int64_t labelId);
+    void setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on);
+    void savePosition(std::int64_t videoId, std::int64_t positionMs);
+
+private:
+    void migrate();
+    void removeOrphans();
+
+    Database db_;
+    std::int64_t lastScan_ = 0;
+};
+
+} // namespace fezbeky

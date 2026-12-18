@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "db/Database.h"
+#include "media/MediaProbe.h"
+
+#include <QHash>
+#include <QString>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace fezbeky
+{
+
+// Data the app can always rebuild, in derived.db. Only the worker writes it; deleting the file
+// and the thumbnail folder clears it without touching user data.
+class DerivedStore
+{
+public:
+    static constexpr int kSchemaVersion = 1;
+    static constexpr int kMaxCrashes = 3;
+    // Raise this when the indexer learns to read files it used to fail or crash on: everything
+    // that didn't work is then tried again. Kept in the file as SQLite's application_id.
+    static constexpr int kIndexerRevision = 1;
+
+    enum class Mode
+    {
+        Writer,
+        Reader // returns nothing if the file does not exist yet
+    };
+
+    struct StageState
+    {
+        QString state;
+        int attempts = 0;
+        int crashes = 0;
+        std::int64_t sourceMtimeNs = 0;
+    };
+
+    DerivedStore(const std::filesystem::path& file, Mode mode);
+
+    // Stages left running by the last worker go back to pending. If that worker crashed, it counts
+    // as a crash of the file, and a file that crashed it kMaxCrashes times is skipped.
+    int recoverStages(bool workerCrashed);
+
+    std::optional<StageState> stage(std::int64_t videoId, const QString& stage);
+    void startStage(std::int64_t videoId, const QString& stage, std::int64_t sourceMtimeNs);
+    void finishStage(std::int64_t videoId, const QString& stage, bool ok, const QString& error);
+
+    void saveMediaInfo(std::int64_t videoId, const MediaInfo& info);
+    QHash<std::int64_t, MediaInfo> mediaInfo();
+
+private:
+    std::optional<Database> db_;
+};
+
+} // namespace fezbeky

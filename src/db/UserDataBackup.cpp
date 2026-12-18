@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+#include "db/UserDataBackup.h"
+
+#include "core/AppInfo.h"
+#include "db/Database.h"
+#include "db/DerivedStore.h"
+#include "db/LibraryStore.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QSettings>
+
+#include <string>
+
+namespace fezbeky
+{
+
+namespace
+{
+
+// Tables that only exist in a backup file, never in library.db.
+const char* const kExtraTables[] = {"backup_info", "backup_media_info", "backup_stage_run",
+                                    "backup_thumbnail"};
+
+class Files
+{
+public:
+    static QString name(const std::filesystem::path& path)
+    {
+        return QFile::decodeName(path.c_str());
+    }
+
+    static QByteArray read(const std::filesystem::path& path)
+    {
+        QFile file(name(path));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    static void write(const std::filesystem::path& path, const QByteArray& bytes)
+    {
+        QSaveFile file(name(path));
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        {
+            throw BackupError("Cannot write " + path.string() + ": " +
+                              file.errorString().toStdString());
+        }
+    }
+
+    // A database and the journal files SQLite keeps beside it.
+    static void removeDatabase(const std::filesystem::path& path)
+    {
+        for (const char* suffix : {"", "-wal", "-shm", "-journal"})
+        {
+            std::error_code error;
+            std::filesystem::remove(path.string() + suffix, error);
+        }
+    }
+
+    static std::string quoted(const std::filesystem::path& path)
+    {
+        std::string text = "'";
+        for (const char c : path.native())
+        {
+            text += c == '\'' ? std::string("''") : std::string(1, c);
+        }
+        return text + "'";
+    }
+};
+
+class Info
+{
+public:
+    static void set(Database& db, const char* key, const QString& value)
+    {
+        Statement insert =
+            db.prepare("INSERT OR REPLACE INTO backup_info (key, value) VALUES (?1, ?2)");
+        insert.bind(1, QString::fromLatin1(key)).bind(2, value).run();
+    }
+
+    static QString get(Database& db, const char* key)
+    {
+        Statement query = db.prepare("SELECT value FROM backup_info WHERE key = ?1");
+        query.bind(1, QString::fromLatin1(key));
+        return query.step() ? query.text(0) : QString();
+    }
+
+    static int count(Database& db, const char* sql)
+    {
+        Statement query = db.prepare(sql);
+        return query.step() ? static_cast<int>(query.integer(0)) : 0;
+    }
+
+    static bool hasTable(Database& db, const char* table)
+    {
+        Statement query =
+            db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1");
+        query.bind(1, QString::fromLatin1(table));
+        return query.step();
+    }
+};
+
+} // namespace
+
+UserDataBackup::UserDataBackup(Paths paths) : paths_(std::move(paths))
+{
+}
+
+UserDataBackup::Summary UserDataBackup::create(const std::filesystem::path& out,
+                                               bool withThumbnails) const
+{
+    std::error_code error;
+    if (!std::filesystem::exists(paths_.libraryDb, error))
+    {
+        throw BackupError("There is no library to back up yet.");
+    }
+    Files::removeDatabase(out);
+    try
+    {
+        {
+            // VACUUM INTO copies a consistent snapshot, including changes still in the log.
+            Database library(paths_.libraryDb, Database::Mode::ReadOnly);
+            library.exec(("VACUUM INTO " + Files::quoted(out)).c_str());
+        }
+        Database backup(out, Database::Mode::ReadWrite);
+        backup.exec("PRAGMA journal_mode = DELETE");
+        Transaction transaction(backup);
+        backup.exec("CREATE TABLE backup_info (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        Info::set(backup, "format", QString::number(kFormat));
+        Info::set(backup, "app", QString::fromLatin1(AppInfo::kName));
+        Info::set(backup, "app_version", QString::fromLatin1(AppInfo::kVersion));
+        Info::set(backup, "created", QDateTime::currentDateTime().toString(Qt::ISODate));
+        Info::set(backup, "settings", QString::fromUtf8(Files::read(paths_.settings)));
+
+        if (withThumbnails && std::filesystem::exists(paths_.derivedDb, error))
+        {
+            backup.exec(
+                ("ATTACH DATABASE " + Files::quoted(paths_.derivedDb) + " AS derived").c_str());
+            backup.exec("CREATE TABLE backup_media_info AS SELECT * FROM derived.media_info;"
+                        "CREATE TABLE backup_stage_run AS SELECT * FROM derived.stage_run");
+            backup.exec(
+                "CREATE TABLE backup_thumbnail (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
+            Statement videos = backup.prepare("SELECT id FROM video");
+            Statement insert =
+                backup.prepare("INSERT INTO backup_thumbnail (video_id, data) VALUES (?1, ?2)");
+            while (videos.step())
+            {
+                const std::int64_t id = videos.integer(0);
+                const QByteArray image =
+                    Files::read(paths_.thumbnails / (std::to_string(id) + ".webp"));
+                if (!image.isEmpty())
+                {
+                    insert.bind(1, id).bindBlob(2, image).run();
+                }
+            }
+        }
+        transaction.commit();
+        if (Info::hasTable(backup, "backup_media_info"))
+        {
+            backup.exec("DETACH DATABASE derived");
+        }
+    }
+    catch (const DatabaseError& failure)
+    {
+        Files::removeDatabase(out);
+        throw BackupError(std::string("The backup could not be made: ") + failure.what());
+    }
+    return inspect(out);
+}
+
+UserDataBackup::Summary UserDataBackup::inspect(const std::filesystem::path& backup)
+{
+    try
+    {
+        Database db(backup, Database::Mode::ReadOnly);
+        Statement check = db.prepare("PRAGMA integrity_check");
+        if (!check.step() || check.text(0) != u"ok")
+        {
+            throw BackupError("The backup file is damaged.");
+        }
+        if (!Info::hasTable(db, "backup_info") ||
+            Info::get(db, "app") != QLatin1String(AppInfo::kName))
+        {
+            throw BackupError("This is not a Fezbeky backup.");
+        }
+        if (Info::get(db, "format").toInt() > kFormat)
+        {
+            throw BackupError("This backup was made by a newer version of Fezbeky.");
+        }
+        Summary summary;
+        summary.created = Info::get(db, "created");
+        summary.appVersion = Info::get(db, "app_version");
+        summary.schema = db.userVersion();
+        if (summary.schema > LibraryStore::kSchemaVersion)
+        {
+            throw BackupError("This backup was made by a newer version of Fezbeky.");
+        }
+        summary.videos = Info::count(db, "SELECT count(*) FROM video");
+        summary.taggedVideos = Info::count(
+            db, "SELECT count(DISTINCT video_id) FROM video_label WHERE decision = 'confirmed'");
+        summary.tags = Info::count(db, "SELECT count(*) FROM label WHERE kind = 'tag'");
+        summary.categories = Info::count(db, "SELECT count(*) FROM label WHERE kind = 'category'");
+        if (Info::hasTable(db, "backup_thumbnail"))
+        {
+            summary.thumbnails = Info::count(db, "SELECT count(*) FROM backup_thumbnail");
+        }
+        Statement roots = db.prepare("SELECT path FROM root_folder ORDER BY id");
+        while (roots.step())
+        {
+            summary.folders.append(QFile::decodeName(roots.blob(0)));
+        }
+        return summary;
+    }
+    catch (const DatabaseError&)
+    {
+        throw BackupError("This is not a Fezbeky backup, or it is damaged.");
+    }
+}
+
+void UserDataBackup::copyInto(const QString& from, const QString& to)
+{
+    QFile source(from);
+    QFile target(to);
+    if (!source.open(QIODevice::ReadOnly))
+    {
+        throw BackupError("Cannot read " + from.toStdString() + ": " +
+                          source.errorString().toStdString());
+    }
+    if (!target.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        throw BackupError("Cannot write " + to.toStdString() + ": " +
+                          target.errorString().toStdString());
+    }
+    while (!source.atEnd())
+    {
+        const QByteArray chunk = source.read(1 << 20);
+        if (chunk.isEmpty() || target.write(chunk) != chunk.size())
+        {
+            throw BackupError("Cannot write " + to.toStdString() + ": " +
+                              target.errorString().toStdString());
+        }
+    }
+    if (!target.flush())
+    {
+        throw BackupError("Cannot write " + to.toStdString() + ": " +
+                          target.errorString().toStdString());
+    }
+}
+
+UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::path& backup,
+                                                      const RestoreOptions& options) const
+{
+    RestoreResult result;
+    result.summary = inspect(backup); // throws before anything changes
+    std::filesystem::create_directories(paths_.libraryDb.parent_path());
+    std::filesystem::create_directories(paths_.thumbnails);
+
+    // Build the new library beside the old one first.
+    const std::filesystem::path staging = paths_.libraryDb.string() + ".restoring";
+    Files::removeDatabase(staging);
+    try
+    {
+        {
+            Database source(backup, Database::Mode::ReadOnly);
+            source.exec(("VACUUM INTO " + Files::quoted(staging)).c_str());
+        }
+        {
+            Database db(staging, Database::Mode::ReadWrite);
+            for (const char* table : kExtraTables)
+            {
+                db.exec(("DROP TABLE IF EXISTS " + std::string(table)).c_str());
+            }
+        }
+        LibraryStore store(staging); // brings an older backup up to date
+        for (const auto& [from, to] : options.folderMap)
+        {
+            // The old place is forgotten; the first scan of the new one finds the same videos by
+            // their content and gives them back their tags.
+            for (const RootRecord& root : store.roots())
+            {
+                if (QFile::decodeName(root.path) == from)
+                {
+                    store.removeRoot(root.id);
+                }
+            }
+        }
+    }
+    catch (const DatabaseError& failure)
+    {
+        Files::removeDatabase(staging);
+        throw BackupError(std::string("The backup could not be restored: ") + failure.what());
+    }
+
+    // Keep what is being replaced.
+    std::error_code error;
+    if (std::filesystem::exists(paths_.libraryDb, error))
+    {
+        const QString stamp =
+            QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        result.previousLibrary =
+            paths_.libraryDb.string() + ".before-restore-" + stamp.toStdString();
+        try
+        {
+            Database current(paths_.libraryDb, Database::Mode::ReadOnly);
+            current.exec(("VACUUM INTO " + Files::quoted(result.previousLibrary)).c_str());
+        }
+        catch (const DatabaseError& failure)
+        {
+            Files::removeDatabase(staging);
+            throw BackupError(
+                std::string("The current library could not be kept, so nothing was restored: ") +
+                failure.what());
+        }
+        if (std::filesystem::exists(paths_.settings, error))
+        {
+            std::filesystem::copy_file(paths_.settings,
+                                       paths_.settings.string() + ".before-restore-" +
+                                           stamp.toStdString(),
+                                       std::filesystem::copy_options::overwrite_existing, error);
+        }
+    }
+
+    Files::removeDatabase(paths_.libraryDb);
+    std::filesystem::rename(staging, paths_.libraryDb);
+
+    // Derived data belongs to the old library's video numbers, so it goes, and comes back from
+    // the backup or from indexing.
+    Files::removeDatabase(paths_.derivedDb);
+    for (const auto& entry : std::filesystem::directory_iterator(paths_.thumbnails, error))
+    {
+        std::filesystem::remove(entry.path(), error);
+    }
+    try
+    {
+        Database source(backup, Database::Mode::ReadOnly);
+        if (Info::hasTable(source, "backup_media_info"))
+        {
+            {
+                DerivedStore created(paths_.derivedDb, DerivedStore::Mode::Writer);
+            }
+            Database derived(paths_.derivedDb, Database::Mode::ReadWrite);
+            derived.exec(("ATTACH DATABASE " + Files::quoted(backup) + " AS backup").c_str());
+            derived.exec("INSERT INTO media_info SELECT * FROM backup.backup_media_info;"
+                         "INSERT INTO stage_run SELECT * FROM backup.backup_stage_run;"
+                         "UPDATE stage_run SET state = 'pending', attempts = 0, crashes = 0 WHERE "
+                         "state != 'done'");
+            derived.exec("DETACH DATABASE backup");
+            Statement thumbnails = source.prepare("SELECT video_id, data FROM backup_thumbnail");
+            while (thumbnails.step())
+            {
+                Files::write(paths_.thumbnails / (std::to_string(thumbnails.integer(0)) + ".webp"),
+                             thumbnails.blob(1));
+            }
+        }
+
+        if (!options.keepSettings)
+        {
+            Files::write(paths_.settings, Info::get(source, "settings").toUtf8());
+        }
+    }
+    catch (const DatabaseError&)
+    {
+        // The library is restored; thumbnails and details are rebuilt by indexing instead.
+        Files::removeDatabase(paths_.derivedDb);
+    }
+
+    QSettings settings(Files::name(paths_.settings), QSettings::IniFormat);
+    QStringList folders = settings.value(QStringLiteral("library/videoFolders")).toStringList();
+    for (QString& folder : folders)
+    {
+        const auto mapped = options.folderMap.find(folder);
+        if (mapped != options.folderMap.end())
+        {
+            folder = mapped->second;
+        }
+    }
+    folders.removeDuplicates();
+    settings.setValue(QStringLiteral("library/videoFolders"), folders);
+    settings.sync();
+    for (const QString& folder : folders)
+    {
+        if (!QFileInfo(folder).isDir())
+        {
+            result.missingFolders.append(folder);
+        }
+    }
+    return result;
+}
+
+} // namespace fezbeky

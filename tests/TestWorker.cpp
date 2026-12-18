@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: MIT
+#include "TreeSnapshot.h"
+#include "db/Database.h"
+#include "db/DerivedStore.h"
+#include "db/LibraryStore.h"
+#include "index/WorkerProtocol.h"
+#include "index/WorkerSupervisor.h"
+
+#include <QFile>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <csignal>
+#include <ctime>
+#include <fcntl.h>
+#include <fstream>
+#include <memory>
+#include <sys/stat.h>
+
+using namespace fezbeky;
+
+// Runs the real worker process against a folder of real and broken videos.
+class TestWorker : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir data_;
+    QTemporaryDir media_;
+    std::filesystem::path root_;
+    std::filesystem::path folder_;
+    std::unique_ptr<LibraryStore> store_;
+    std::unique_ptr<WorkerSupervisor> worker_;
+    std::int64_t volume_ = 0;
+    std::int64_t nextJob_ = 1;
+    QList<QCborMap> messages_;
+
+    std::filesystem::path dataPath(const char* name) const
+    {
+        return std::filesystem::path(data_.path().toStdString()) / name;
+    }
+
+    void makeClip(const std::filesystem::path& path, const char* source, int seconds)
+    {
+        std::filesystem::create_directories(path.parent_path());
+        QCOMPARE(QProcess::execute(
+                     QStringLiteral("ffmpeg"),
+                     {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"),
+                      QStringLiteral("lavfi"), QStringLiteral("-i"),
+                      QStringLiteral("%1:size=320x180:rate=25:duration=%2")
+                          .arg(QLatin1String(source))
+                          .arg(seconds),
+                      QStringLiteral("-c:v"), QStringLiteral("libx264"), QStringLiteral("-pix_fmt"),
+                      QStringLiteral("yuv420p"), QString::fromStdString(path.native())}),
+                 0);
+        settle(path);
+    }
+
+    static void settle(const std::filesystem::path& path)
+    {
+        const timespec now = {std::time(nullptr), 0};
+        const timespec times[2] = {{now.tv_sec - 600, 0}, {now.tv_sec - 300, 0}};
+        ::utimensat(AT_FDCWD, path.c_str(), times, 0);
+    }
+
+    // Scans the folder through the worker and records the result, as the app does.
+    void scan()
+    {
+        const std::int64_t job = nextJob_++;
+        const std::int64_t scanId = store_->beginScan();
+        bool done = false;
+        auto connection = connect(
+            worker_.get(), &WorkerSupervisor::received, this,
+            [&](const QCborMap& message)
+            {
+                const QString type = message[QStringLiteral("type")].toString();
+                if (message[QStringLiteral("job")].toInteger() != job)
+                {
+                    return;
+                }
+                if (type == u"found")
+                {
+                    store_->applyScan(
+                        volume_, scanId,
+                        WorkerProtocol::decode(message[QStringLiteral("entries")].toArray()));
+                }
+                else if (type == u"scanned")
+                {
+                    store_->finishScan(volume_, message[QStringLiteral("prefix")].toByteArray(),
+                                       scanId);
+                    done = true;
+                }
+            });
+        worker_->send(WorkerProtocol::scan(job, volume_, root_, folder_));
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+        disconnect(connection);
+    }
+
+    void index()
+    {
+        QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
+        worker_->send(WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}}));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            std::any_of(received.cbegin(), received.cend(),
+                        [](const QList<QVariant>& args)
+                        {
+                            return args[0].value<QCborMap>()[QStringLiteral("type")].toString() ==
+                                   u"indexIdle";
+                        }),
+            60000);
+    }
+
+    std::int64_t videoAt(const char* rel)
+    {
+        for (const VideoRecord& video : store_->videos())
+        {
+            if (video.relPath == rel)
+            {
+                return video.id;
+            }
+        }
+        return 0;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        root_ = media_.path().toStdString();
+        folder_ = root_ / "Videos";
+        makeClip(folder_ / "red.mp4", "color=red", 4);
+        makeClip(folder_ / "Trips/testsrc.mkv", "testsrc=rate=25", 6);
+        std::ofstream(folder_ / "broken.mp4") << std::string(50000, 'z');
+        settle(folder_ / "broken.mp4");
+
+        store_ = std::make_unique<LibraryStore>(dataPath("library.db"));
+        volume_ = store_->volumeId(QStringLiteral("test"), QStringLiteral("Test"));
+        std::filesystem::create_directories(dataPath("thumbnails"));
+        worker_ = std::make_unique<WorkerSupervisor>(QStringLiteral(WORKER_PROGRAM));
+        worker_->setConfiguration(WorkerProtocol::configure(
+            dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")));
+        connect(worker_.get(), &WorkerSupervisor::received, this,
+                [this](const QCborMap& message)
+                {
+                    messages_.append(message);
+                });
+        worker_->start();
+    }
+
+    void cleanupTestCase()
+    {
+        worker_.reset();
+    }
+
+    void scanFindsTheVideos()
+    {
+        const QStringList before = TreeSnapshot::take(root_);
+        scan();
+        QCOMPARE(store_->videos().size(), 3u);
+        QVERIFY(videoAt("Videos/Trips/testsrc.mkv") != 0);
+        QCOMPARE(TreeSnapshot::take(root_), before);
+    }
+
+    void indexReadsDetailsAndMakesPosters()
+    {
+        const QStringList before = TreeSnapshot::take(root_);
+        index();
+        QCOMPARE(TreeSnapshot::take(root_), before);
+
+        DerivedStore derived(dataPath("derived.db"), DerivedStore::Mode::Reader);
+        const auto info = derived.mediaInfo();
+        const MediaInfo red = info.value(videoAt("Videos/red.mp4"));
+        QVERIFY2(qAbs(red.durationMs - 4000) < 200, qPrintable(QString::number(red.durationMs)));
+        QCOMPARE(red.width, 320);
+        QCOMPARE(red.videoCodec, QStringLiteral("h264"));
+
+        for (const char* rel : {"Videos/red.mp4", "Videos/Trips/testsrc.mkv"})
+        {
+            QFile poster(QString::fromStdString(dataPath("thumbnails") /
+                                                (std::to_string(videoAt(rel)) + ".webp")));
+            QVERIFY2(poster.open(QIODevice::ReadOnly), rel);
+            const QByteArray head = poster.read(16);
+            QVERIFY(head.startsWith("RIFF") && head.mid(8, 4) == "WEBP");
+        }
+    }
+
+    void brokenFileFailsWithoutHarm()
+    {
+        const std::int64_t broken = videoAt("Videos/broken.mp4");
+        bool reported = false;
+        for (const QCborMap& message : std::as_const(messages_))
+        {
+            if (message[QStringLiteral("type")].toString() == u"indexed" &&
+                message[QStringLiteral("video")].toInteger() == broken)
+            {
+                QVERIFY(!message[QStringLiteral("ok")].toBool());
+                QVERIFY(!message[QStringLiteral("error")].toString().isEmpty());
+                reported = true;
+            }
+        }
+        QVERIFY(reported);
+        QVERIFY(worker_->isRunning());
+        DerivedStore derived(dataPath("derived.db"), DerivedStore::Mode::Reader);
+        QCOMPARE(derived.stage(broken, QStringLiteral("metadata"))->state,
+                 QStringLiteral("failed"));
+    }
+
+    void indexingAgainDoesNothing()
+    {
+        messages_.clear();
+        index();
+        for (const QCborMap& message : std::as_const(messages_))
+        {
+            QVERIFY(message[QStringLiteral("type")].toString() != u"indexing");
+        }
+    }
+
+    void moveIsRecognisedWithoutReindexing()
+    {
+        const std::int64_t id = videoAt("Videos/red.mp4");
+        std::filesystem::rename(folder_ / "red.mp4", folder_ / "Trips/red moved.mp4");
+        scan();
+        QCOMPARE(videoAt("Videos/Trips/red moved.mp4"), id);
+        QCOMPARE(store_->videos().size(), 3u);
+    }
+
+    void watcherReportsNewFiles()
+    {
+        QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
+        worker_->send(WorkerProtocol::watch({WorkerProtocol::bytes(folder_)}));
+        QTest::qWait(300);
+        std::filesystem::create_directories(folder_ / "New");
+        std::ofstream(folder_ / "New/clip.mp4") << "x";
+        QTRY_VERIFY_WITH_TIMEOUT(
+            std::any_of(received.cbegin(), received.cend(),
+                        [this](const QList<QVariant>& args)
+                        {
+                            const QCborMap message = args[0].value<QCborMap>();
+                            if (message[QStringLiteral("type")].toString() != u"changed")
+                            {
+                                return false;
+                            }
+                            for (const QCborValue& folder :
+                                 message[QStringLiteral("folders")].toArray())
+                            {
+                                if (WorkerProtocol::path(folder) == folder_ / "New" ||
+                                    WorkerProtocol::path(folder) == folder_)
+                                {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }),
+            10000);
+        std::filesystem::remove_all(folder_ / "New");
+    }
+
+    void crashedWorkerIsRestarted()
+    {
+        QSignalSpy restarted(worker_.get(), &WorkerSupervisor::restarted);
+        worker_->setRestartDelay(100, 1000);
+        ::kill(static_cast<pid_t>(worker_->processId()), SIGKILL);
+        QTRY_COMPARE_WITH_TIMEOUT(restarted.count(), 1, 10000);
+        QVERIFY(worker_->isRunning());
+        scan(); // and the new one works
+    }
+
+    void failedFileIsTriedOnceMoreAfterARestart()
+    {
+        const std::int64_t broken = videoAt("Videos/broken.mp4");
+        const auto attempts = [&]
+        {
+            return DerivedStore(dataPath("derived.db"), DerivedStore::Mode::Reader)
+                .stage(broken, QStringLiteral("poster"))
+                ->attempts;
+        };
+        QCOMPARE(attempts(), 1);
+        index(); // the indexer was restarted by the test before
+        QCOMPARE(attempts(), 2);
+        index();
+        QCOMPARE(attempts(), 2);
+    }
+
+    void fileThatKeepsCrashingIsSkipped()
+    {
+        DerivedStore derived(dataPath("crash.db"), DerivedStore::Mode::Writer);
+        for (int crash = 1; crash <= DerivedStore::kMaxCrashes; ++crash)
+        {
+            derived.startStage(7, QStringLiteral("metadata"), 100);
+            QCOMPARE(derived.recoverStages(true), 1);
+        }
+        QCOMPARE(derived.stage(7, QStringLiteral("metadata"))->state, QStringLiteral("skipped"));
+
+        // Opening it again changes nothing, but a newer indexer tries the file again.
+        const auto stateAfterOpening = [&]
+        {
+            return DerivedStore(dataPath("crash.db"), DerivedStore::Mode::Writer)
+                .stage(7, QStringLiteral("metadata"))
+                ->state;
+        };
+        QCOMPARE(stateAfterOpening(), QStringLiteral("skipped"));
+        Database(dataPath("crash.db"), Database::Mode::ReadWrite).exec("PRAGMA application_id = 0");
+        QCOMPARE(stateAfterOpening(), QStringLiteral("pending"));
+
+        // Stopped by the app rather than crashed: no blame.
+        derived.startStage(8, QStringLiteral("metadata"), 100);
+        derived.recoverStages(false);
+        QCOMPARE(derived.stage(8, QStringLiteral("metadata"))->crashes, 0);
+        QCOMPARE(derived.stage(8, QStringLiteral("metadata"))->state, QStringLiteral("pending"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestWorker)
+#include "TestWorker.moc"
