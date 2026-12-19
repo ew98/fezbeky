@@ -179,7 +179,7 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.dim
-                    text: qsTr("Changes are noticed within seconds while Fezbeky is open, and every folder is checked when it starts and when a drive is connected. A full check also runs regularly, to catch changes on network and USB drives that are easy to miss.")
+                    text: qsTr("Changes are noticed within seconds while Fezbeky is open, and every folder is checked when it starts and when a drive is connected. A full check also runs regularly, to catch changes on network and USB drives that are easy to miss. Videos whose files are gone leave the library. Their tags return if the file comes back.")
                 }
 
                 RowLayout {
@@ -235,25 +235,6 @@ Rectangle {
                         elide: Text.ElideMiddle
                         color: Theme.warning
                     }
-                }
-
-                Label {
-                    Layout.topMargin: Theme.gap
-                    text: qsTr("Missing videos")
-                    font.pixelSize: 16
-                    font.bold: true
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
-                    text: qsTr("Videos whose files were deleted leave the library by themselves. Their tags are kept, and return if the file comes back. Until then they are listed under Missing videos at the side. You can clear that list here, but don't have to.")
-                }
-
-                Button {
-                    text: qsTr("Clear the list of missing videos")
-                    onClicked: view.library.purgeMissing()
                 }
 
                 Label {

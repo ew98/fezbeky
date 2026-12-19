@@ -206,7 +206,8 @@ UserDataBackup::Summary UserDataBackup::inspect(const std::filesystem::path& bac
         {
             throw BackupError("This backup was made by a newer version of Fezbeky.");
         }
-        summary.videos = Info::count(db, "SELECT count(*) FROM video");
+        summary.videos = Info::count(
+            db, "SELECT count(DISTINCT video_id) FROM location WHERE state != 'missing'");
         summary.taggedVideos = Info::count(
             db, "SELECT count(DISTINCT video_id) FROM video_label WHERE decision = 'confirmed'");
         summary.tags = Info::count(db, "SELECT count(*) FROM label WHERE kind = 'tag'");

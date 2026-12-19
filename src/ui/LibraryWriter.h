@@ -9,7 +9,6 @@
 #include <QObject>
 #include <QStringList>
 
-#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -57,16 +56,6 @@ struct LibrarySnapshot
     int generation = 0;
     std::vector<TileData> videos;
     std::vector<LabelData> labels;
-
-    // Videos whose files are gone. Their tags are kept for when they come back.
-    int missingCount() const
-    {
-        return static_cast<int>(std::count_if(videos.begin(), videos.end(),
-                                              [](const TileData& tile)
-                                              {
-                                                  return tile.state == LocationState::Missing;
-                                              }));
-    }
 };
 
 // Owns library.db and runs on the UI process's library thread, so the window never waits for
@@ -95,7 +84,7 @@ public:
                const std::vector<fezbeky::ScanEntry>& entries);
     void finish(std::int64_t job, std::int64_t volumeId, const QByteArray& prefix, bool rootMissing,
                 bool cancelled);
-    void purgeMissing();
+    void dropMissing();
     void forgetRemoved(const QList<std::int64_t>& videoIds);
     void setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on);
     void createLabel(int kind, const QString& name, const QList<std::int64_t>& videoIds);

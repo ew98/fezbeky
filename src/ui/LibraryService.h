@@ -58,7 +58,6 @@ public:
     Q_INVOKABLE QString addFolder(const QString& pathOrUrl);
     Q_INVOKABLE void removeFolder(const QString& path);
     Q_INVOKABLE void rescanNow();
-    Q_INVOKABLE void purgeMissing();
     // After the user had files of these videos removed. A video that has another file stays.
     void forgetRemoved(const QList<std::int64_t>& videoIds);
     // Answers with copiesFound.

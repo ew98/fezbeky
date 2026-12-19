@@ -109,40 +109,58 @@ private slots:
         QCOMPARE(only().state, LocationState::Present);
     }
 
-    void deletedFileIsMarkedMissingAndKeepsTags()
+    void deletedFileLeavesTheLibraryAndItsTagsReturnWithIt()
     {
-        scan({file("Videos/a.mp4", "A")});
-        const std::int64_t id = only().id;
+        scan({file("Videos/a.mp4", "A"), file("Videos/b.mp4", "B")});
+        const std::int64_t a = store_->videos()[0].id;
+        const std::int64_t b = store_->videos()[1].id;
         const std::int64_t beach = tag("beach");
-        store_->setLabel({id}, beach, true);
+        store_->setLabel({a}, beach, true);
+        store_->savePosition(a, 5000);
         scan({});
-        QCOMPARE(only().state, LocationState::Missing);
-        QCOMPARE(labelsOf(id), QList<std::int64_t>{beach});
+        QCOMPARE(store_->videos().size(), 0u);
         QCOMPARE(store_->labels().front().count, 0);
+        store_->dropMissing();
 
-        // Back again, as when a file is restored.
-        scan({unchanged("Videos/a.mp4")});
-        QCOMPARE(only().state, LocationState::Present);
+        // Back under another name.
+        scan({file("Videos/back.mp4", "A")});
+        QCOMPARE(only().id, a);
+        QCOMPARE(only().positionMs, std::int64_t{5000});
+        QCOMPARE(labelsOf(a), QList<std::int64_t>{beach});
+        QCOMPARE(store_->labels().front().count, 1);
+
+        // Of the other nothing was worth keeping, but another video doesn't get its number.
+        scan({unchanged("Videos/back.mp4"), file("Videos/c.mp4", "C")});
+        QCOMPARE(store_->videos().size(), 2u);
+        QVERIFY(store_->videos()[1].id > b);
+        // Something may still be saved for it, as when its file is deleted while it plays.
+        store_->savePosition(b, 1000);
+        store_->setLabel({b}, beach, true);
         QCOMPARE(store_->labels().front().count, 1);
     }
 
-    void untaggedDeletedFileIsPurged()
+    void fileMovedToAnotherFolderStaysTheSameVideo()
     {
-        scan({file("Videos/a.mp4", "A")});
-        scan({});
-        QCOMPARE(store_->purgeMissing(), 1);
+        scan({file("Videos/one/a.mp4", "A")});
+        const std::int64_t id = only().id;
+        // The folder it left is scanned first.
+        scan({}, "Videos/one");
         QCOMPARE(store_->videos().size(), 0u);
+        scan({file("Videos/two/a.mp4", "A")}, "Videos/two");
+        store_->dropMissing();
+        QCOMPARE(only().id, id);
+        QCOMPARE(only().relPath, QByteArray("Videos/two/a.mp4"));
     }
 
-    void taggedVideoSurvivesPurgeWithoutLocation()
+    void missingVideosOfEarlierVersionsLeaveTheLibrary()
     {
-        scan({file("Videos/a.mp4", "A")});
-        store_->setLabel({only().id}, tag("beach"), true);
-        scan({});
-        store_->purgeMissing();
-        QCOMPARE(store_->videos().size(), 0u); // not shown: it has nowhere to play from
-        scan({file("Videos/back.mp4", "A")});
-        QCOMPARE(labelsOf(only().id).size(), 1); // and its tag returns with the file
+        scan({file("Videos/a.mp4", "A"), file("Videos/b.mp4", "B")});
+        const std::int64_t a = store_->videos()[0].id;
+        store_->setLabel({a}, tag("beach"), true);
+        store_->database().exec("UPDATE location SET state = 'missing'");
+        LibraryStore again(dir_.path().toStdString() + "/library.db");
+        QCOMPARE(again.videos().size(), 0u);
+        QCOMPARE(again.videoLabels().value(a).size(), 1);
     }
 
     void removedVideoIsForgottenUnlessAnotherFileIsLeft()
@@ -163,7 +181,7 @@ private slots:
         QCOMPARE(store_->videos()[0].relPath, QByteArray("Videos/copy.mp4"));
         QCOMPARE(labelsOf(a).size(), 1);
 
-        // The last one, with its tags and position.
+        // The last one.
         gone.append("Videos/copy.mp4");
         store_->forgetRemoved({a}, isGone);
         QCOMPARE(only().id, b);
@@ -185,7 +203,7 @@ private slots:
         QCOMPARE(labelsOf(only().id), QList<std::int64_t>{beach});
     }
 
-    void settlingFileIsNotMarkedMissing()
+    void settlingFileIsKept()
     {
         scan({file("Videos/a.mp4", "A")});
         scan({ScanEntry{"Videos/a.mp4", 150, 9, {}, true}});
@@ -196,12 +214,7 @@ private slots:
     {
         scan({file("Videos/a.mp4", "A"), file("Videos/sub/b.mp4", "B")});
         scan({}, "Videos/sub");
-        int missing = 0;
-        for (const VideoRecord& video : store_->videos())
-        {
-            missing += video.state == LocationState::Missing ? 1 : 0;
-        }
-        QCOMPARE(missing, 1);
+        QCOMPARE(only().relPath, QByteArray("Videos/a.mp4"));
     }
 
     void unpluggedDriveIsOffline()

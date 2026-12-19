@@ -112,9 +112,14 @@ public:
 LibraryStore::LibraryStore(const std::filesystem::path& file) : db_(file, Database::Mode::ReadWrite)
 {
     migrate();
-    Statement last = db_.prepare("SELECT coalesce(max(seen_scan), 0) FROM location");
+    Statement last = db_.prepare("SELECT (SELECT coalesce(max(seen_scan), 0) FROM location), "
+                                 "(SELECT coalesce(max(id), 0) FROM video)");
     last.step();
     lastScan_ = last.integer(0);
+    lastVideo_ = last.integer(1);
+    last.reset();
+    // Left by a scan that was cut short, or by versions before 0.2.1, which kept and listed them.
+    dropMissing();
 }
 
 Database& LibraryStore::database()
@@ -268,7 +273,7 @@ void LibraryStore::applyScan(std::int64_t volumeId, std::int64_t scanId,
                     "WHERE volume_id = ?1 AND rel_path = ?2 AND size = ?4 AND mtime_ns = ?5");
     Statement findVideo = db_.prepare("SELECT id FROM video WHERE size = ?1 AND hash = ?2");
     Statement addVideo =
-        db_.prepare("INSERT INTO video (size, hash, added_at) VALUES (?1, ?2, ?3) RETURNING id");
+        db_.prepare("INSERT INTO video (size, hash, added_at, id) VALUES (?1, ?2, ?3, ?4)");
     Statement findLocation =
         db_.prepare("SELECT id, video_id FROM location WHERE volume_id = ?1 AND rel_path = ?2");
     Statement updateLocation = db_.prepare(
@@ -301,7 +306,7 @@ void LibraryStore::applyScan(std::int64_t volumeId, std::int64_t scanId,
             touch.bind(1, volumeId).bindBlob(2, entry.relPath).bind(3, scanId);
             touch.bind(4, entry.size).bind(5, entry.mtimeNs);
             // If nothing matches, the library changed since the scanner looked. The file is then
-            // marked missing, and the next scan finds and hashes it.
+            // forgotten, and the next scan finds and hashes it.
             touch.run();
             continue;
         }
@@ -314,10 +319,9 @@ void LibraryStore::applyScan(std::int64_t volumeId, std::int64_t scanId,
         findVideo.reset();
         if (videoId == 0)
         {
+            videoId = ++lastVideo_;
             addVideo.bind(1, entry.size).bindBlob(2, entry.hash).bind(3, Now::seconds());
-            addVideo.step();
-            videoId = addVideo.integer(0);
-            addVideo.reset();
+            addVideo.bind(4, videoId).run();
         }
 
         findLocation.bind(1, volumeId).bindBlob(2, entry.relPath);
@@ -383,14 +387,12 @@ void LibraryStore::markOffline(std::int64_t volumeId, const QByteArray& relPrefi
     mark.run();
 }
 
-int LibraryStore::purgeMissing()
+void LibraryStore::dropMissing()
 {
     Transaction transaction(db_);
     db_.exec("DELETE FROM location WHERE state = 'missing'");
-    const int removed = db_.changes();
     removeOrphans();
     transaction.commit();
-    return removed;
 }
 
 void LibraryStore::forgetRemoved(
@@ -401,22 +403,15 @@ void LibraryStore::forgetRemoved(
     for (const std::int64_t video : videoIds)
     {
         std::vector<std::int64_t> gone;
-        bool left = false;
         {
-            Statement all = db_.prepare(
-                "SELECT id, volume_id, rel_path, state FROM location WHERE video_id = ?1");
-            all.bind(1, video);
-            while (all.step())
+            Statement present = db_.prepare("SELECT id, volume_id, rel_path FROM location "
+                                            "WHERE video_id = ?1 AND state = 'present'");
+            present.bind(1, video);
+            while (present.step())
             {
-                const QString state = all.text(3);
-                if (state == u"missing" ||
-                    (state == u"present" && isGone(all.integer(1), all.blob(2))))
+                if (isGone(present.integer(1), present.blob(2)))
                 {
-                    gone.push_back(all.integer(0));
-                }
-                else
-                {
-                    left = true;
+                    gone.push_back(present.integer(0));
                 }
             }
         }
@@ -425,12 +420,8 @@ void LibraryStore::forgetRemoved(
             Statement drop = db_.prepare("DELETE FROM location WHERE id = ?1");
             drop.bind(1, location).run();
         }
-        if (!left)
-        {
-            Statement drop = db_.prepare("DELETE FROM video WHERE id = ?1");
-            drop.bind(1, video).run();
-        }
     }
+    removeOrphans();
     transaction.commit();
 }
 
@@ -449,12 +440,12 @@ std::vector<VideoRecord> LibraryStore::videos()
     std::vector<VideoRecord> result;
     Statement query = db_.prepare(R"sql(
         SELECT v.id, v.size, v.added_at, l.volume_id, l.rel_path, l.state,
-               (SELECT count(*) FROM location WHERE video_id = v.id),
+               (SELECT count(*) FROM location WHERE video_id = v.id AND state != 'missing'),
                coalesce((SELECT position_ms FROM playback WHERE video_id = v.id), 0)
         FROM video v
         JOIN location l ON l.id = (
-            SELECT id FROM location WHERE video_id = v.id
-            ORDER BY CASE state WHEN 'present' THEN 0 WHEN 'offline' THEN 1 ELSE 2 END, id
+            SELECT id FROM location WHERE video_id = v.id AND state != 'missing'
+            ORDER BY CASE state WHEN 'present' THEN 0 ELSE 1 END, id
             LIMIT 1)
         ORDER BY v.id)sql");
     while (query.step())
@@ -466,9 +457,7 @@ std::vector<VideoRecord> LibraryStore::videos()
         video.volumeId = query.integer(3);
         video.relPath = query.blob(4);
         const QString state = query.text(5);
-        video.state = state == u"present"   ? LocationState::Present
-                      : state == u"offline" ? LocationState::Offline
-                                            : LocationState::Missing;
+        video.state = state == u"present" ? LocationState::Present : LocationState::Offline;
         video.locationCount = static_cast<int>(query.integer(6));
         video.positionMs = query.integer(7);
         result.push_back(std::move(video));
@@ -570,10 +559,10 @@ void LibraryStore::deleteLabel(std::int64_t labelId)
 void LibraryStore::setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on)
 {
     Transaction transaction(db_);
-    Statement change =
-        db_.prepare(on ? "INSERT INTO video_label (video_id, label_id) VALUES (?1, ?2) "
-                         "ON CONFLICT DO UPDATE SET decision = 'confirmed'"
-                       : "DELETE FROM video_label WHERE video_id = ?1 AND label_id = ?2");
+    Statement change = db_.prepare(
+        on ? "INSERT INTO video_label (video_id, label_id) SELECT id, ?2 FROM video WHERE id = ?1 "
+             "ON CONFLICT DO UPDATE SET decision = 'confirmed'"
+           : "DELETE FROM video_label WHERE video_id = ?1 AND label_id = ?2");
     for (const std::int64_t videoId : videoIds)
     {
         change.bind(1, videoId).bind(2, labelId).run();
@@ -596,7 +585,8 @@ void LibraryStore::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
 void LibraryStore::savePosition(std::int64_t videoId, std::int64_t positionMs)
 {
     Statement save =
-        db_.prepare("INSERT INTO playback (video_id, position_ms, last_played) VALUES (?1, ?2, ?3) "
+        db_.prepare("INSERT INTO playback (video_id, position_ms, last_played) SELECT id, ?2, ?3 "
+                    "FROM video WHERE id = ?1 "
                     "ON CONFLICT (video_id) DO UPDATE SET position_ms = excluded.position_ms, "
                     "last_played = excluded.last_played");
     save.bind(1, videoId).bind(2, positionMs).bind(3, Now::seconds()).run();

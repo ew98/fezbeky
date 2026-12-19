@@ -160,8 +160,7 @@ QString LibraryService::status() const
     {
         return tr("Reading video details…");
     }
-    const int count =
-        snapshot_ ? static_cast<int>(snapshot_->videos.size()) - snapshot_->missingCount() : 0;
+    const int count = snapshot_ ? static_cast<int>(snapshot_->videos.size()) : 0;
     const QString videos = count == 1 ? tr("1 video") : tr("%1 videos").arg(count);
     // Everything is usable meanwhile, so this doesn't count as busy.
     return stripsLeft_ > 0 ? tr("%1 · making picture strips, %2 to go").arg(videos).arg(stripsLeft_)
@@ -259,11 +258,6 @@ void LibraryService::look(std::int64_t job, const std::filesystem::path& file,
 const std::filesystem::path& LibraryService::thumbnailFolder() const
 {
     return paths_.thumbnails;
-}
-
-void LibraryService::purgeMissing()
-{
-    QMetaObject::invokeMethod(writer_, &LibraryWriter::purgeMissing);
 }
 
 void LibraryService::forgetRemoved(const QList<std::int64_t>& videoIds)
@@ -385,6 +379,7 @@ void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByte
             unreadable_ = unreadableNext_;
             emit unreadableChanged();
         }
+        QMetaObject::invokeMethod(writer_, &LibraryWriter::dropMissing);
         requestSnapshot();
         indexing_ = true;
         worker_.send(WorkerProtocol::index(mounts_));

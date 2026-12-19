@@ -154,7 +154,7 @@ Item {
         visible: tile.video.state !== "present"
         x: 6
         y: 6
-        text: tile.video.state === "offline" ? qsTr("Drive not connected") : qsTr("Missing")
+        text: qsTr("Drive not connected")
         font.pixelSize: 12
         color: "black"
         leftPadding: 6
@@ -162,7 +162,7 @@ Item {
         topPadding: 2
         bottomPadding: 2
         background: Rectangle {
-            color: tile.video.state === "offline" ? Theme.warning : Theme.danger
+            color: Theme.warning
             radius: 3
         }
     }

@@ -31,8 +31,7 @@ struct ScanEntry
 enum class LocationState
 {
     Present,
-    Offline, // its drive is not mounted
-    Missing  // its drive is mounted but the file is gone
+    Offline // its drive is not mounted
 };
 
 struct VideoRecord
@@ -108,13 +107,15 @@ public:
     std::int64_t beginScan();
     void applyScan(std::int64_t volumeId, std::int64_t scanId,
                    const std::vector<ScanEntry>& entries);
-    // Marks locations under relPrefix that the scan did not see as missing.
+    // Takes locations under relPrefix that the scan did not see out of the library. They are only
+    // forgotten by dropMissing, because another scan may still find the file in its new place.
     void finishScan(std::int64_t volumeId, const QByteArray& relPrefix, std::int64_t scanId);
     void markOffline(std::int64_t volumeId, const QByteArray& relPrefix);
-    // Removes locations marked missing, and videos left with no location and no user data.
-    int purgeMissing();
-    // For videos whose files the user had removed: drops the locations that isGone confirms or that
-    // were missing already, and the videos that have none left, with their tags and positions.
+    // For when no scan is running any more: forgets files that are gone, and videos left without
+    // one. What the user added to a video is kept, and returns if the same content is found again.
+    void dropMissing();
+    // The same without a scan, for videos whose files the user had removed: those that isGone
+    // confirms.
     void forgetRemoved(
         const QList<std::int64_t>& videoIds,
         const std::function<bool(std::int64_t volumeId, const QByteArray& relPath)>& isGone);
@@ -141,6 +142,9 @@ private:
 
     Database db_;
     std::int64_t lastScan_ = 0;
+    // Numbers of removed videos aren't given out again while the app runs: the window may still
+    // have their thumbnails.
+    std::int64_t lastVideo_ = 0;
 };
 
 } // namespace fezbeky

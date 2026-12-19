@@ -936,7 +936,7 @@ void DuplicateFinder::lookForMoved()
             }
         }
     }
-    // Out of the library at once, rather than shown as missing: the user knows where they went.
+    // Out of the library at once, rather than after the next scan.
     QList<std::int64_t> removed;
     for (const std::vector<Item>& set : sets_)
     {

@@ -26,9 +26,7 @@ class LibraryModel : public QAbstractListModel
     Q_PROPERTY(qint64 filterLabel READ filterLabel WRITE setFilterLabel NOTIFY layoutChanged)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY layoutChanged)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY layoutChanged)
-    // Without missing videos: those are only shown when asked for, with filterLabel -1.
     Q_PROPERTY(int totalCount READ totalCount NOTIFY layoutChanged)
-    Q_PROPERTY(int missingCount READ missingCount NOTIFY layoutChanged)
     // Labels whose videos are left out everywhere, except while browsing that label itself.
     Q_PROPERTY(QVariantList hiddenLabels READ hiddenLabels NOTIFY hiddenLabelsChanged)
     // How many videos hiding leaves out of the current view, before the search box applies.
@@ -64,7 +62,6 @@ public:
     void setSearch(const QString& search);
     int videoCount() const;
     int totalCount() const;
-    int missingCount() const;
     QVariantList hiddenLabels() const;
     void setHiddenLabels(const QList<qint64>& labelIds);
     Q_INVOKABLE void setLabelHidden(qint64 labelId, bool hidden);

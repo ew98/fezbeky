@@ -92,7 +92,9 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                 candidates.push_back(IndexCandidate{query.integer(0), query.integer(1),
                                                     query.blob(2), query.integer(3)});
             }
-            Statement all = library.prepare("SELECT id FROM video");
+            // Not from the video table, which also keeps the tags of videos whose files are gone.
+            Statement all =
+                library.prepare("SELECT DISTINCT video_id FROM location WHERE state != 'missing'");
             while (all.step())
             {
                 inLibrary.insert(all.integer(0));

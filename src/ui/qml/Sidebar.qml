@@ -183,20 +183,6 @@ Rectangle {
             }
 
             Heading {
-                visible: missingEntry.visible
-                text: qsTr("LIBRARY")
-            }
-
-            Entry {
-                id: missingEntry
-                visible: count > 0 || sidebar.model.filterLabel === -1
-                width: parent.width
-                text: qsTr("Missing videos")
-                labelId: -1
-                count: sidebar.model.missingCount
-            }
-
-            Heading {
                 text: qsTr("TOOLS")
             }
 

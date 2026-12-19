@@ -188,10 +188,14 @@ void LibraryWriter::sync(const QStringList& folders)
             }
             else
             {
-                // The drive is here but the folder is gone, so its videos are missing.
+                // The drive is here but the folder is gone, so its videos are too.
                 store_->finishScan(existing->volumeId, existing->relPath, store_->beginScan());
                 unreachable.append(Names::decode(bytes));
             }
+        }
+        if (plans.empty())
+        {
+            store_->dropMissing(); // no scan follows that could find them elsewhere
         }
         reachable_ = plans;
         emit planned(plans, mounts(), unreachable, true);
@@ -258,12 +262,15 @@ void LibraryWriter::finish(std::int64_t job, std::int64_t volumeId, const QByteA
     emit scanSaved(job, mounts());
 }
 
-void LibraryWriter::purgeMissing()
+void LibraryWriter::dropMissing()
 {
+    if (!store_)
+    {
+        return;
+    }
     try
     {
-        store_->purgeMissing();
-        snapshot();
+        store_->dropMissing();
     }
     catch (const DatabaseError& error)
     {
@@ -420,7 +427,7 @@ void LibraryWriter::snapshot()
             tile.folder =
                 volumeLabel.value(video.volumeId) + (parent.isEmpty() ? QString() : u'/' + parent);
             tile.state = video.state;
-            if (mountOf.contains(video.volumeId) && video.state != LocationState::Missing)
+            if (mountOf.contains(video.volumeId))
             {
                 tile.path = mountOf.value(video.volumeId) / rel;
             }

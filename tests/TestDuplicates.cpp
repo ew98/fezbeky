@@ -468,15 +468,6 @@ private slots:
         const std::filesystem::path thumbnail =
             library_->thumbnailFolder() / (std::to_string(small) + ".webp");
         QVERIFY(std::filesystem::exists(thumbnail));
-        bool missing = false;
-        connect(library_.get(), &LibraryService::snapshotChanged, finder_.get(),
-                [this, &missing]
-                {
-                    for (const TileData& tile : library_->snapshot()->videos)
-                    {
-                        missing = missing || tile.state == LocationState::Missing;
-                    }
-                });
         finder_->moveSelectedToTrash();
         QTRY_COMPARE(finder_->state(), DuplicateFinder::State::Idle);
         QVERIFY(!exists("films/shrunk.mkv") && exists("films/original.mp4"));
@@ -487,14 +478,29 @@ private slots:
                                     return tile.title == u"original" && tile.labelIds.size() == 1;
                                 }));
         QVERIFY(copiesOf(QStringLiteral("original.mp4")).isEmpty());
-        // The moved one has left the library, its count and its thumbnail, without being shown as
-        // missing first. That also holds after the next scan.
+        // The moved one has left the library, its count and its thumbnail, also after the next
+        // scan.
         QTRY_COMPARE(library_->snapshot()->videos.size(), videos - 1);
         QCOMPARE(library_->labels().first().toMap()["count"].toInt(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!std::filesystem::exists(thumbnail), 20000);
         QTRY_VERIFY_WITH_TIMEOUT(!library_->busy(), 20000);
         QCOMPARE(library_->snapshot()->videos.size(), videos - 1);
-        QVERIFY(!missing);
+
+        // Put back from the Trash, it gets its thumbnail and its tag again.
+        // The only file in there, under a number.
+        const std::filesystem::path trash =
+            std::filesystem::path(dir_->path().toStdString()) / "trash";
+        std::filesystem::rename(std::filesystem::directory_iterator(trash)->path(),
+                                media_ / "films/shrunk.mkv");
+        library_->rescanNow();
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(library_->snapshot()->videos.begin(),
+                                             library_->snapshot()->videos.end(),
+                                             [](const TileData& tile)
+                                             {
+                                                 return tile.title == u"shrunk" && tile.hasPoster &&
+                                                        tile.labelIds.size() == 1;
+                                             }),
+                                 20000);
     }
 
     void searchWaitsWhilePaused()

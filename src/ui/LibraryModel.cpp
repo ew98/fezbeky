@@ -129,9 +129,8 @@ QVariantList LibraryModel::tilesOf(int rowIndex) const
                 tags.append(tagNames_.value(label));
             }
         }
-        const QString state = tile.state == LocationState::Present   ? QStringLiteral("present")
-                              : tile.state == LocationState::Offline ? QStringLiteral("offline")
-                                                                     : QStringLiteral("missing");
+        const QString state = tile.state == LocationState::Present ? QStringLiteral("present")
+                                                                   : QStringLiteral("offline");
         tiles.append(QVariantMap{
             {QStringLiteral("id"), static_cast<qint64>(tile.id)},
             {QStringLiteral("title"), tile.title},
@@ -218,12 +217,7 @@ int LibraryModel::videoCount() const
 
 int LibraryModel::totalCount() const
 {
-    return snapshot_ ? static_cast<int>(snapshot_->videos.size()) - missingCount() : 0;
-}
-
-int LibraryModel::missingCount() const
-{
-    return snapshot_ ? snapshot_->missingCount() : 0;
+    return snapshot_ ? static_cast<int>(snapshot_->videos.size()) : 0;
 }
 
 int LibraryModel::currentRow() const
@@ -317,10 +311,6 @@ void LibraryModel::rebuild()
     {
         const TileData& tile = videos[static_cast<std::size_t>(i)];
         if (filterLabel_ > 0 && !tile.labelIds.contains(filterLabel_))
-        {
-            continue;
-        }
-        if ((filterLabel_ == -1) != (tile.state == LocationState::Missing))
         {
             continue;
         }

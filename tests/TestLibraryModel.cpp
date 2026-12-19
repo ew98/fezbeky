@@ -40,8 +40,6 @@ private:
         add(3, "beach day", "Disk/Holiday", {kTravel, kFamily, kBeach});
         add(4, "Alps", "Disk/Holiday", {kTravel});
         add(5, "fog", "Disk/Old", {});
-        // In none of the counts and lists below, except where missing videos are asked for.
-        add(6, "lost", "Disk/Old", {kTravel, kBeach}, LocationState::Missing);
         snapshot->labels = {{kTravel, LabelRecord::Kind::Category, QStringLiteral("Travel"), 2},
                             {kFamily, LabelRecord::Kind::Category, QStringLiteral("Family"), 1},
                             {kBeach, LabelRecord::Kind::Tag, QStringLiteral("beach"), 1}};
@@ -121,16 +119,13 @@ private slots:
                               "# Disk/Tutorials (2)", "Lesson 2 | Lesson 10"}));
     }
 
-    void filtersByLabelSearchAndMissing()
+    void filtersByLabelAndSearch()
     {
         LibraryModel model;
         model.setColumns(4);
         model.setSnapshot(library());
         model.setFilterLabel(kTravel);
         QCOMPARE(layout(model), QStringList{"Alps | beach day"});
-        model.setFilterLabel(-1);
-        QCOMPARE(layout(model), QStringList{"lost"});
-        QCOMPARE(model.missingCount(), 1);
         QCOMPARE(model.totalCount(), 5);
         model.setFilterLabel(0);
         model.setSearch(QStringLiteral("tutorials"));
@@ -226,10 +221,6 @@ private slots:
             int expected = 0;
             for (const TileData& tile : snapshot->videos)
             {
-                if (tile.state == LocationState::Missing)
-                {
-                    continue;
-                }
                 const bool travel = tile.labelIds.contains(kTravel);
                 const bool family = tile.labelIds.contains(kFamily);
                 const bool shown = (travel && (mix & 1) == 0) || (family && (mix & 2) == 0);
@@ -283,9 +274,7 @@ private slots:
         const QVariantMap beach = tile(model, 0, 1);
         QCOMPARE(beach.value(QStringLiteral("tags")).toStringList(), QStringList{"beach"});
         QCOMPARE(beach.value(QStringLiteral("duration")).toString(), QStringLiteral("1:35"));
-        model.setFilterLabel(-1);
-        QCOMPARE(tile(model, 0, 0).value(QStringLiteral("state")).toString(),
-                 QStringLiteral("missing"));
+        QCOMPARE(beach.value(QStringLiteral("state")).toString(), QStringLiteral("present"));
     }
 
     void arrowKeysCrossSectionsAndKeepTheColumn()

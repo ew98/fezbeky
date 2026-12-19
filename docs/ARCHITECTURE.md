@@ -47,8 +47,8 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     A rescan only reads directory listings and file stats. It re-hashes a file only when its size or modification time changed. It reconciles as follows:
     - A new file becomes a new video.
     - A moved or renamed file, recognized by its content identity, keeps its tags, categories, posters and index.
-    - A deleted file's location is marked **missing**. The video leaves the grid and all counts by itself, and is listed only under "Missing videos". Its user data is kept and returns with the file, also under another name. Settings can clear that list, but nobody has to.
-    - Videos on an unplugged drive are marked **offline**, not missing.
+    - A video whose file is gone leaves the library, with its thumbnail, whatever the reason. There is no list of missing videos, because a scan can make everything again except what the user added. Tags, categories and the watch position are kept out of sight, and return if a file with the same content is found, also under another name.
+    - Videos on an unplugged drive are marked **offline** and stay.
     - A removed or emptied folder disappears from the tree.
     - Nothing is ever written to the source folders.
 13. **Backup and restore, in Settings and by command, for keeping the library safe and moving it to another machine.**
@@ -113,7 +113,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
         - The page shows at most 99% for these, because 100% would read as identical.
         - A group is built around its longest video. The first one listed is the sharpest of the full-length ones, and the percentages shown are against it.
         - These are suggestions: "Tick identical copies" leaves them out, and the confirmation says how many ticked files are only alike. When one is moved, its tags and categories are added to the file that stays.
-    - **After moving:** a video with no other file leaves the library at once, with its thumbnail and position, instead of being marked missing. Put back from the Trash, it comes in as a new video. One that has another copy stays, also if that is on a drive that isn't connected.
+    - **After moving:** a video with no other file leaves the library at once, as with any deleted file. Put back from the Trash, it returns with its tags. One that has another copy stays, also if that is on a drive that isn't connected.
         - Not recognised: mirrored, rotated or strongly cropped versions, and videos without any usable picture.
     - **In the background:** a search goes on while the user does something else in the app. The library's top bar shows its progress, and a message tells when it is done. It runs at the lowest processor and disk priority, and stands still while a video plays, so it can't disturb playback.
     - **Kept results:** `comparisons.db` keeps the hash of every file read in full and the percentage of every pair looked at closely, so a later search only does what is new. They are used only while a file's size and time, or a strip's time, are the same. Backups leave it out.
