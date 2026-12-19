@@ -1,4 +1,4 @@
-> **Historical document.** This is the original specification Fezbeky was started from, kept unchanged below. Some of it was changed or dropped later, including searching inside videos and recognising people. [ARCHITECTURE.md](ARCHITECTURE.md) describes what is built and planned now.
+> **Historical document.** This is the original specification Fezbeky was started from, kept unchanged below except that the copyright holder and app ID have been filled in. Some of it was changed or dropped later, including searching inside videos and recognising people. [ARCHITECTURE.md](ARCHITECTURE.md) describes what is built and planned now.
 
 # Build: "Fezbeky", a local video library with content search
 
@@ -13,10 +13,10 @@
 3. If a requirement is impractical or conflicts with another, say so and propose
    an alternative. Don't silently drop or weaken it.
 
-Values to fill in before the first release (ask me if still blank):
+Values for the first release:
 
-- Copyright holder: `[NAME]`
-- App ID: `io.github.[GITHUB-USERNAME].Fezbeky`
+- Copyright holder: `Ed Waldner`
+- App ID: `io.github.ew98.Fezbeky`
 
 ## Goal
 
@@ -333,7 +333,7 @@ content. Report the hardware and results, including any misses.
 ## Licensing
 
 - License all original code under MIT. Add a `LICENSE` file with
-  "Copyright (c) 2026 [NAME]" and `SPDX-License-Identifier: MIT` at the top of each
+  "Copyright (c) 2026 Ed Waldner" and `SPDX-License-Identifier: MIT` at the top of each
   source file.
 - Dependencies must be permissive (MIT, BSD, Apache 2.0, zlib, public domain) or
   LGPL. Don't add GPL, AGPL, non-commercial or proprietary dependencies without
