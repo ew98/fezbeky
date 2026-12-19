@@ -54,7 +54,11 @@ Item {
 
                 TextField {
                     id: search
+                    // In a narrow window this, the slider and the status give way to the buttons.
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 260
+                    Layout.minimumWidth: 110
+                    Layout.maximumWidth: 260
                     placeholderText: qsTr("Filter by name or folder")
                     onTextChanged: view.model.search = text
                     Keys.onEscapePressed: {
@@ -65,6 +69,7 @@ Item {
                 }
 
                 Label {
+                    visible: view.width >= 1000
                     text: qsTr("Group by")
                     color: Theme.dim
                 }
@@ -85,16 +90,21 @@ Item {
                         view.model.groupBy = currentValue
                         grid.forceActiveFocus()
                     }
+                    Accessible.name: qsTr("Group by")
                     focusPolicy: Qt.NoFocus
                 }
 
                 Label {
+                    visible: view.width >= 1000
                     text: qsTr("Size")
                     color: Theme.dim
                 }
 
                 Slider {
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 120
+                    Layout.minimumWidth: 70
+                    Layout.maximumWidth: 120
                     from: 140
                     to: 420
                     stepSize: 20
@@ -126,6 +136,10 @@ Item {
                 }
 
                 Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: implicitWidth
+                    elide: Text.ElideRight
                     text: view.model.filterLabel === -1
                           ? qsTr("%1 of %2 missing").arg(view.model.videoCount).arg(view.model.missingCount)
                           : view.model.videoCount === view.model.totalCount

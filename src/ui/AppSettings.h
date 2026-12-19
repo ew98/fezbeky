@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QSettings>
+#include <QSize>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
@@ -26,6 +27,7 @@ class AppSettings : public QObject
 
 public:
     static constexpr int kDefaultRescanMinutes = 30;
+    static constexpr QSize kLeastWindow{760, 460};
 
     explicit AppSettings(const std::filesystem::path& file, QObject* parent = nullptr);
 
@@ -48,6 +50,11 @@ public:
     void setGroupBy(const QString& groupBy);
     int tileWidth() const;
     void setTileWidth(int width);
+    // The main window's size when it is opened: the last one, or one that fits the screen.
+    QSize windowSize(QSize screen) const;
+    bool windowMaximized() const;
+    Q_INVOKABLE void saveWindowSize(int width, int height);
+    Q_INVOKABLE void saveWindowMaximized(bool maximized);
     int volume() const;
     void setVolume(int volume);
     bool muted() const;

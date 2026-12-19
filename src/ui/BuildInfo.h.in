@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "core/AppInfo.h"
+
+#include <QString>
+
+namespace fezbeky
+{
+
+// Which build this is. Written by cmake/BuildInfo.cmake.
+class BuildInfo
+{
+public:
+    static constexpr const char* kCommit = "@BUILD_COMMIT@"; // empty when built without Git
+    static constexpr bool kModified = @BUILD_MODIFIED@;      // with changes that weren't committed
+    static constexpr const char* kDate = "@BUILD_DATE@";
+
+    // Such as "0.2.0 (e0de3da, modified)".
+    static QString version()
+    {
+        QString text = QString::fromLatin1(AppInfo::kVersion);
+        if (kCommit[0] != '\0')
+        {
+            text += QStringLiteral(" (") + QString::fromLatin1(kCommit) +
+                    (kModified ? QStringLiteral(", modified)") : QStringLiteral(")"));
+        }
+        return text;
+    }
+};
+
+} // namespace fezbeky

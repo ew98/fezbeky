@@ -86,9 +86,16 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/AppSettings.cpp ui/AppSettings.h ui/LibraryService.cpp ui/LibraryService.h
         ui/LibraryModel.cpp ui/LibraryModel.h ui/PosterProvider.cpp ui/PosterProvider.h
         ui/StripComparer.cpp ui/StripComparer.h
+        ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
         ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h
         ui/CommandLine.cpp ui/CommandLine.h)
 target_include_directories(fezbeky PRIVATE ui)
+add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/ui/BuildInfo.h.in"
+            "-DOUTPUT=${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
+            -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake" VERBATIM)
+add_dependencies(fezbeky fezbeky_build_info)
 file(RELATIVE_PATH PLAYER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/${PROJECT_NAME}/fezbeky-player")
 file(RELATIVE_PATH WORKER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"

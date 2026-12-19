@@ -117,6 +117,11 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
         - Not recognised: mirrored, rotated or strongly cropped versions, and videos without any usable picture.
     - **In the background:** a search goes on while the user does something else in the app. The library's top bar shows its progress, and a message tells when it is done. It runs at the lowest processor and disk priority, and stands still while a video plays, so it can't disturb playback.
     - **Kept results:** `comparisons.db` keeps the hash of every file read in full and the percentage of every pair looked at closely, so a later search only does what is new. They are used only while a file's size and time, or a strip's time, are the same. Backups leave it out.
+22. **Window size.** One window for the library and the player, freely resizable; the video fills it, keeping its proportions.
+    - The first time it takes at most 80% of the screen's width and height. GNOME maximizes a new window that is nearly as large as the screen, and a maximized window can't be resized.
+    - The last size, and whether it was maximized, are kept in `settings.ini` (`view/windowSize`, `view/windowMaximized`). The position can't be: Wayland doesn't let apps choose it.
+    - On Wayland the app draws its own frame, and Qt's has edges of 3 pixels. `WindowEdges` adds 6 pixels inside the left, right and bottom edges, and 16 at the lower corners.
+    - `CursorTheme` gives Qt the name and size of the desktop's pointer theme, from the settings portal, and the Flatpak sets `XCURSOR_PATH`. Without them the Flatpak only has a few built-in pointers, none of them for resizing.
 
 ## Requirements that conflict or have limits
 

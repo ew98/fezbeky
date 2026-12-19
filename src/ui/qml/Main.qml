@@ -17,9 +17,13 @@ ApplicationWindow {
     property bool duplicatesOpen: false
     readonly property bool playing: controller.fileName !== ""
 
-    width: 1280
-    height: 800
-    visible: true
+    required property var about
+    required property size startSize
+    required property bool startMaximized
+
+    width: startSize.width
+    height: startSize.height
+    visibility: startMaximized ? Window.Maximized : Window.Windowed
     title: playing ? controller.fileName + " - " + Application.displayName : Application.displayName
     color: Theme.window
 
@@ -41,7 +45,7 @@ ApplicationWindow {
     palette.toolTipText: Theme.text
 
     Shortcut {
-        sequences: [StandardKey.Quit, "Ctrl+Q"]
+        sequence: "Ctrl+Q" // StandardKey.Quit is the same keys, and both together are ambiguous
         context: Qt.ApplicationShortcut
         onActivated: Qt.quit()
     }
@@ -67,6 +71,7 @@ ApplicationWindow {
         visible: window.settingsOpen && !window.playing
         library: window.library
         settings: window.settings
+        about: window.about
         onClosed: window.settingsOpen = false
     }
 
@@ -82,12 +87,52 @@ ApplicationWindow {
         visible: window.playing
         controller: window.controller
         fullScreen: window.visibility === Window.FullScreen
-        onFullScreenToggled: window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+        onFullScreenToggled: {
+            if (window.visibility === Window.FullScreen) {
+                window.visibility = window.beforeFullScreen
+            } else {
+                window.beforeFullScreen = window.visibility
+                window.visibility = Window.FullScreen
+            }
+        }
         onClosed: {
             if (window.visibility === Window.FullScreen)
-                window.visibility = Window.Windowed
+                window.visibility = window.beforeFullScreen
             window.controller.close()
         }
+    }
+
+    property int beforeFullScreen: Window.Windowed
+
+    // The size to open with next time. Saved once it has settled: while the window is maximized or
+    // restored, its size and its state change one after the other.
+    function saveWindow() {
+        if (visibility === Window.Windowed) {
+            settings.saveWindowSize(width, height)
+            settings.saveWindowMaximized(false)
+        } else if (visibility === Window.Maximized) {
+            settings.saveWindowMaximized(true)
+        }
+    }
+    onWidthChanged: windowSettled.restart()
+    onHeightChanged: windowSettled.restart()
+    onVisibilityChanged: windowSettled.restart()
+    Timer {
+        id: windowSettled
+        interval: 500
+        onTriggered: window.saveWindow()
+    }
+    Connections {
+        target: Application
+        function onAboutToQuit() {
+            if (windowSettled.running)
+                window.saveWindow()
+        }
+    }
+
+    WindowEdges {
+        anchors.fill: parent
+        z: 100
     }
 
     // The end of a search, told when no video is in the way, unless its results are on screen.

@@ -5,7 +5,9 @@
 #include "core/NetworkGuard.h"
 #include "core/QuitSignals.h"
 #include "ui/AppSettings.h"
+#include "ui/BuildInfo.h"
 #include "ui/CommandLine.h"
+#include "ui/CursorTheme.h"
 #include "ui/DuplicateFinder.h"
 #include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
@@ -16,6 +18,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QTimer>
 
 #include <cstdio>
@@ -36,7 +39,7 @@ int main(int argc, char* argv[])
     {
         QCoreApplication app(argc, argv);
         QCoreApplication::setApplicationName(QString::fromLatin1(AppInfo::kName));
-        QCoreApplication::setApplicationVersion(QString::fromLatin1(AppInfo::kVersion));
+        QCoreApplication::setApplicationVersion(BuildInfo::version());
         return CommandLine::run();
     }
 
@@ -51,9 +54,10 @@ int main(int argc, char* argv[])
     }
 
     QGuiApplication app(argc, argv);
+    CursorTheme::apply();
     QGuiApplication::setApplicationName(QString::fromLatin1(AppInfo::kName));
     QGuiApplication::setApplicationDisplayName(QString::fromLatin1(AppInfo::kDisplayName));
-    QGuiApplication::setApplicationVersion(QString::fromLatin1(AppInfo::kVersion));
+    QGuiApplication::setApplicationVersion(BuildInfo::version());
     QGuiApplication::setDesktopFileName(QString::fromLatin1(AppInfo::kAppId));
 
     try
@@ -133,11 +137,22 @@ int main(int argc, char* argv[])
     engine.addImageProvider(
         QStringLiteral("strip"),
         new PosterProvider(AppPaths::thumbnailDir(), PosterProvider::Kind::Strip));
-    engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)},
-                                 {QStringLiteral("library"), QVariant::fromValue(&library)},
-                                 {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
-                                 {QStringLiteral("model"), QVariant::fromValue(&model)},
-                                 {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
+    const QScreen* screen = QGuiApplication::primaryScreen();
+    const QSize room = screen != nullptr ? screen->availableSize() : QSize(1280, 800);
+    engine.setInitialProperties(
+        {{QStringLiteral("startSize"), settings.windowSize(room)},
+         {QStringLiteral("startMaximized"), settings.windowMaximized()},
+         {QStringLiteral("minimumWidth"), AppSettings::kLeastWindow.width()},
+         {QStringLiteral("minimumHeight"), AppSettings::kLeastWindow.height()},
+         {QStringLiteral("about"),
+          QVariantMap{{QStringLiteral("built"), QString::fromLatin1(BuildInfo::kDate)},
+                      {QStringLiteral("copyright"), QString::fromLatin1(AppInfo::kCopyright)},
+                      {QStringLiteral("url"), QString::fromLatin1(AppInfo::kUrl)}}},
+         {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+         {QStringLiteral("library"), QVariant::fromValue(&library)},
+         {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
+         {QStringLiteral("model"), QVariant::fromValue(&model)},
+         {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         []

@@ -166,7 +166,8 @@ flatpak run io.github.ew98.Fezbeky --restore - < fezbeky-backup.db
 
 ```
 build.sh            builds everything; start here
-CMakeLists.txt      the app's name, ID and version, and the top of the build
+CMakeLists.txt      the app's name and ID, and the top of the build
+VERSION             the version; the only place to change it
 CMakePresets.json   the dev and release build settings
 vcpkg.json          the libraries and their options
 docs/
@@ -191,6 +192,12 @@ tools/              setup, Flatpak build, licence and source checks
 Not in Git, and recreated by the build: `.deps/` (libraries), `build/` (compiled files) and `dist/` (the finished package).
 
 Fezbeky runs as three processes: the window, a player and a background worker. A damaged video can crash the player or the worker without taking the window down.
+
+## Versions
+
+The version is in the `VERSION` file. The last number goes up for fixes, the middle one for new features. The app shows it at the bottom of Settings and with `--version`, together with the Git commit it was built from, and "modified" if there were changes that weren't committed.
+
+For a release, change `VERSION`, commit, build, and tag the commit, for example `git tag v0.2.0` and `git push origin v0.2.0`.
 
 ## Licence
 

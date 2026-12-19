@@ -73,3 +73,8 @@ if(MALLOC_DEBUG)
     set_tests_properties(TestMediaProbe PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LD_PRELOAD=${MALLOC_DEBUG};GLIBC_TUNABLES=glibc.malloc.check=3;QTEST_DISABLE_STACK_DUMP=1")
 endif()
+# The app reports the version in the VERSION file, with the commit it was built from if there is one.
+add_test(NAME Version COMMAND fezbeky --version)
+string(REPLACE "." "\\." VERSION_PATTERN "${PROJECT_VERSION}")
+set_tests_properties(Version PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    PASS_REGULAR_EXPRESSION "fezbeky ${VERSION_PATTERN}( \\([0-9a-f]+(, modified)?\\))?\n")

@@ -11,6 +11,7 @@ Rectangle {
 
     required property LibraryService library
     required property AppSettings settings
+    required property var about // built, copyright and url
 
     signal closed
 
@@ -309,6 +310,41 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: ok ? Theme.text : Theme.danger
+                }
+
+                Label {
+                    Layout.topMargin: Theme.gap * 2
+                    text: qsTr("About")
+                    font.pixelSize: 20
+                    font.bold: true
+                }
+
+                // Can be selected, to be copied into a report.
+                TextEdit {
+                    objectName: "version"
+                    Layout.fillWidth: true
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: Text.Wrap
+                    font: Application.font
+                    color: Theme.text
+                    selectionColor: Theme.accent
+                    text: Application.displayName + " " + Application.version
+                          + "\n" + qsTr("Built %1").arg(view.about.built)
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.dim
+                    text: view.about.copyright + "\n" + qsTr("Free software under the MIT License.")
+                }
+
+                Button {
+                    text: qsTr("Project on GitHub")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Opens %1 in your browser").arg(view.about.url)
+                    onClicked: Qt.openUrlExternally(view.about.url)
                 }
 
                 Item {

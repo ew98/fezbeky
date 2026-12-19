@@ -11,6 +11,7 @@ public:
     static constexpr const char* kName = "@PROJECT_NAME@";
     static constexpr const char* kAppId = "@FEZBEKY_APP_ID@";
     static constexpr const char* kVersion = "@PROJECT_VERSION@";
+    static constexpr const char* kUrl = "@FEZBEKY_URL@";
     static constexpr const char* kCopyright = "@FEZBEKY_COPYRIGHT@";
 };
 

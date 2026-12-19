@@ -17,6 +17,8 @@ const QString kRescan = QStringLiteral("library/rescanMinutes");
 const QString kGroupBy = QStringLiteral("view/groupBy");
 const QString kHidden = QStringLiteral("view/hiddenLabels");
 const QString kTileWidth = QStringLiteral("view/tileWidth");
+const QString kWindowSize = QStringLiteral("view/windowSize");
+const QString kWindowMaximized = QStringLiteral("view/windowMaximized");
 const QString kVolume = QStringLiteral("player/volume");
 const QString kMuted = QStringLiteral("player/muted");
 const QString kLoud = QStringLiteral("player/allowVolumeAbove100");
@@ -155,6 +157,29 @@ void AppSettings::setTileWidth(int width)
         settings_->setValue(kTileWidth, width);
         emit tileWidthChanged();
     }
+}
+
+QSize AppSettings::windowSize(QSize screen) const
+{
+    const QSize last = settings_->value(kWindowSize).toSize();
+    // GNOME maximizes a new window that takes up most of the screen, and then it can't be resized.
+    const QSize first = QSize(1280, 800).boundedTo(screen * 0.8);
+    return (last.isValid() ? last.boundedTo(screen) : first).expandedTo(kLeastWindow);
+}
+
+bool AppSettings::windowMaximized() const
+{
+    return settings_->value(kWindowMaximized, false).toBool();
+}
+
+void AppSettings::saveWindowSize(int width, int height)
+{
+    settings_->setValue(kWindowSize, QSize(width, height));
+}
+
+void AppSettings::saveWindowMaximized(bool maximized)
+{
+    settings_->setValue(kWindowMaximized, maximized);
 }
 
 int AppSettings::volume() const

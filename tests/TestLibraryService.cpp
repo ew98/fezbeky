@@ -46,6 +46,27 @@ private:
     }
 
 private slots:
+    void windowSizeIsKeptAndFitsTheScreen()
+    {
+        const QSize laptop(1366, 768);
+        {
+            AppSettings settings(dataPath("window.ini"));
+            const QSize first = settings.windowSize(laptop);
+            // Small enough not to be maximized by the desktop.
+            QVERIFY(first.width() * first.height() < laptop.width() * laptop.height() * 0.7);
+            QCOMPARE(settings.windowSize({2560, 1440}), QSize(1280, 800));
+            QVERIFY(!settings.windowMaximized());
+            settings.saveWindowSize(1500, 900);
+            settings.saveWindowMaximized(true);
+        }
+        AppSettings settings(dataPath("window.ini"));
+        QVERIFY(settings.windowMaximized());
+        QCOMPARE(settings.windowSize({2560, 1440}), QSize(1500, 900));
+        QCOMPARE(settings.windowSize(laptop), laptop); // on a smaller screen
+        settings.saveWindowSize(10, 10);
+        QCOMPARE(settings.windowSize(laptop), AppSettings::kLeastWindow);
+    }
+
     void initTestCase()
     {
         for (int i = 0; i < kClips; ++i)

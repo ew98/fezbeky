@@ -12,6 +12,8 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --filesystem=host:ro
+  # The desktop's mouse pointers, which the app looks up by the name of their theme.
+  - --env=XCURSOR_PATH=~/.icons:/run/host/user-share/icons:/run/host/share/icons
   - --system-talk-name=org.freedesktop.UDisks2
   # Only to have duplicates the user chose moved to the Trash: the app itself can't write to them.
   - --talk-name=org.gnome.Nautilus

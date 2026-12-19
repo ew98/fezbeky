@@ -5,8 +5,16 @@ cmake_minimum_required(VERSION 3.28)
 set(FEZBEKY_DISPLAY_NAME "Fezbeky")
 set(FEZBEKY_APP_ID "io.github.ew98.Fezbeky")
 set(FEZBEKY_COPYRIGHT "Copyright (c) 2026 Ed Waldner")
+set(FEZBEKY_URL "https://github.com/ew98/fezbeky")
 
-project(fezbeky VERSION 0.1.0 LANGUAGES C CXX)
+# The version is in the VERSION file only.
+file(STRINGS VERSION FEZBEKY_VERSION LIMIT_COUNT 1)
+if(NOT FEZBEKY_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "The VERSION file must hold a version such as 1.2.3, not \"${FEZBEKY_VERSION}\"")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION)
+
+project(fezbeky VERSION ${FEZBEKY_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +29,7 @@ set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus Network Test)
 qt_standard_project_setup(REQUIRES 6.10)
 
+string(TIMESTAMP FEZBEKY_BUILD_DATE "%Y-%m-%d")
 configure_file(src/core/AppInfo.h.in generated/core/AppInfo.h @ONLY)
 configure_file(packaging/linux/app.desktop.in "${FEZBEKY_APP_ID}.desktop" @ONLY)
 configure_file(packaging/linux/app.metainfo.xml.in "${FEZBEKY_APP_ID}.metainfo.xml" @ONLY)
