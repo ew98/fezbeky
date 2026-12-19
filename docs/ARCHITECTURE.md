@@ -69,7 +69,8 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - Frames are drawn at the video's own size, or the window's if that is smaller, and the window enlarges them on the GPU. Drawing at screen size made a 720p frame take 53 ms on the CPU path in a 2560×1440 window, and dropped 37% of frames.
     - On the CPU (shared-memory) path, mpv uses libswscale's fast mode: 1.4 ms per 1080p frame instead of 26 ms, which 60 fps video needs. It can soften fine coloured edges slightly; the GPU path isn't affected.
     - The window updates one texture per buffer in place instead of making a new one per frame.
-    - When playback stops, the log reports the drawing times and mpv's dropped frames.
+    - When playback stops, the log reports the video's frame rate and the rate shown, the drawing times and mpv's dropped frames. `PlaybackStats` counts only steady playback at normal speed, from 1 second after a pause or jump. It separates preparing a frame, waiting for the graphics card (with the time the card itself measured, if it can) and waiting for the window to hand back a buffer.
+    - If the graphics card refuses to decode a video, mpv's warnings stay in the log, followed by a line that says the processor does it instead.
 
 15. **Hiding a category or tag (a reverse filter).**
     - The eye button next to a label in the sidebar, or **Hide this category / tag** in its right-click menu, hides it in every view: the flat grid, groupings, other filters and search.

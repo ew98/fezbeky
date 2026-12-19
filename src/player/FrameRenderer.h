@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ipc/MessageChannel.h"
+#include "player/PlaybackStats.h"
 
 #include <QCborArray>
 #include <QCborMap>
@@ -40,7 +41,7 @@ public:
     // Replaces all buffers and returns what the UI needs to open them.
     virtual std::vector<BufferInfo> resize(QSize size) = 0;
     // Draws the current frame. It is finished when this returns.
-    virtual void render(int buffer) = 0;
+    virtual PlaybackStats::Drawing render(int buffer) = 0;
 };
 
 } // namespace fezbeky

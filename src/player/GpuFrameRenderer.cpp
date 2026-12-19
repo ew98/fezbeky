@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "player/FrameRenderer.h"
 
+#include <QElapsedTimer>
+
 #include <array>
 #include <cstring>
 #include <stdexcept>
@@ -8,6 +10,8 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+
+#include <GLES2/gl2ext.h>
 #include <fcntl.h>
 #include <gbm.h>
 #include <mpv/render_gl.h>
@@ -66,7 +70,7 @@ public:
         return result;
     }
 
-    void render(int buffer) override
+    PlaybackStats::Drawing render(int buffer) override
     {
         mpv_opengl_fbo target{
             static_cast<int>(targets_.at(static_cast<size_t>(buffer)).framebuffer), size_.width(),
@@ -79,9 +83,18 @@ public:
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &dontWait},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
+        QElapsedTimer timer;
+        timer.start();
+        markTime(0);
         mpv_render_context_render(context_, params);
+        markTime(1);
+        PlaybackStats::Drawing drawing;
+        drawing.prepareNs = timer.nsecsElapsed();
         // The UI must never see a half-drawn frame. Waiting here only holds up this process.
         glFinish();
+        drawing.finishNs = timer.nsecsElapsed() - drawing.prepareNs;
+        drawing.cardNs = markedNs();
+        return drawing;
     }
 
 private:
@@ -90,6 +103,54 @@ private:
         GLuint texture = 0;
         GLuint framebuffer = 0;
     };
+
+    // The card notes the time when it gets to this point of its work. Not a query of the elapsed
+    // time: mpv uses those, and only one can run at once.
+    void markTime(std::size_t which)
+    {
+        if (queryCounter_)
+        {
+            queryCounter_(marks_[which], GL_TIMESTAMP_EXT);
+        }
+    }
+
+    // Between the two marks, or -1. Only after glFinish, or it would have to wait.
+    qint64 markedNs() const
+    {
+        if (!queryCounter_)
+        {
+            return -1;
+        }
+        GLint disjoint = 0; // set if the card changed its clock meanwhile
+        glGetIntegerv(GL_GPU_DISJOINT_EXT, &disjoint);
+        GLuint64 begin = 0;
+        GLuint64 end = 0;
+        queryResult_(marks_[0], GL_QUERY_RESULT, &begin);
+        queryResult_(marks_[1], GL_QUERY_RESULT, &end);
+        return disjoint || end < begin ? -1 : static_cast<qint64>(end - begin);
+    }
+
+    void prepareMarks()
+    {
+        const auto* extensions = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        if (!extensions || !std::strstr(extensions, "GL_EXT_disjoint_timer_query"))
+        {
+            return;
+        }
+        queryResult_ = load<PFNGLGETQUERYOBJECTUI64VEXTPROC>("glGetQueryObjectui64vEXT");
+        const auto counter = load<PFNGLQUERYCOUNTEREXTPROC>("glQueryCounterEXT");
+        const auto bits = load<PFNGLGETQUERYIVEXTPROC>("glGetQueryivEXT");
+        GLint precision = 0;
+        if (bits)
+        {
+            bits(GL_TIMESTAMP_EXT, GL_QUERY_COUNTER_BITS_EXT, &precision);
+        }
+        if (queryResult_ && counter && precision > 0)
+        {
+            glGenQueries(static_cast<GLsizei>(marks_.size()), marks_.data());
+            queryCounter_ = counter;
+        }
+    }
 
     template <typename Function> static Function load(const char* name)
     {
@@ -129,6 +190,7 @@ private:
         destroyImage_ = load<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
         queryExport_ = load<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>("eglExportDMABUFImageQueryMESA");
         export_ = load<PFNEGLEXPORTDMABUFIMAGEMESAPROC>("eglExportDMABUFImageMESA");
+        prepareMarks();
     }
 
     void createMpvContext(mpv_handle* mpv)
@@ -231,6 +293,9 @@ private:
     mpv_render_context* context_ = nullptr;
     std::array<Target, kBufferCount> targets_{};
     QSize size_;
+    std::array<GLuint, 2> marks_{};                   // freed with the context
+    PFNGLQUERYCOUNTEREXTPROC queryCounter_ = nullptr; // null if the card can't tell the time
+    PFNGLGETQUERYOBJECTUI64VEXTPROC queryResult_ = nullptr;
     PFNEGLCREATEIMAGEKHRPROC createImage_ = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC destroyImage_ = nullptr;
     PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC queryExport_ = nullptr;

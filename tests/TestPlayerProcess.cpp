@@ -88,6 +88,26 @@ private slots:
         QCOMPARE(buffers.last()[0].value<std::shared_ptr<VideoBuffer>>()->size, QSize(200, 200));
     }
 
+    void reportsHowWellItPlays()
+    {
+        QString stats;
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&stats](const QString& name, const QVariant& value)
+                {
+                    if (name == u"fezbeky-stats")
+                    {
+                        stats = value.toString();
+                    }
+                });
+        play(clip_);
+        QTRY_VERIFY2_WITH_TIMEOUT(stats.contains(QStringLiteral("of steady playback")),
+                                  qPrintable(stats), 15000);
+        QVERIFY2(stats.startsWith(QStringLiteral("25 fps video, ")), qPrintable(stats));
+        QVERIFY2(stats.contains(QStringLiteral("320x180 drawn at 320x180")), qPrintable(stats));
+        const double shown = stats.section(u' ', 3, 3).toDouble();
+        QVERIFY2(shown > 5 && shown < 27, qPrintable(stats)); // slow if the computer is busy
+    }
+
     // For measuring by hand, for example:
     //   FEZBEKY_MEASURE_CLIP=clip.mp4 FEZBEKY_MEASURE_SIZE=2560x1440 TestPlayerProcess drawingCost
     // Set FEZBEKY_MEASURE_NODE=/dev/dri/renderD128 to measure the GPU path.

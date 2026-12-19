@@ -47,6 +47,9 @@ private:
     QSize drawSize() const;
     void applySize();
     void sendStats();
+    // Notes a change that decides whether playback is steady.
+    void updateStats();
+    void explainDecoding();
     void load(const QCborMap& message);
     static bool allowed(const std::vector<QByteArray>& words);
     void runCommand(const QCborMap& message);
@@ -63,14 +66,19 @@ private:
     QSize requested_; // the video's area in the window, in pixels
     QSize video_;     // the video's display size
     int generation_ = 0;
-    // For the log: how long drawing frames takes, since the last file started.
-    struct
-    {
-        qint64 frames = 0;
-        qint64 totalNs = 0;
-        qint64 slowestNs = 0;
-    } stats_;
+    // For the log: how well the file that is open plays.
+    PlaybackStats stats_;
+    QElapsedTimer clock_;
+    double videoRate_ = 0;
+    bool paused_ = false;
+    bool ended_ = false;
+    bool seeking_ = false;
+    double speed_ = 1;
+    bool drawn_ = false;       // any frame of this file
+    qint64 blockedSince_ = -1; // when a frame had to wait because the window has all buffers
     bool frameWaiting_ = false;
+    QTimer decodingTimer_;
+    bool decodingExplained_ = false;
     QTimer statsTimer_;
 };
 

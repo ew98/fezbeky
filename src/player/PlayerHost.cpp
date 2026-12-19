@@ -3,11 +3,11 @@
 
 #include <QCoreApplication>
 #include <QDebug>
-#include <QElapsedTimer>
 #include <QSet>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 
@@ -19,10 +19,14 @@ namespace fezbeky
 PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
     : QObject(parent), channel_(std::move(socket))
 {
+    clock_.start();
     createMpv();
     connect(&channel_, &MessageChannel::received, this, &PlayerHost::handle);
     connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStats);
     statsTimer_.start(2000);
+    decodingTimer_.setSingleShot(true);
+    decodingTimer_.setInterval(500);
+    connect(&decodingTimer_, &QTimer::timeout, this, &PlayerHost::explainDecoding);
     // The UI has gone, so there is nobody left to play for.
     connect(&channel_, &MessageChannel::closed, this, &QCoreApplication::quit);
     send(QStringLiteral("hello"), {{QStringLiteral("version"), MessageChannel::kVersion}});
@@ -88,6 +92,7 @@ void PlayerHost::createMpv()
     mpv_observe_property(mpv_.get(), 0, "mute", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv_.get(), 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv_.get(), 0, "hwdec-current", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv_.get(), 0, "container-fps", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv_.get(), 0, "sid", MPV_FORMAT_STRING);
     mpv_observe_property(mpv_.get(), 0, "aid", MPV_FORMAT_STRING);
     mpv_observe_property(mpv_.get(), 0, "current-tracks/sub/title", MPV_FORMAT_STRING);
@@ -231,6 +236,8 @@ void PlayerHost::applySize()
     size_ = size;
     ++generation_;
     busy_.fill(false);
+    blockedSince_ = -1;
+    stats_.disturb(clock_.nsecsElapsed());
     std::vector<FrameRenderer::BufferInfo> buffers = renderer_->resize(size);
     for (size_t i = 0; i < buffers.size(); ++i)
     {
@@ -249,19 +256,25 @@ void PlayerHost::applySize()
 void PlayerHost::renderIfReady()
 {
     const auto free = std::find(busy_.begin(), busy_.end(), false);
-    if (!renderer_ || size_.isEmpty() || !frameWaiting_ || free == busy_.end())
+    if (!renderer_ || size_.isEmpty() || !frameWaiting_)
     {
         return;
     }
+    const qint64 now = clock_.nsecsElapsed();
+    if (free == busy_.end())
+    {
+        if (blockedSince_ < 0)
+        {
+            blockedSince_ = now;
+        }
+        return;
+    }
+    const qint64 waited = blockedSince_ < 0 ? 0 : now - blockedSince_;
+    blockedSince_ = -1;
     const auto index = static_cast<int>(free - busy_.begin());
     frameWaiting_ = false;
-    QElapsedTimer timer;
-    timer.start();
-    renderer_->render(index);
-    const qint64 took = timer.nsecsElapsed();
-    ++stats_.frames;
-    stats_.totalNs += took;
-    stats_.slowestNs = std::max(stats_.slowestNs, took);
+    stats_.addFrame(now, renderer_->render(index), waited);
+    drawn_ = true;
     *free = true;
     send(QStringLiteral("frame"),
          {{QStringLiteral("generation"), generation_}, {QStringLiteral("buffer"), index}});
@@ -280,6 +293,7 @@ void PlayerHost::load(const QCborMap& message)
     const QByteArray start =
         QByteArray::number(message[QStringLiteral("start")].toDouble(), 'f', 3);
     mpv_set_property_string(mpv_.get(), "start", start.constData());
+    decodingExplained_ = false;
     const char* command[] = {"loadfile", path.constData(), "replace", nullptr};
     mpv_command_async(mpv_.get(), 0, command);
 }
@@ -288,7 +302,7 @@ void PlayerHost::sendStats()
 {
     // The app logs the last of these when playback closes. This process is stopped without
     // warning, so it can't log them itself.
-    if (stats_.frames == 0)
+    if (!drawn_)
     {
         return;
     }
@@ -297,19 +311,35 @@ void PlayerHost::sendStats()
     mpv_get_property(mpv_.get(), "frame-drop-count", MPV_FORMAT_INT64, &dropped);
     mpv_get_property(mpv_.get(), "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoderDropped);
     const QString text =
-        QStringLiteral("video %1x%2 drawn at %3x%4; %5 frames, %6 ms each on average, slowest %7 "
-                       "ms; dropped %8 while showing and %9 while decoding")
+        QStringLiteral("%1; %2x%3 drawn at %4x%5; since it was opened, dropped %6 frames while "
+                       "showing and %7 while decoding")
+            .arg(stats_.text(videoRate_))
             .arg(video_.width())
             .arg(video_.height())
             .arg(size_.width())
             .arg(size_.height())
-            .arg(stats_.frames)
-            .arg(double(stats_.totalNs) / 1e6 / double(stats_.frames), 0, 'f', 1)
-            .arg(double(stats_.slowestNs) / 1e6, 0, 'f', 1)
             .arg(dropped)
             .arg(decoderDropped);
     send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("fezbeky-stats")},
                                       {QStringLiteral("value"), text}});
+}
+
+void PlayerHost::updateStats()
+{
+    stats_.setPlaying(!paused_ && !ended_ && !seeking_ && speed_ == 1, clock_.nsecsElapsed());
+}
+
+void PlayerHost::explainDecoding()
+{
+    char* decoder = mpv_get_property_string(mpv_.get(), "hwdec-current");
+    const QByteArray name(decoder);
+    mpv_free(decoder);
+    if (!decodingExplained_ && name == "no")
+    {
+        decodingExplained_ = true;
+        qInfo("The graphics card can't decode this video, so the processor does it. This is "
+              "normal on some cards.");
+    }
 }
 
 bool PlayerHost::allowed(const std::vector<QByteArray>& words)
@@ -378,7 +408,15 @@ void PlayerHost::drainEvents()
             return;
         case MPV_EVENT_FILE_LOADED:
             stats_ = {};
+            drawn_ = false;
+            updateStats();
             send(QStringLiteral("loaded"));
+            break;
+        case MPV_EVENT_SEEK:
+        case MPV_EVENT_PLAYBACK_RESTART:
+            seeking_ = event->event_id == MPV_EVENT_SEEK;
+            stats_.disturb(clock_.nsecsElapsed());
+            updateStats();
             break;
         case MPV_EVENT_END_FILE:
         {
@@ -394,6 +432,10 @@ void PlayerHost::drainEvents()
         {
             const auto* log = static_cast<mpv_event_log_message*>(event->data);
             qWarning().noquote() << "mpv" << log->prefix << QByteArray(log->text).trimmed();
+            if (std::strstr(log->text, "Failed setup for format"))
+            {
+                decodingTimer_.start(); // after the last of several, when mpv has chosen
+            }
             break;
         }
         case MPV_EVENT_PROPERTY_CHANGE:
@@ -402,11 +444,33 @@ void PlayerHost::drainEvents()
             QCborValue value;
             if (property->format == MPV_FORMAT_DOUBLE)
             {
-                value = *static_cast<double*>(property->data);
+                const double number = *static_cast<double*>(property->data);
+                if (qstrcmp(property->name, "container-fps") == 0)
+                {
+                    videoRate_ = number;
+                    break; // only used here
+                }
+                if (qstrcmp(property->name, "speed") == 0)
+                {
+                    speed_ = number;
+                    updateStats();
+                }
+                value = number;
             }
             else if (property->format == MPV_FORMAT_FLAG)
             {
-                value = *static_cast<int*>(property->data) != 0;
+                const bool on = *static_cast<int*>(property->data) != 0;
+                if (qstrcmp(property->name, "pause") == 0)
+                {
+                    paused_ = on;
+                    updateStats();
+                }
+                else if (qstrcmp(property->name, "eof-reached") == 0)
+                {
+                    ended_ = on;
+                    updateStats();
+                }
+                value = on;
             }
             else if (property->format == MPV_FORMAT_INT64)
             {

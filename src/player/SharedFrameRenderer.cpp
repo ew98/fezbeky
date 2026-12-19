@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "player/FrameRenderer.h"
 
+#include <QElapsedTimer>
+
 #include <array>
 #include <stdexcept>
 
@@ -70,7 +72,7 @@ public:
         return result;
     }
 
-    void render(int buffer) override
+    PlaybackStats::Drawing render(int buffer) override
     {
         int size[2] = {size_.width(), size_.height()};
         int dontWait = 0;
@@ -82,7 +84,10 @@ public:
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &dontWait},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
+        QElapsedTimer timer;
+        timer.start();
         mpv_render_context_render(context_, params);
+        return {timer.nsecsElapsed(), 0, -1};
     }
 
 private:
