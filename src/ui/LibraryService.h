@@ -59,6 +59,16 @@ public:
     Q_INVOKABLE void removeFolder(const QString& path);
     Q_INVOKABLE void rescanNow();
     Q_INVOKABLE void purgeMissing();
+    // After the user had files of these videos removed. A video that has another file stays.
+    void forgetRemoved(const QList<std::int64_t>& videoIds);
+    // Answers with copiesFound.
+    void findCopies();
+    void addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo);
+    // Asks the worker for pictures at exact times of a video; it answers with looked. Only the
+    // latest request counts.
+    void look(std::int64_t job, const std::filesystem::path& file,
+              const std::vector<std::int64_t>& timesMs);
+    const std::filesystem::path& thumbnailFolder() const;
     Q_INVOKABLE void setLabel(const QVariantList& videoIds, qint64 labelId, bool on);
     // kind: 0 tag, 1 category
     Q_INVOKABLE void createLabel(int kind, const QString& name, const QVariantList& videoIds);
@@ -89,6 +99,9 @@ signals:
     void labelsChanged();
     void problemChanged();
     void snapshotChanged();
+    // job is 0 if the worker had to be restarted: then no earlier request is answered.
+    void looked(std::int64_t job, const std::vector<QByteArray>& pictures);
+    void copiesFound(const std::vector<fezbeky::DuplicateChecker::Group>& groups);
     // The pictures for the player's strip have been made.
     void stripReady(std::int64_t videoId);
     void backupBusyChanged();

@@ -195,11 +195,28 @@ int PlayerController::maxVolume() const
     return settings_->allowLoudVolume() ? 130 : 100;
 }
 
+QString PlayerController::previewPath() const
+{
+    return preview_ ? QFile::decodeName(file_.c_str()) : QString();
+}
+
 void PlayerController::open(const std::filesystem::path& file, std::int64_t videoId,
                             double startSeconds)
 {
+    load(file, videoId, startSeconds, false);
+}
+
+void PlayerController::preview(const std::filesystem::path& file, std::int64_t videoId)
+{
+    load(file, videoId, 0, true);
+}
+
+void PlayerController::load(const std::filesystem::path& file, std::int64_t videoId,
+                            double startSeconds, bool preview)
+{
     reportStopped();
     file_ = file;
+    preview_ = preview;
     videoId_ = videoId;
     startSeconds_ = startSeconds;
     stripTimes_.clear();
@@ -232,6 +249,7 @@ void PlayerController::close()
 {
     reportStopped();
     file_.clear();
+    preview_ = false;
     videoId_ = 0;
     loaded_ = false;
     supervisor_.stop();
@@ -246,7 +264,7 @@ void PlayerController::reportStopped()
         qInfo().noquote() << "Playback:" << playbackStats_;
         playbackStats_.clear();
     }
-    if (videoId_ != 0 && loaded_)
+    if (videoId_ != 0 && loaded_ && !preview_)
     {
         emit stopped(videoId_, position_, duration_);
     }

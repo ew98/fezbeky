@@ -91,7 +91,7 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.dim
-                    text: qsTr("Fezbeky shows every video in these folders and the folders inside them. It only reads them: it never changes, moves, renames or deletes anything there, and keeps its own information in its own folder.")
+                    text: qsTr("Fezbeky shows every video in these folders and the folders inside them. It only reads them and keeps its own information in its own folder. The one exception is the Duplicates tool, which can have files you tick moved to the Trash, after asking you.")
                 }
 
                 Repeater {
@@ -247,11 +247,11 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.dim
-                    text: qsTr("Videos whose files were deleted stay in the library, marked Missing, so their tags aren't lost if they come back. Videos on a drive that isn't connected are never removed.")
+                    text: qsTr("Videos whose files were deleted leave the library by themselves. Their tags are kept, and return if the file comes back. Until then they are listed under Missing videos at the side. You can clear that list here, but don't have to.")
                 }
 
                 Button {
-                    text: qsTr("Remove missing videos from the library")
+                    text: qsTr("Clear the list of missing videos")
                     onClicked: view.library.purgeMissing()
                 }
 

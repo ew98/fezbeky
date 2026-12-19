@@ -118,10 +118,12 @@ private slots:
         scan({});
         QCOMPARE(only().state, LocationState::Missing);
         QCOMPARE(labelsOf(id), QList<std::int64_t>{beach});
+        QCOMPARE(store_->labels().front().count, 0);
 
         // Back again, as when a file is restored.
         scan({unchanged("Videos/a.mp4")});
         QCOMPARE(only().state, LocationState::Present);
+        QCOMPARE(store_->labels().front().count, 1);
     }
 
     void untaggedDeletedFileIsPurged()
@@ -141,6 +143,37 @@ private slots:
         QCOMPARE(store_->videos().size(), 0u); // not shown: it has nowhere to play from
         scan({file("Videos/back.mp4", "A")});
         QCOMPARE(labelsOf(only().id).size(), 1); // and its tag returns with the file
+    }
+
+    void removedVideoIsForgottenUnlessAnotherFileIsLeft()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/copy.mp4", "A"), file("Videos/b.mp4", "B")});
+        QCOMPARE(store_->videos().size(), 2u);
+        const std::int64_t a = store_->videos()[0].id;
+        const std::int64_t b = store_->videos()[1].id;
+        store_->setLabel({a, b}, tag("beach"), true);
+        store_->savePosition(a, 5000);
+        QList<QByteArray> gone{"Videos/a.mp4"};
+        const auto isGone = [&gone](std::int64_t, const QByteArray& path)
+        {
+            return gone.contains(path);
+        };
+        store_->forgetRemoved({a, b}, isGone);
+        QCOMPARE(store_->videos().size(), 2u);
+        QCOMPARE(store_->videos()[0].relPath, QByteArray("Videos/copy.mp4"));
+        QCOMPARE(labelsOf(a).size(), 1);
+
+        // The last one, with its tags and position.
+        gone.append("Videos/copy.mp4");
+        store_->forgetRemoved({a}, isGone);
+        QCOMPARE(only().id, b);
+        QCOMPARE(store_->labels().front().count, 1);
+
+        // A copy on a drive that isn't connected still counts.
+        gone.append("Videos/b.mp4");
+        store_->markOffline(volume_, "Videos");
+        store_->forgetRemoved({b}, isGone);
+        QCOMPARE(only().state, LocationState::Offline);
     }
 
     void editedInPlaceCarriesTagsToNewIdentity()

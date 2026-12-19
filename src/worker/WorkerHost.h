@@ -3,6 +3,7 @@
 
 #include "ipc/MessageChannel.h"
 #include "worker/IndexTask.h"
+#include "worker/LookTask.h"
 #include "worker/ScanTask.h"
 
 #include <QObject>
@@ -47,8 +48,10 @@ private:
     MessageChannel channel_;
     QThread scanThread_;
     QThread indexThread_;
+    QThread lookThread_;
     std::unique_ptr<ScanTask> scanTask_;
     std::unique_ptr<IndexTask> indexTask_;
+    std::unique_ptr<LookTask> lookTask_;
     std::deque<ScanRequest> scans_;
     bool scanning_ = false;
     bool indexing_ = false;

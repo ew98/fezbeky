@@ -11,7 +11,11 @@ Item {
     required property LibraryModel model
     required property AppSettings settings
 
+    // Work going on elsewhere in the app, such as a search for duplicates. Empty if there is none.
+    property string activity: ""
+
     signal settingsRequested
+    signal duplicatesRequested
     signal playRequested(var videoId)
 
     readonly property int tileWidth: settings.tileWidth
@@ -104,6 +108,16 @@ Item {
                     Layout.fillWidth: true
                 }
 
+                ToolButton {
+                    objectName: "activity"
+                    visible: view.activity !== ""
+                    focusPolicy: Qt.NoFocus
+                    text: view.activity
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Open Duplicates")
+                    onClicked: view.duplicatesRequested()
+                }
+
                 BusyIndicator {
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
@@ -112,7 +126,9 @@ Item {
                 }
 
                 Label {
-                    text: view.model.videoCount === view.model.totalCount
+                    text: view.model.filterLabel === -1
+                          ? qsTr("%1 of %2 missing").arg(view.model.videoCount).arg(view.model.missingCount)
+                          : view.model.videoCount === view.model.totalCount
                           ? view.library.status
                           : qsTr("%1 of %2").arg(view.model.videoCount).arg(view.model.totalCount)
                     color: Theme.dim
@@ -142,6 +158,7 @@ Item {
                 library: view.library
                 model: view.model
                 onFilterChosen: grid.forceActiveFocus()
+                onDuplicatesRequested: view.duplicatesRequested()
             }
 
             ListView {
@@ -297,6 +314,10 @@ Item {
                         font.pixelSize: 18
                         text: view.settings.videoFolders.length === 0
                               ? qsTr("Add a folder with your videos to get started.")
+                              : view.model.filterLabel === -1 && view.model.missingCount === 0
+                                ? qsTr("No videos are missing.")
+                              : view.model.totalCount === 0 && view.model.missingCount > 0
+                                ? (view.library.busy ? qsTr("Looking for videos…") : qsTr("The files of all your videos are gone. See Missing videos."))
                               : view.model.totalCount === 0
                                 ? (view.library.busy ? qsTr("Looking for videos…") : qsTr("No videos were found in your video folders."))
                                 : qsTr("No videos match.")

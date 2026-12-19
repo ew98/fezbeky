@@ -27,6 +27,8 @@ class PlayerController : public QObject
     QML_UNCREATABLE("Provided by the app")
     Q_PROPERTY(fezbeky::PlayerSupervisor* player READ player CONSTANT)
     Q_PROPERTY(QString fileName READ fileName NOTIFY fileChanged)
+    // The full path of a file opened with preview, otherwise empty.
+    Q_PROPERTY(QString previewPath READ previewPath NOTIFY fileChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(bool playing READ isPlaying NOTIFY stateChanged)
     // Played to the end and still there.
@@ -51,6 +53,7 @@ public:
 
     PlayerSupervisor* player();
     QString fileName() const;
+    QString previewPath() const;
     QString problem() const;
     bool isPlaying() const;
     bool hasEnded() const;
@@ -69,6 +72,9 @@ public:
     void stripMade(std::int64_t videoId);
 
     void open(const std::filesystem::path& file, std::int64_t videoId, double startSeconds);
+    // Plays one particular copy of a video from the start, without changing where the user left off
+    // in the video.
+    void preview(const std::filesystem::path& file, std::int64_t videoId);
 
     Q_INVOKABLE void videoReady(const QByteArray& renderNode);
     Q_INVOKABLE void retry();
@@ -113,6 +119,8 @@ private:
     void sendSeek(double target, bool exact);
     void reportStopped();
     void applyAudioSettings();
+    void load(const std::filesystem::path& file, std::int64_t videoId, double startSeconds,
+              bool preview);
     void loadStrip();
     void setPosition(double seconds);
     QString trackText(const QString& kind) const;
@@ -120,6 +128,7 @@ private:
     PlayerSupervisor supervisor_;
     AppSettings* settings_;
     std::filesystem::path file_;
+    bool preview_ = false;
     std::int64_t videoId_ = 0;
     double startSeconds_ = 0;
     QString problem_;

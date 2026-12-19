@@ -13,6 +13,8 @@ finish-args:
   - --device=dri
   - --filesystem=host:ro
   - --system-talk-name=org.freedesktop.UDisks2
+  # Only to have duplicates the user chose moved to the Trash: the app itself can't write to them.
+  - --talk-name=org.gnome.Nautilus
 modules:
   - name: @PROJECT_NAME@
     buildsystem: simple

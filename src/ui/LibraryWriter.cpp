@@ -271,6 +271,32 @@ void LibraryWriter::purgeMissing()
     }
 }
 
+void LibraryWriter::forgetRemoved(const QList<std::int64_t>& videoIds)
+{
+    if (!store_)
+    {
+        return;
+    }
+    try
+    {
+        const QHash<std::int64_t, QByteArray> mountOf = mounts();
+        store_->forgetRemoved(
+            videoIds,
+            [&mountOf](std::int64_t volumeId, const QByteArray& relPath)
+            {
+                return mountOf.contains(volumeId) &&
+                       SourceFile::isGone(
+                           std::filesystem::path(mountOf.value(volumeId).toStdString()) /
+                           relPath.toStdString());
+            });
+        snapshot();
+    }
+    catch (const DatabaseError& error)
+    {
+        emit failed(QString::fromUtf8(error.what()));
+    }
+}
+
 void LibraryWriter::setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on)
 {
     try
@@ -293,6 +319,19 @@ void LibraryWriter::createLabel(int kind, const QString& name, const QList<std::
         {
             store_->setLabel(videoIds, id, true);
         }
+        snapshot();
+    }
+    catch (const DatabaseError& error)
+    {
+        emit failed(QString::fromUtf8(error.what()));
+    }
+}
+
+void LibraryWriter::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
+{
+    try
+    {
+        store_->addLabelsOf(fromVideo, toVideo);
         snapshot();
     }
     catch (const DatabaseError& error)
@@ -417,6 +456,38 @@ void LibraryWriter::snapshot()
     {
         emit failed(QString::fromUtf8(error.what()));
     }
+}
+
+void LibraryWriter::findCopies()
+{
+    std::vector<DuplicateChecker::Group> groups;
+    if (store_)
+    {
+        try
+        {
+            const QHash<std::int64_t, QByteArray> mountOf = mounts();
+            for (const CopyRecord& copy : store_->copies())
+            {
+                if (!mountOf.contains(copy.volumeId))
+                {
+                    continue;
+                }
+                if (groups.empty() || groups.back().videoId != copy.videoId)
+                {
+                    groups.push_back(DuplicateChecker::Group{copy.videoId, {}});
+                }
+                DuplicateChecker::Copy file;
+                file.path = std::filesystem::path(mountOf.value(copy.volumeId).toStdString()) /
+                            copy.relPath.toStdString();
+                groups.back().copies.push_back(std::move(file));
+            }
+        }
+        catch (const DatabaseError& error)
+        {
+            emit failed(QString::fromUtf8(error.what()));
+        }
+    }
+    emit copiesFound(groups);
 }
 
 } // namespace fezbeky

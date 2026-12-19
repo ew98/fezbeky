@@ -8,6 +8,7 @@ Rectangle {
     id: view
 
     required property PlayerController controller
+    readonly property string backText: controller.previewPath !== "" ? qsTr("Back to duplicates") : qsTr("Back to library")
     property bool fullScreen: false
 
     signal closed
@@ -147,6 +148,26 @@ Rectangle {
         onTriggered: view.controlsVisible = false
     }
 
+    // Which of several copies is playing: they can all have the same name.
+    Label {
+        objectName: "previewPath"
+        anchors.left: back.right
+        anchors.leftMargin: 12
+        anchors.verticalCenter: back.verticalCenter
+        width: Math.min(implicitWidth, view.width - back.width - 60)
+        visible: text !== "" && back.visible
+        opacity: back.opacity
+        text: view.controller.previewPath
+        textFormat: Text.PlainText
+        elide: Text.ElideMiddle
+        color: "white"
+        padding: 8
+        background: Rectangle {
+            color: "#c0000000"
+            radius: 4
+        }
+    }
+
     RoundButton {
         id: back
         x: 16
@@ -156,9 +177,9 @@ Rectangle {
         icon.source: "icons/back.svg"
         icon.width: 22
         icon.height: 22
-        Accessible.name: qsTr("Back to library")
+        Accessible.name: view.backText
         ToolTip.visible: hovered
-        ToolTip.text: qsTr("Back to library (Esc)")
+        ToolTip.text: view.backText + " (Esc)"
         onClicked: view.closed()
         focusPolicy: Qt.NoFocus
         Behavior on opacity {
@@ -543,7 +564,7 @@ Rectangle {
                 onClicked: view.controller.retry()
             }
             Button {
-                text: qsTr("Back to library")
+                text: view.backText
                 onClicked: view.closed()
             }
         }

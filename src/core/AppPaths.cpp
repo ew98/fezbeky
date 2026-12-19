@@ -56,6 +56,11 @@ std::filesystem::path AppPaths::derivedDatabase()
     return dataDir() / "derived.db";
 }
 
+std::filesystem::path AppPaths::comparisonDatabase()
+{
+    return dataDir() / "comparisons.db";
+}
+
 std::filesystem::path AppPaths::thumbnailDir()
 {
     return dataDir() / "thumbnails";

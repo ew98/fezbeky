@@ -17,6 +17,7 @@ public:
 
     static std::filesystem::path libraryDatabase();
     static std::filesystem::path derivedDatabase();
+    static std::filesystem::path comparisonDatabase();
     static std::filesystem::path thumbnailDir();
     static std::filesystem::path modelDir();
 

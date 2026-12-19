@@ -54,6 +54,8 @@ SourceFile::Stat SourceFile::fromStat(const struct stat& info)
     result.size = info.st_size;
     result.mtimeNs =
         static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1'000'000'000 + info.st_mtim.tv_nsec;
+    result.device = info.st_dev;
+    result.inode = info.st_ino;
     result.regular = S_ISREG(info.st_mode);
     result.directory = S_ISDIR(info.st_mode);
     return result;
@@ -69,6 +71,11 @@ std::optional<SourceFile::Stat> SourceFile::stat(const std::filesystem::path& pa
         return std::nullopt;
     }
     return fromStat(info);
+}
+
+bool SourceFile::isGone(const std::filesystem::path& path)
+{
+    return !stat(path) && stat(path.parent_path());
 }
 
 std::optional<SourceFile::Stat> SourceFile::statAt(int folder, const char* name)

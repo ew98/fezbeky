@@ -32,7 +32,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 8. **Quitting.** Ctrl+Q quits from the window. Termination signals (logout, shutdown) also close the app cleanly. Ctrl+C in a terminal isn't a supported way to use the app.
 9. **NVIDIA hardware decoding: not included.** The open-source nouveau driver can't decode video on many cards, so mpv decodes on the CPU there. Intel and AMD GPUs use VA-API. NVDEC can be added later.
 10. **Default grid layout: changed from ORIGIN.md.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags, and the sidebar lists categories and tags with counts.
-11. **The app never writes to video folders.** Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
+11. **The app never writes to video folders.** The Duplicates tool (decision 21) is the one way files there can change, and even then it is the desktop's file manager that moves them. Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
     - **In code:** only `FolderScanner`, `FileIdentifier` and the player and worker file openers touch video folders. They use a read-only API, `SourceFile`, with no write methods. A lint check rejects write calls (`O_WRONLY`, `O_RDWR`, `QFile::WriteOnly`, `rename`, `unlink`, `remove`, `chmod`, `utime`, `QFile::setPermissions`, `QDir::mkpath`) outside the app-data code.
     - **In tests:** an integration test scans, indexes and plays from a fixture tree. It then checks that every file and folder in the tree, including its timestamps, is unchanged.
     - **Flatpak:** `--filesystem=host:ro`, so folders anywhere on the system are visible but the sandbox refuses writes to all of them. This replaces the earlier `home`, `/media`, `/run/media` and `/mnt` list, which hid folders elsewhere. Flathub reviewers may question `host:ro`, but the app is not going to Flathub for now.
@@ -47,7 +47,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     A rescan only reads directory listings and file stats. It re-hashes a file only when its size or modification time changed. It reconciles as follows:
     - A new file becomes a new video.
     - A moved or renamed file, recognized by its content identity, keeps its tags, categories, posters and index.
-    - A deleted file's location is marked **missing**. Its user data is kept, and it can be purged from Settings.
+    - A deleted file's location is marked **missing**. The video leaves the grid and all counts by itself, and is listed only under "Missing videos". Its user data is kept and returns with the file, also under another name. Settings can clear that list, but nobody has to.
     - Videos on an unplugged drive are marked **offline**, not missing.
     - A removed or emptied folder disappears from the tree.
     - Nothing is ever written to the source folders.
@@ -99,6 +99,24 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - Strips are made after all thumbnails. New work interrupts them between videos, so a new video's thumbnail never waits for the strips of old ones.
     - At the start of each indexing run, thumbnails, strips and details of videos no longer in the library are deleted.
 20. **Flip-through preview in the grid.** Resting the mouse on a thumbnail for half a second flips through the video's strip, three pictures a second, and starts again at the end. At most 40 pictures, spread over the whole video, so a long one takes about 13 seconds. It uses the strips of decision 19, so it opens no video file and works while a drive is unplugged. Scrolling under a still mouse doesn't start it.
+21. **Duplicates.** A tool, opened from the sidebar, that finds identical files and other versions of a video, and can have the ones the user ticks moved to the Trash. This is the one agreed exception to decision 11.
+    - **Finding:** the library already knows files that share an identity (size and three samples). Those are read in full and compared by a BLAKE2b hash, so only files with exactly the same contents are listed. One file reached by two paths (a hard link, or a folder mounted twice) is not a duplicate.
+    - **Choosing:** nothing is ticked at first, and one copy of each video can't be ticked. "Are you sure?" lists every file, with Cancel as the default button.
+    - **Checking by eye:** every copy has a Play button that plays that very file, with its full path shown. These previews don't change the video's saved position.
+    - **Just before moving:** every file, and a copy that stays, must still have the size and modification time seen in the search. Otherwise nothing is moved.
+    - **Moving:** the app asks Files (Nautilus) over D-Bus to do it (`org.gnome.Nautilus.FileOperations2.TrashURIs`), then checks which files have gone. The app keeps its read-only access. The Trash portal can't be used, because it refuses files the app can't write to.
+    - **Limits:** it needs the Files app, so it doesn't work on other desktops. The Flatpak's permission to talk to Files covers everything Files offers over D-Bus, which includes deleting; the app only ever calls `TrashURIs`. If a drive has no Trash, Files itself may ask whether to delete permanently.
+    - **Other versions of a video** (converted, smaller, cut shorter) are found by percentage, 80% by default and set with a slider from 30% to 100%. At 100% only identical files are listed.
+        - The strips (decision 19) show which pairs are worth a look and roughly how far one is shifted against the other. They can't give the percentage, because each file's strip has its pictures at different moments: versions of one test clip scored from 25% to 100% that way.
+        - So the worker then decodes both videos' pictures at the same moments, up to 20 of the shorter one's. The percentage is the share that match, on a 16 × 16 brightness grid. What both videos show all the time (bars at the sides, a light middle, a fixed background) is subtracted first: without that, different videos of the same shape scored up to 100%. At least 4 pictures that differ from it must match. On three sets of generated clips, versions scored 90% to 100%, other videos 0%, also with the same bars or light, and a video sharing about half its length 58%. It hasn't been measured on real videos.
+        - When fewer than 6 pictures differ from what is common and no percentage comes out, the app can't tell. If at least half of the pictures look alike, the pair is still listed as "Might be alike", at every setting below 100%: the user would rather judge than miss one.
+        - The page shows at most 99% for these, because 100% would read as identical.
+        - A group is built around its longest video. The first one listed is the sharpest of the full-length ones, and the percentages shown are against it.
+        - These are suggestions: "Tick identical copies" leaves them out, and the confirmation says how many ticked files are only alike. When one is moved, its tags and categories are added to the file that stays.
+    - **After moving:** a video with no other file leaves the library at once, with its thumbnail and position, instead of being marked missing. Put back from the Trash, it comes in as a new video. One that has another copy stays, also if that is on a drive that isn't connected.
+        - Not recognised: mirrored, rotated or strongly cropped versions, and videos without any usable picture.
+    - **In the background:** a search goes on while the user does something else in the app. The library's top bar shows its progress, and a message tells when it is done. It runs at the lowest processor and disk priority, and stands still while a video plays, so it can't disturb playback.
+    - **Kept results:** `comparisons.db` keeps the hash of every file read in full and the percentage of every pair looked at closely, so a later search only does what is new. They are used only while a file's size and time, or a strip's time, are the same. Backups leave it out.
 
 ## Requirements that conflict or have limits
 
@@ -114,7 +132,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Processes and threads
 
-- **`fezbeky` (UI process):** the GUI thread, Qt's render thread, and one thread that writes `library.db`.
+- **`fezbeky` (UI process):** the GUI thread, Qt's render thread, one thread that writes `library.db`, and one that searches for duplicates.
 - **`fezbeky-worker`:** scans and hashes files, reads video details and makes thumbnails. It is the only writer of `derived.db`. Runs at nice 19 with idle I/O priority.
 - **`fezbeky-player`:** runs libmpv and its audio output at normal priority. It draws through the render API into GPU buffers and passes them to the UI as dma-buf handles. If the graphics driver can't share buffers, it falls back to shared memory, which is slower.
 - **Player failure:** if the process exits or stops answering, the UI shows "This video can't be played; the file may be damaged" with Try again and Back to library, then starts a fresh player process. Ordinary decode errors show a similar dialog without a restart.
@@ -126,15 +144,15 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 - `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
 - `ipc/`: `MessageChannel`.
-- `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `UserDataBackup` (decision 13).
-- `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `VolumeResolver`, `DriveMonitor` (UDisks2).
+- `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 13).
+- `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
 - `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
-- `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`.
+- `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
-- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
 
-## Database: two SQLite files in WAL mode
+## Database: three SQLite files in WAL mode
 
 Each file has exactly one writing process. The worker reports the files it finds, and the UI records them.
 
@@ -150,6 +168,10 @@ Each file has exactly one writing process. The worker reports the files it finds
 **`derived.db` (written by the worker; can always be rebuilt)**
 - `stage_run(video_id, stage, state, attempts, crashes, error, source_mtime)`
 - `media_info(video_id, duration_ms, width, height, video_codec, audio_codec, container, bit_rate, title, creation_time)`
+
+**`comparisons.db` (written by the search for duplicates in the UI process; can always be rebuilt)**
+- `file_digest(path, size, mtime_ns, digest)`
+- `compared(part_id, part_strip, whole_id, whole_strip, revision, percent)`; `revision` is `StripComparer::kRevision`.
 
 **Schema changes:** a `library.db` from a newer version is refused, not altered. `derived.db` is rebuilt instead of migrated. The schema hasn't changed yet; the first migration must back up `library.db` before it starts.
 
@@ -167,7 +189,7 @@ The stages are `metadata`, then `poster`, then `strip` (decision 19).
 ## How each hard constraint is enforced
 
 - **No network:** no `--share=network` in Flatpak, and no network support in FFmpeg. `NetworkGuard` installs a hand-written seccomp filter (no libseccomp) at startup in all three processes. It blocks internet sockets and allows Unix ones; a test checks both.
-- **Read-only sources:** our own code opens videos through `SourceFile` (`O_RDONLY`), mpv's file-writing features are disabled, and the Flatpak mounts are read-only. See decision 11.
+- **Read-only sources:** our own code opens videos through `SourceFile` (`O_RDONLY`), mpv's file-writing features are disabled, and the Flatpak mounts are read-only. See decision 11, and decision 21 for moving duplicates to the Trash.
 - **Local files only:** mpv only receives plain local paths, with its config, scripts and ytdl hook off.
 - **App folders only:** `AppPaths` is the only source of writable paths. The lint test rejects hardcoded ones.
 - **User data safe:** it is in a separate file from everything that can be rebuilt.

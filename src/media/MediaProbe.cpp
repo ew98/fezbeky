@@ -464,6 +464,49 @@ QByteArray MediaFile::poster(int maxSide)
     return best.rgba.empty() ? QByteArray() : best.webp(80.0f);
 }
 
+std::vector<QByteArray> MediaFile::picturesAt(int maxSide, const std::vector<std::int64_t>& timesMs,
+                                              const std::function<bool()>& keepGoing)
+{
+    using Clock = std::chrono::steady_clock;
+    std::vector<QByteArray> pictures(timesMs.size());
+    Decoder decoder(input_->format);
+    if (!decoder.isReady())
+    {
+        return pictures;
+    }
+    const std::int64_t startUs =
+        input_->format->start_time != AV_NOPTS_VALUE ? input_->format->start_time : 0;
+    const auto giveUp = Clock::now() + std::chrono::seconds(60);
+    std::optional<std::int64_t> reached;
+    for (std::size_t i = 0; i < timesMs.size(); ++i)
+    {
+        if (!keepGoing() || Clock::now() > giveUp)
+        {
+            break;
+        }
+        const std::int64_t target = decoder.toStreamTime(startUs + timesMs[i] * 1000);
+        // Close to the last one, decoding on is quicker than starting from a keyframe again.
+        if ((!reached || timesMs[i] - *reached > 3000) && !decoder.seek(target))
+        {
+            reached.reset();
+            continue;
+        }
+        if (decoder.readUntil(target, false, Clock::now() + std::chrono::seconds(10)))
+        {
+            reached = timesMs[i];
+            if (const std::optional<Scaled> picture = decoder.scaled(maxSide))
+            {
+                pictures[i] = picture->webp(70.0f);
+            }
+        }
+        else
+        {
+            reached.reset();
+        }
+    }
+    return pictures;
+}
+
 std::optional<std::vector<PictureStrip::Picture>>
 MediaFile::strip(int maxSide, const std::function<bool()>& keepGoing)
 {

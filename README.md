@@ -3,7 +3,7 @@
 A local video library for Ubuntu. Point it at the folders where your videos are, and it shows them as a grid of thumbnails that you can browse, tag, filter and play.
 
 - **Private:** the app has no network access while it runs. A seccomp filter blocks it, and the Flatpak doesn't have the network permission.
-- **Never changes your videos:** video folders are only read. Tags, categories, thumbnails and playback positions are kept in the app's own data folder.
+- **Doesn't change your videos:** video folders are only read. The one exception is the Duplicates tool, which can have files you tick moved to the Trash, after asking you. Tags, categories, thumbnails and playback positions are kept in the app's own data folder.
 
 **Status:** version 0.1, in development. What works now:
 
@@ -13,6 +13,7 @@ A local video library for Ubuntu. Point it at the folders where your videos are,
 - a preview in the grid: rest the mouse on a thumbnail to flip through the video
 - a strip of pictures from the whole video in the player, to find a moment by eye and jump to it
 - a player with seeking, speed, subtitles, audio tracks, full screen and keyboard shortcuts (press `?` while playing)
+- finding identical copies and other versions of videos, such as smaller or converted ones, and moving the ones you choose to the Trash (needs Ubuntu's Files app)
 - backup and restore of everything except the videos, from Settings or the command line
 
 What's planned next is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

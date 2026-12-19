@@ -62,6 +62,20 @@ public:
                 {QStringLiteral("folders"), list}};
     }
 
+    static QCborMap look(std::int64_t job, const std::filesystem::path& file,
+                         const std::vector<std::int64_t>& timesMs)
+    {
+        QCborArray times;
+        for (const std::int64_t time : timesMs)
+        {
+            times.append(static_cast<qint64>(time));
+        }
+        return {{QStringLiteral("type"), QStringLiteral("look")},
+                {QStringLiteral("job"), static_cast<qint64>(job)},
+                {QStringLiteral("file"), bytes(file)},
+                {QStringLiteral("times"), times}};
+    }
+
     static QCborArray encode(const std::vector<ScanEntry>& entries)
     {
         QCborArray out;

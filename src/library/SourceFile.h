@@ -22,6 +22,9 @@ public:
     {
         std::int64_t size = 0;
         std::int64_t mtimeNs = 0;
+        // Together these tell whether two paths lead to one file.
+        std::uint64_t device = 0;
+        std::uint64_t inode = 0;
         bool regular = false;
         bool directory = false;
     };
@@ -38,6 +41,9 @@ public:
     static UniqueFd openForReading(const std::filesystem::path& path);
     static UniqueFd openFolder(const std::filesystem::path& path);
     static std::optional<Stat> stat(const std::filesystem::path& path);
+    // Whether a file was moved or deleted. Not if its folder can't be seen either: then its drive
+    // has gone.
+    static bool isGone(const std::filesystem::path& path);
     static std::optional<Stat> statAt(int folder, const char* name);
     static std::optional<Stat> statFd(int fd);
     // Calls visit for each entry of an open folder. Returns false if it could not be read.

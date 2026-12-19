@@ -393,6 +393,47 @@ int LibraryStore::purgeMissing()
     return removed;
 }
 
+void LibraryStore::forgetRemoved(
+    const QList<std::int64_t>& videoIds,
+    const std::function<bool(std::int64_t volumeId, const QByteArray& relPath)>& isGone)
+{
+    Transaction transaction(db_);
+    for (const std::int64_t video : videoIds)
+    {
+        std::vector<std::int64_t> gone;
+        bool left = false;
+        {
+            Statement all = db_.prepare(
+                "SELECT id, volume_id, rel_path, state FROM location WHERE video_id = ?1");
+            all.bind(1, video);
+            while (all.step())
+            {
+                const QString state = all.text(3);
+                if (state == u"missing" ||
+                    (state == u"present" && isGone(all.integer(1), all.blob(2))))
+                {
+                    gone.push_back(all.integer(0));
+                }
+                else
+                {
+                    left = true;
+                }
+            }
+        }
+        for (const std::int64_t location : gone)
+        {
+            Statement drop = db_.prepare("DELETE FROM location WHERE id = ?1");
+            drop.bind(1, location).run();
+        }
+        if (!left)
+        {
+            Statement drop = db_.prepare("DELETE FROM video WHERE id = ?1");
+            drop.bind(1, video).run();
+        }
+    }
+    transaction.commit();
+}
+
 void LibraryStore::removeOrphans()
 {
     // A video with no location and nothing the user chose is forgotten. Hashes of half-copied
@@ -435,6 +476,20 @@ std::vector<VideoRecord> LibraryStore::videos()
     return result;
 }
 
+std::vector<CopyRecord> LibraryStore::copies()
+{
+    std::vector<CopyRecord> result;
+    Statement query = db_.prepare(R"sql(
+        SELECT video_id, volume_id, rel_path FROM location
+        WHERE state = 'present'
+        ORDER BY video_id, id)sql");
+    while (query.step())
+    {
+        result.push_back(CopyRecord{query.integer(0), query.integer(1), query.blob(2)});
+    }
+    return result;
+}
+
 std::vector<LabelRecord> LibraryStore::labels()
 {
     std::vector<LabelRecord> result;
@@ -442,7 +497,8 @@ std::vector<LabelRecord> LibraryStore::labels()
         SELECT l.id, l.kind, l.name, l.color,
                (SELECT count(*) FROM video_label vl
                 WHERE vl.label_id = l.id AND vl.decision = 'confirmed'
-                  AND vl.video_id IN (SELECT video_id FROM location))
+                  AND vl.video_id IN
+                      (SELECT video_id FROM location WHERE state != 'missing'))
         FROM label l ORDER BY l.kind, l.name_folded)sql");
     while (query.step())
     {
@@ -527,6 +583,14 @@ void LibraryStore::setLabel(const QList<std::int64_t>& videoIds, std::int64_t la
         removeOrphans();
     }
     transaction.commit();
+}
+
+void LibraryStore::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
+{
+    Statement copy = db_.prepare("INSERT OR IGNORE INTO video_label (video_id, label_id, decision) "
+                                 "SELECT ?2, label_id, decision FROM video_label "
+                                 "WHERE video_id = ?1 AND decision = 'confirmed'");
+    copy.bind(1, fromVideo).bind(2, toVideo).run();
 }
 
 void LibraryStore::savePosition(std::int64_t videoId, std::int64_t positionMs)

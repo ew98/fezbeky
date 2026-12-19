@@ -42,6 +42,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
 {
     qRegisterMetaType<std::vector<ScanEntry>>();
     qRegisterMetaType<std::vector<ScanPlan>>();
+    qRegisterMetaType<std::vector<DuplicateChecker::Group>>();
     qRegisterMetaType<std::shared_ptr<const LibrarySnapshot>>();
 
     writer_ = new LibraryWriter(paths_, std::make_shared<UdisksIdentity>());
@@ -62,6 +63,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 sync();
             });
     connect(writer_, &LibraryWriter::planned, this, &LibraryService::planned);
+    connect(writer_, &LibraryWriter::copiesFound, this, &LibraryService::copiesFound);
     connect(writer_, &LibraryWriter::scanSaved, this, &LibraryService::scanSaved);
     connect(writer_, &LibraryWriter::restored, this,
             [this](bool ok, const QString& message)
@@ -110,6 +112,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 scansRunning_.clear();
                 indexing_ = false;
                 stripsLeft_ = 0;
+                emit looked(0, {});
                 sync();
             });
 
@@ -157,7 +160,8 @@ QString LibraryService::status() const
     {
         return tr("Reading video details…");
     }
-    const std::size_t count = snapshot_ ? snapshot_->videos.size() : 0;
+    const int count =
+        snapshot_ ? static_cast<int>(snapshot_->videos.size()) - snapshot_->missingCount() : 0;
     const QString videos = count == 1 ? tr("1 video") : tr("%1 videos").arg(count);
     // Everything is usable meanwhile, so this doesn't count as busy.
     return stripsLeft_ > 0 ? tr("%1 · making picture strips, %2 to go").arg(videos).arg(stripsLeft_)
@@ -232,9 +236,43 @@ void LibraryService::rescanNow()
     sync();
 }
 
+void LibraryService::findCopies()
+{
+    QMetaObject::invokeMethod(writer_, &LibraryWriter::findCopies);
+}
+
+void LibraryService::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, fromVideo, toVideo]
+                              {
+                                  writer->addLabelsOf(fromVideo, toVideo);
+                              });
+}
+
+void LibraryService::look(std::int64_t job, const std::filesystem::path& file,
+                          const std::vector<std::int64_t>& timesMs)
+{
+    worker_.send(WorkerProtocol::look(job, file, timesMs));
+}
+
+const std::filesystem::path& LibraryService::thumbnailFolder() const
+{
+    return paths_.thumbnails;
+}
+
 void LibraryService::purgeMissing()
 {
     QMetaObject::invokeMethod(writer_, &LibraryWriter::purgeMissing);
+}
+
+void LibraryService::forgetRemoved(const QList<std::int64_t>& videoIds)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, videoIds]
+                              {
+                                  writer->forgetRemoved(videoIds);
+                              });
 }
 
 void LibraryService::setLabel(const QVariantList& videoIds, qint64 labelId, bool on)
@@ -409,6 +447,15 @@ void LibraryService::handleWorker(const QCborMap& message)
     {
         indexing_ = true;
         setStatus();
+    }
+    else if (type == u"looked")
+    {
+        std::vector<QByteArray> pictures;
+        for (const QCborValue& picture : message[QStringLiteral("pictures")].toArray())
+        {
+            pictures.push_back(picture.toByteArray());
+        }
+        emit looked(message[QStringLiteral("job")].toInteger(), pictures);
     }
     else if (type == u"stripping")
     {

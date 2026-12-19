@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "core/LowPriority.h"
 #include "core/NetworkGuard.h"
 #include "worker/WorkerHost.h"
 
@@ -6,10 +7,6 @@
 
 #include <cstdio>
 #include <exception>
-#include <linux/ioprio.h>
-#include <sys/resource.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 
 using namespace fezbeky;
 
@@ -20,9 +17,7 @@ int main(int argc, char* argv[])
         std::fputs("Could not block network access\n", stderr);
         return 1;
     }
-    // Indexing must never make playback or the desktop stutter.
-    ::setpriority(PRIO_PROCESS, 0, 19);
-    ::syscall(SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_PRIO_VALUE(IOPRIO_CLASS_IDLE, 0));
+    LowPriority::enter();
 
     QCoreApplication app(argc, argv);
     bool ok = false;

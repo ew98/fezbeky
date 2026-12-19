@@ -11,7 +11,10 @@ ApplicationWindow {
     required property LibraryModel model
     required property AppSettings settings
 
+    required property DuplicateFinder duplicates
+
     property bool settingsOpen: false
+    property bool duplicatesOpen: false
     readonly property bool playing: controller.fileName !== ""
 
     width: 1280
@@ -45,11 +48,14 @@ ApplicationWindow {
 
     LibraryView {
         anchors.fill: parent
-        visible: !window.playing && !window.settingsOpen
+        visible: !window.playing && !window.settingsOpen && !window.duplicatesOpen
         library: window.library
         model: window.model
         settings: window.settings
+        activity: window.duplicates.state === DuplicateFinder.Searching
+                  ? qsTr("Finding duplicates: %1%").arg(Math.floor(window.duplicates.progress * 100)) : ""
         onSettingsRequested: window.settingsOpen = true
+        onDuplicatesRequested: window.duplicatesOpen = true
         onPlayRequested: videoId => {
             if (!window.model.play(videoId))
                 window.showMessage(qsTr("“%1” can't be played right now: its drive isn't connected or the file is gone.").arg(window.model.titleOf(videoId)))
@@ -64,6 +70,13 @@ ApplicationWindow {
         onClosed: window.settingsOpen = false
     }
 
+    DuplicatesView {
+        anchors.fill: parent
+        visible: window.duplicatesOpen && !window.settingsOpen && !window.playing
+        finder: window.duplicates
+        onClosed: window.duplicatesOpen = false
+    }
+
     PlayerView {
         anchors.fill: parent
         visible: window.playing
@@ -75,6 +88,25 @@ ApplicationWindow {
                 window.visibility = Window.Windowed
             window.controller.close()
         }
+    }
+
+    // The end of a search, told when no video is in the way, unless its results are on screen.
+    property bool searchEnded: false
+    onPlayingChanged: tellSearchEnded()
+    Connections {
+        target: window.duplicates
+        function onSearchFinished() {
+            window.searchEnded = true
+            window.tellSearchEnded()
+        }
+    }
+
+    function tellSearchEnded() {
+        if (!searchEnded || playing)
+            return
+        searchEnded = false
+        if (!duplicatesOpen || settingsOpen)
+            showMessage(qsTr("The search for duplicates is done. %1").arg(duplicates.summary))
     }
 
     function showMessage(text) {

@@ -49,6 +49,8 @@ WorkerHost::WorkerHost(UniqueFd socket) : channel_(std::move(socket))
     indexThread_.setObjectName(QStringLiteral("index"));
     scanThread_.start(QThread::LowPriority);
     indexThread_.start(QThread::LowestPriority);
+    lookThread_.setObjectName(QStringLiteral("look"));
+    lookThread_.start(QThread::LowPriority);
     channel_.send({{QStringLiteral("type"), QStringLiteral("hello")}});
 }
 
@@ -63,10 +65,16 @@ WorkerHost::~WorkerHost()
     {
         indexTask_->cancel();
     }
+    if (lookTask_)
+    {
+        lookTask_->expect(0);
+    }
+    lookThread_.quit();
     scanThread_.quit();
     indexThread_.quit();
     scanThread_.wait();
     indexThread_.wait();
+    lookThread_.wait();
 }
 
 void WorkerHost::handle(const QCborMap& message)
@@ -101,6 +109,22 @@ void WorkerHost::handle(const QCborMap& message)
         }
         startIndex();
     }
+    else if (type == u"look" && lookTask_)
+    {
+        const std::int64_t job = message[QStringLiteral("job")].toInteger();
+        std::vector<std::int64_t> times;
+        for (const QCborValue& time : message[QStringLiteral("times")].toArray())
+        {
+            times.push_back(time.toInteger());
+        }
+        lookTask_->expect(job);
+        QMetaObject::invokeMethod(lookTask_.get(),
+                                  [task = lookTask_.get(), job, times,
+                                   file = WorkerProtocol::path(message[QStringLiteral("file")])]
+                                  {
+                                      task->run(job, file, times);
+                                  });
+    }
     else if (type == u"watch")
     {
         watch(message[QStringLiteral("folders")].toArray());
@@ -122,6 +146,20 @@ void WorkerHost::configure(const QCborMap& message)
     indexTask_ = std::make_unique<IndexTask>(paths);
     scanTask_->moveToThread(&scanThread_);
     indexTask_->moveToThread(&indexThread_);
+    lookTask_ = std::make_unique<LookTask>();
+    lookTask_->moveToThread(&lookThread_);
+    connect(lookTask_.get(), &LookTask::looked, this,
+            [this](std::int64_t job, const std::vector<QByteArray>& pictures)
+            {
+                QCborArray list;
+                for (const QByteArray& picture : pictures)
+                {
+                    list.append(picture);
+                }
+                channel_.send({{QStringLiteral("type"), QStringLiteral("looked")},
+                               {QStringLiteral("job"), static_cast<qint64>(job)},
+                               {QStringLiteral("pictures"), list}});
+            });
 
     connect(scanTask_.get(), &ScanTask::found, this,
             [this](std::int64_t job, std::int64_t volumeId, const std::vector<ScanEntry>& entries)

@@ -6,6 +6,7 @@
 #include "core/QuitSignals.h"
 #include "ui/AppSettings.h"
 #include "ui/CommandLine.h"
+#include "ui/DuplicateFinder.h"
 #include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
 #include "ui/PlayerController.h"
@@ -19,6 +20,7 @@
 
 #include <cstdio>
 #include <exception>
+#include <memory>
 
 using namespace fezbeky;
 
@@ -104,10 +106,22 @@ int main(int argc, char* argv[])
                      {
                          model.setHiddenLabels(settings.hiddenLabels());
                      });
+    DuplicateFinder duplicates(&library, std::make_unique<FileTrash>(),
+                               AppPaths::comparisonDatabase());
     PlayerController controller(programs + QStringLiteral(PLAYER_PATH), &settings);
     controller.setThumbnailFolder(AppPaths::thumbnailDir());
     QObject::connect(&library, &LibraryService::stripReady, &controller,
                      &PlayerController::stripMade);
+    // A search for duplicates gives way to a video that is playing.
+    const auto giveWay = [&controller, &duplicates]
+    {
+        duplicates.setPaused(controller.isPlaying() && !controller.hasEnded() &&
+                             !controller.fileName().isEmpty());
+    };
+    QObject::connect(&controller, &PlayerController::stateChanged, &duplicates, giveWay);
+    QObject::connect(&controller, &PlayerController::fileChanged, &duplicates, giveWay);
+    QObject::connect(&duplicates, &DuplicateFinder::playRequested, &controller,
+                     &PlayerController::preview);
     QObject::connect(&model, &LibraryModel::playRequested, &controller, &PlayerController::open);
     QObject::connect(&controller, &PlayerController::stopped, &library,
                      &LibraryService::savePosition);
@@ -121,6 +135,7 @@ int main(int argc, char* argv[])
         new PosterProvider(AppPaths::thumbnailDir(), PosterProvider::Kind::Strip));
     engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)},
                                  {QStringLiteral("library"), QVariant::fromValue(&library)},
+                                 {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
                                  {QStringLiteral("model"), QVariant::fromValue(&model)},
                                  {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
     QObject::connect(
@@ -141,7 +156,23 @@ int main(int argc, char* argv[])
         {
             engine.rootObjects().value(0)->setProperty("settingsOpen", true);
         }
-        else if (screen == u"player")
+        else if (screen == u"duplicates")
+        {
+            engine.rootObjects().value(0)->setProperty("duplicatesOpen", true);
+        }
+        // A search for duplicates can also go on behind another screen.
+        if (screen == u"duplicates" || qEnvironmentVariableIsSet("FEZBEKY_SCREENSHOT_SEARCH"))
+        {
+            QObject::connect(&library, &LibraryService::statusChanged, &duplicates,
+                             [&library, &duplicates]
+                             {
+                                 if (!library.busy() && duplicates.summary().isEmpty())
+                                 {
+                                     duplicates.search();
+                                 }
+                             });
+        }
+        if (screen == u"player")
         {
             QObject::connect(&library, &LibraryService::snapshotChanged, &model,
                              [&model]
@@ -153,17 +184,31 @@ int main(int argc, char* argv[])
                                  }
                              });
         }
-        const int delay = qEnvironmentVariableIntValue("FEZBEKY_SCREENSHOT_DELAY");
-        QTimer::singleShot(delay > 0 ? delay : 5000, &app,
-                           [&engine, shot]
-                           {
-                               if (auto* window =
-                                       qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
-                               {
-                                   window->grabWindow().save(shot);
-                               }
-                               QCoreApplication::quit();
-                           });
+        const auto save = [&engine, shot]
+        {
+            if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
+            {
+                window->grabWindow().save(shot);
+            }
+            QCoreApplication::quit();
+        };
+        if (screen == u"duplicates")
+        {
+            // Once the search is done and its thumbnails have loaded.
+            QObject::connect(&duplicates, &DuplicateFinder::summaryChanged, &app,
+                             [&app, &duplicates, save]
+                             {
+                                 if (!duplicates.summary().isEmpty())
+                                 {
+                                     QTimer::singleShot(500, &app, save);
+                                 }
+                             });
+        }
+        else
+        {
+            const int delay = qEnvironmentVariableIntValue("FEZBEKY_SCREENSHOT_DELAY");
+            QTimer::singleShot(delay > 0 ? delay : 5000, &app, save);
+        }
     }
     return QGuiApplication::exec();
 }

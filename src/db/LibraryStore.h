@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <vector>
 
 namespace fezbeky
@@ -44,6 +45,13 @@ struct VideoRecord
     LocationState state = LocationState::Present;
     int locationCount = 0;
     std::int64_t positionMs = 0; // where the user stopped, 0 if not started or finished
+};
+
+struct CopyRecord
+{
+    std::int64_t videoId = 0;
+    std::int64_t volumeId = 0;
+    QByteArray relPath;
 };
 
 struct LabelRecord
@@ -105,8 +113,15 @@ public:
     void markOffline(std::int64_t volumeId, const QByteArray& relPrefix);
     // Removes locations marked missing, and videos left with no location and no user data.
     int purgeMissing();
+    // For videos whose files the user had removed: drops the locations that isGone confirms or that
+    // were missing already, and the videos that have none left, with their tags and positions.
+    void forgetRemoved(
+        const QList<std::int64_t>& videoIds,
+        const std::function<bool(std::int64_t volumeId, const QByteArray& relPath)>& isGone);
 
     std::vector<VideoRecord> videos();
+    // Every present location, grouped by video.
+    std::vector<CopyRecord> copies();
     std::vector<LabelRecord> labels();
     // video id -> label ids, confirmed only
     QHash<std::int64_t, QList<std::int64_t>> videoLabels();
@@ -116,6 +131,8 @@ public:
     void renameLabel(std::int64_t labelId, const QString& name);
     void deleteLabel(std::int64_t labelId);
     void setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on);
+    // Gives one video the tags and categories of another as well.
+    void addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo);
     void savePosition(std::int64_t videoId, std::int64_t positionMs);
 
 private:

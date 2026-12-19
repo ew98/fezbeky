@@ -2,12 +2,14 @@
 #pragma once
 
 #include "db/LibraryStore.h"
+#include "library/DuplicateChecker.h"
 #include "library/VolumeResolver.h"
 
 #include <QHash>
 #include <QObject>
 #include <QStringList>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -55,6 +57,16 @@ struct LibrarySnapshot
     int generation = 0;
     std::vector<TileData> videos;
     std::vector<LabelData> labels;
+
+    // Videos whose files are gone. Their tags are kept for when they come back.
+    int missingCount() const
+    {
+        return static_cast<int>(std::count_if(videos.begin(), videos.end(),
+                                              [](const TileData& tile)
+                                              {
+                                                  return tile.state == LocationState::Missing;
+                                              }));
+    }
 };
 
 // Owns library.db and runs on the UI process's library thread, so the window never waits for
@@ -84,12 +96,17 @@ public:
     void finish(std::int64_t job, std::int64_t volumeId, const QByteArray& prefix, bool rootMissing,
                 bool cancelled);
     void purgeMissing();
+    void forgetRemoved(const QList<std::int64_t>& videoIds);
     void setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on);
     void createLabel(int kind, const QString& name, const QList<std::int64_t>& videoIds);
+    void addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo);
     void renameLabel(std::int64_t labelId, const QString& name);
     void deleteLabel(std::int64_t labelId);
     void savePosition(std::int64_t videoId, std::int64_t positionMs);
     void snapshot();
+    // Every video's files that can be reached now, for finding duplicates. Answers with
+    // copiesFound, also when there are none.
+    void findCopies();
     // Replaces the library with a backup, then opens it again. The indexer must be stopped first.
     void restore(const QString& backup, const QString& settingsFile);
 
@@ -101,6 +118,7 @@ signals:
                  bool fullSync);
     void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
     void snapshotReady(const std::shared_ptr<const fezbeky::LibrarySnapshot>& snapshot);
+    void copiesFound(const std::vector<fezbeky::DuplicateChecker::Group>& groups);
     void failed(const QString& error);
 
 private:

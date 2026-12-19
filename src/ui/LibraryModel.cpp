@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "ui/LibraryModel.h"
 
+#include "ui/Duration.h"
+
 #include "core/NaturalOrder.h"
 
 #include <algorithm>
@@ -8,32 +10,6 @@
 
 namespace fezbeky
 {
-
-namespace
-{
-
-class Duration
-{
-public:
-    static QString text(std::int64_t ms)
-    {
-        if (ms <= 0)
-        {
-            return {};
-        }
-        const std::int64_t seconds = ms / 1000;
-        const std::int64_t h = seconds / 3600;
-        const std::int64_t m = seconds / 60 % 60;
-        const std::int64_t s = seconds % 60;
-        return h > 0 ? QStringLiteral("%1:%2:%3")
-                           .arg(h)
-                           .arg(m, 2, 10, QChar(u'0'))
-                           .arg(s, 2, 10, QChar(u'0'))
-                     : QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QChar(u'0'));
-    }
-};
-
-} // namespace
 
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent)
 {
@@ -242,7 +218,12 @@ int LibraryModel::videoCount() const
 
 int LibraryModel::totalCount() const
 {
-    return snapshot_ ? static_cast<int>(snapshot_->videos.size()) : 0;
+    return snapshot_ ? static_cast<int>(snapshot_->videos.size()) - missingCount() : 0;
+}
+
+int LibraryModel::missingCount() const
+{
+    return snapshot_ ? snapshot_->missingCount() : 0;
 }
 
 int LibraryModel::currentRow() const
@@ -339,7 +320,7 @@ void LibraryModel::rebuild()
         {
             continue;
         }
-        if (filterLabel_ == -1 && tile.state != LocationState::Missing)
+        if ((filterLabel_ == -1) != (tile.state == LocationState::Missing))
         {
             continue;
         }

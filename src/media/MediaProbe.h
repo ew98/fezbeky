@@ -47,6 +47,11 @@ public:
     // A poster frame as a WebP image, its longest side at most maxSide pixels. Empty if the file
     // has no video stream or no frame can be decoded.
     QByteArray poster(int maxSide);
+    // The pictures at exactly these times, in ms and in rising order, as WebP. Empty ones could not
+    // be read. This decodes everything from the keyframe before each time, so it is much slower
+    // than strip for its number of pictures.
+    std::vector<QByteArray> picturesAt(int maxSide, const std::vector<std::int64_t>& timesMs,
+                                       const std::function<bool()>& keepGoing);
     // Pictures from the whole length of the video, for PictureStrip. They are taken from the
     // keyframes nearest before each wanted time, which needs little reading and decoding. Empty
     // if there is no video stream or its length is unknown. keepGoing is asked after each

@@ -102,6 +102,26 @@ private slots:
         QVERIFY(!player_->hasEnded());
     }
 
+    void previewsDontChangeWhereTheUserLeftOff()
+    {
+        QVERIFY(player_->previewPath().isEmpty());
+        QSignalSpy stopped(player_.get(), &PlayerController::stopped);
+        player_->preview(clip_.toStdString(), 7);
+        QCOMPARE(stopped.count(), 1); // the video that was open before
+        QCOMPARE(player_->previewPath(), clip_);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->duration() > 39, 10000);
+        player_->seekPercent(50);
+        waitForPosition(20);
+        player_->close();
+        QCOMPARE(stopped.count(), 1);
+        QVERIFY(player_->previewPath().isEmpty());
+
+        player_->open(clip_.toStdString(), 7, 10);
+        QTRY_VERIFY_WITH_TIMEOUT(player_->duration() > 39, 10000);
+        player_->close();
+        QCOMPARE(stopped.count(), 2);
+    }
+
     void picturesFollowThePositionAndCanBeJumpedTo()
     {
         QVERIFY(player_->strip().isEmpty());
