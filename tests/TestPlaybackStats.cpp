@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "player/DrawingPace.h"
 #include "player/PlaybackStats.h"
 
 #include <QTest>
@@ -72,6 +73,41 @@ private slots:
         stats.setPlaying(true, 0);
         play(stats, 0, 100, 40, {2 * kMs, 0, -1});
         QVERIFY(!stats.text(25).contains(QStringLiteral("graphics card")));
+    }
+
+    void slowCardIsNoticed_data()
+    {
+        QTest::addColumn<double>("drawingMs");
+        QTest::addColumn<double>("videoRate");
+        QTest::addColumn<bool>("slow");
+        QTest::newRow("borli") << 83.3 << 25.0 << true;
+        QTest::newRow("nearly too slow") << 35.0 << 25.0 << false;
+        QTest::newRow("just too slow") << 37.0 << 25.0 << true;
+        QTest::newRow("fast") << 7.0 << 60.0 << false;
+        QTest::newRow("more than a screen shows") << 12.0 << 120.0 << false;
+        QTest::newRow("unknown rate") << 83.3 << 0.0 << true;
+    }
+
+    void slowCardIsNoticed()
+    {
+        QFETCH(double, drawingMs);
+        QFETCH(double, videoRate);
+        QFETCH(bool, slow);
+        DrawingPace pace;
+        for (int i = 1; i < DrawingPace::kFrames; ++i)
+        {
+            QVERIFY(!pace.tooSlow(qint64(drawingMs * kMs), videoRate));
+        }
+        QCOMPARE(pace.tooSlow(qint64(drawingMs * kMs), videoRate), slow);
+    }
+
+    void oneSlowFrameIsNotASlowCard()
+    {
+        DrawingPace pace;
+        for (int i = 0; i < 4 * DrawingPace::kFrames; ++i)
+        {
+            QVERIFY(!pace.tooSlow((i == 10 ? 300 : 5) * kMs, 25));
+        }
     }
 
     void shortPlaybackSaysSo()

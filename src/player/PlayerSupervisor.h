@@ -69,6 +69,7 @@ private:
     QElapsedTimer sincePong_;
     int hangTimeout_ = 8000;
     QByteArray renderNode_;
+    bool cardTooSlow_ = false; // found out by an earlier video
     QSize videoSize_;
 };
 

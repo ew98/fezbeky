@@ -41,12 +41,13 @@ public:
         last_ = -1;
     }
 
-    // A frame that began to be drawn at now, after it waited for a free buffer.
-    void addFrame(qint64 now, const Drawing& drawing, qint64 waitedNs)
+    // A frame that began to be drawn at now, after it waited for a free buffer. Returns whether
+    // it counts.
+    bool addFrame(qint64 now, const Drawing& drawing, qint64 waitedNs)
     {
         if (!playing_ || now < settled_)
         {
-            return;
+            return false;
         }
         if (last_ >= 0)
         {
@@ -65,6 +66,7 @@ public:
             cardNs_ += drawing.cardNs;
             ++cardFrames_;
         }
+        return true;
     }
 
     // videoRate is in frames per second, or 0 if it isn't known.

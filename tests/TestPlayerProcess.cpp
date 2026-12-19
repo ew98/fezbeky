@@ -4,11 +4,14 @@
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <array>
 #include <csignal>
+#include <vector>
 
 #include <sys/mman.h>
 
@@ -172,6 +175,124 @@ private slots:
         QTRY_VERIFY(frames.count() > 20);
     }
 
+    void slowCardHandsOverToTheProcessor_data()
+    {
+        QTest::addColumn<QByteArray>("node");
+        QTest::addColumn<bool>("sound");
+        const QDir dri(QStringLiteral("/dev/dri"));
+        for (const QString& name : dri.entryList({QStringLiteral("renderD*")}, QDir::System))
+        {
+            QTest::newRow(qPrintable(name + u" with sound"))
+                << dri.filePath(name).toLocal8Bit() << true;
+            QTest::newRow(qPrintable(name + u" without sound"))
+                << dri.filePath(name).toLocal8Bit() << false;
+        }
+        if (dri.entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty())
+        {
+            QTest::newRow("none") << QByteArray() << false;
+        }
+    }
+
+    void slowCardHandsOverToTheProcessor()
+    {
+        QFETCH(QByteArray, node);
+        QFETCH(bool, sound);
+        if (node.isEmpty())
+        {
+            QSKIP("no graphics device");
+        }
+        QString clip = clip_;
+        if (sound)
+        {
+            clip = dir_.filePath(QStringLiteral("sound.mkv"));
+            QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"),
+                                       {QStringLiteral("-v"), QStringLiteral("error"),
+                                        QStringLiteral("-y"), QStringLiteral("-i"), clip_,
+                                        QStringLiteral("-f"), QStringLiteral("lavfi"),
+                                        QStringLiteral("-i"), QStringLiteral("anullsrc"),
+                                        QStringLiteral("-shortest"), QStringLiteral("-c:v"),
+                                        QStringLiteral("copy"), QStringLiteral("-c:a"),
+                                        QStringLiteral("aac"), clip}),
+                     0);
+        }
+        qputenv("FEZBEKY_SLOW_CARD_MS", "80");
+        const auto restore = qScopeGuard(
+            []
+            {
+                qunsetenv("FEZBEKY_SLOW_CARD_MS");
+            });
+        player_->setRenderNode(node);
+        QSignalSpy chosen(player_.get(), &PlayerSupervisor::rendererChosen);
+        QSignalSpy buffers(player_.get(), &PlayerSupervisor::bufferAdded);
+        // The middle of every picture the processor prepares, as the window would show it.
+        std::vector<Pixel> pictures;
+        connect(player_.get(), &PlayerSupervisor::frameReady, this,
+                [&](int generation, int index)
+                {
+                    for (const auto& added : buffers)
+                    {
+                        const auto buffer = added[0].value<std::shared_ptr<VideoBuffer>>();
+                        if (buffer->generation == generation && buffer->index == index &&
+                            buffer->description.contains(QStringLiteral("stride")))
+                        {
+                            pictures.push_back(middle(*buffer));
+                        }
+                    }
+                });
+        QString stats;
+        double position = 0;
+        bool jumpedBack = false;
+        bool stopped = false;
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&](const QString& name, const QVariant& value)
+                {
+                    if (name == u"fezbeky-stats")
+                    {
+                        stats = value.toString();
+                    }
+                    else if (name == u"time-pos")
+                    {
+                        jumpedBack = jumpedBack || value.toDouble() < position - 0.5;
+                        position = value.toDouble();
+                    }
+                    else if (name == u"pause" || name == u"eof-reached")
+                    {
+                        stopped = stopped || value.toBool();
+                    }
+                });
+        play(clip);
+        QTRY_VERIFY(chosen.count() >= 1);
+        if (!chosen[0][0].toBool())
+        {
+            QSKIP(qPrintable(chosen[0][1].toString()));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(chosen.count(), 2, 10000);
+        QVERIFY(!chosen[1][0].toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(stats.contains(QStringLiteral("since the switch")) &&
+                                     stats.contains(QStringLiteral("of steady playback")),
+                                 10000);
+        QVERIFY2(!stats.contains(QStringLiteral("graphics card")), qPrintable(stats));
+        QVERIFY(pictures.size() > 20);
+        for (const Pixel& picture : pictures) // not one black one
+        {
+            QVERIFY2(
+                picture[0] > 200 && picture[1] < 40 && picture[2] < 40,
+                qPrintable(
+                    QStringLiteral("%1 %2 %3").arg(picture[0]).arg(picture[1]).arg(picture[2])));
+        }
+        QVERIFY(!jumpedBack);
+        QVERIFY(!stopped);
+
+        // The next video doesn't try the card again.
+        player_->stop();
+        chosen.clear();
+        pictures.clear();
+        play(clip);
+        QTRY_VERIFY(pictures.size() > 5);
+        QCOMPARE(chosen.count(), 1);
+        QVERIFY(!chosen[0][0].toBool());
+    }
+
     void survivesACrash()
     {
         QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
@@ -226,6 +347,26 @@ private slots:
     }
 
 private:
+    using Pixel = std::array<int, 3>;
+
+    static Pixel middle(const VideoBuffer& buffer)
+    {
+        const auto stride =
+            static_cast<size_t>(buffer.description[QStringLiteral("stride")].toInteger());
+        const size_t bytes = stride * static_cast<size_t>(buffer.size.height());
+        void* memory = ::mmap(nullptr, bytes, PROT_READ, MAP_SHARED, buffer.fds[0].get(), 0);
+        if (memory == MAP_FAILED)
+        {
+            return {};
+        }
+        const auto* pixel = static_cast<const uchar*>(memory) +
+                            stride * static_cast<size_t>(buffer.size.height() / 2) +
+                            static_cast<size_t>(buffer.size.width() / 2) * 4;
+        const Pixel color{pixel[0], pixel[1], pixel[2]};
+        ::munmap(memory, bytes);
+        return color;
+    }
+
     void play(const QString& path)
     {
         player_->load(QFile::encodeName(path).toStdString());

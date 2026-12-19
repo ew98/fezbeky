@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QSet>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
@@ -174,11 +175,20 @@ void PlayerHost::startRenderer(const QCborMap& message)
             qWarning("Using the slower shared-memory video path: %s", error.what());
         }
     }
-    const bool gpu = renderer_ != nullptr;
-    if (!gpu)
+    gpu_ = renderer_ != nullptr;
+    if (!gpu_)
     {
         renderer_ = FrameRenderer::createShared(mpv_.get());
     }
+    watchRenderer();
+    send(QStringLiteral("renderer"),
+         {{QStringLiteral("gpu"), gpu_}, {QStringLiteral("reason"), reason}});
+    size_ = QSize();
+    applySize();
+}
+
+void PlayerHost::watchRenderer()
+{
     mpv_render_context_set_update_callback(
         renderer_->context(),
         [](void* self)
@@ -190,6 +200,7 @@ void PlayerHost::startRenderer(const QCborMap& message)
                     if (host->renderer_ && (mpv_render_context_update(host->renderer_->context()) &
                                             MPV_RENDER_UPDATE_FRAME))
                     {
+                        host->switching_ = false;
                         host->frameWaiting_ = true;
                         host->renderIfReady();
                     }
@@ -197,8 +208,39 @@ void PlayerHost::startRenderer(const QCborMap& message)
                 Qt::QueuedConnection);
         },
         this);
+}
+
+void PlayerHost::switchToProcessor()
+{
+    if (!gpu_)
+    {
+        return;
+    }
+    qInfo().noquote() << "The graphics card is too slow for this video, so the processor prepares "
+                         "the pictures from now on. Until now:"
+                      << stats_.text(videoRate_);
+    // The video track has to be off while the renderer is replaced, or mpv ends a file without
+    // sound. Not waiting for that here: mpv may need this thread for it, which freeing the
+    // renderer allows for. The sound plays on meanwhile, and the window keeps the last picture
+    // until there is a new one.
+    char* track = mpv_get_property_string(mpv_.get(), "vid");
+    const QByteArray video(track);
+    mpv_free(track);
+    const char* off[] = {"set", "vid", "no", nullptr};
+    mpv_command_async(mpv_.get(), 0, off);
+    renderer_.reset();
+    renderer_ = FrameRenderer::createShared(mpv_.get());
+    gpu_ = false;
+    switching_ = true;
+    switched_ = true;
+    stats_ = {};
+    updateStats();
+    watchRenderer();
+    mpv_set_property_string(mpv_.get(), "vid", video.constData());
     send(QStringLiteral("renderer"),
-         {{QStringLiteral("gpu"), gpu}, {QStringLiteral("reason"), reason}});
+         {{QStringLiteral("gpu"), false},
+          {QStringLiteral("tooSlow"), true},
+          {QStringLiteral("reason"), QStringLiteral("the graphics card is too slow")}});
     size_ = QSize();
     applySize();
 }
@@ -256,7 +298,7 @@ void PlayerHost::applySize()
 void PlayerHost::renderIfReady()
 {
     const auto free = std::find(busy_.begin(), busy_.end(), false);
-    if (!renderer_ || size_.isEmpty() || !frameWaiting_)
+    if (!renderer_ || size_.isEmpty() || !frameWaiting_ || switching_)
     {
         return;
     }
@@ -273,7 +315,20 @@ void PlayerHost::renderIfReady()
     blockedSince_ = -1;
     const auto index = static_cast<int>(free - busy_.begin());
     frameWaiting_ = false;
-    stats_.addFrame(now, renderer_->render(index), waited);
+    PlaybackStats::Drawing drawing = renderer_->render(index);
+    if (gpu_ && slowCardMs_ > 0)
+    {
+        QThread::msleep(static_cast<unsigned long>(slowCardMs_));
+        drawing.finishNs += slowCardMs_ * qint64(1'000'000);
+    }
+    if (!stats_.addFrame(now, drawing, waited))
+    {
+        pace_.reset();
+    }
+    else if (gpu_ && pace_.tooSlow(drawing.prepareNs + drawing.finishNs, videoRate_))
+    {
+        QMetaObject::invokeMethod(this, &PlayerHost::switchToProcessor, Qt::QueuedConnection);
+    }
     drawn_ = true;
     *free = true;
     send(QStringLiteral("frame"),
@@ -311,13 +366,14 @@ void PlayerHost::sendStats()
     mpv_get_property(mpv_.get(), "frame-drop-count", MPV_FORMAT_INT64, &dropped);
     mpv_get_property(mpv_.get(), "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoderDropped);
     const QString text =
-        QStringLiteral("%1; %2x%3 drawn at %4x%5; since it was opened, dropped %6 frames while "
-                       "showing and %7 while decoding")
+        QStringLiteral("%1; %2x%3 drawn at %4x%5; since %6, dropped %7 frames while "
+                       "showing and %8 while decoding")
             .arg(stats_.text(videoRate_))
             .arg(video_.width())
             .arg(video_.height())
             .arg(size_.width())
             .arg(size_.height())
+            .arg(switched_ ? QStringLiteral("the switch") : QStringLiteral("it was opened"))
             .arg(dropped)
             .arg(decoderDropped);
     send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("fezbeky-stats")},
@@ -409,6 +465,7 @@ void PlayerHost::drainEvents()
         case MPV_EVENT_FILE_LOADED:
             stats_ = {};
             drawn_ = false;
+            switched_ = false;
             updateStats();
             send(QStringLiteral("loaded"));
             break;

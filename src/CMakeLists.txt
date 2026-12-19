@@ -66,7 +66,7 @@ add_library(fezbeky_player_client STATIC
 target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core)
 
 add_executable(fezbeky-player
-    player/main.cpp player/PlayerHost.cpp player/PlayerHost.h player/PlaybackStats.h
+    player/main.cpp player/PlayerHost.cpp player/PlayerHost.h player/PlaybackStats.h player/DrawingPace.h
     player/FrameRenderer.h player/GpuFrameRenderer.cpp player/SharedFrameRenderer.cpp)
 target_link_libraries(fezbeky-player PRIVATE fezbeky_core PkgConfig::MPV PkgConfig::EGL PkgConfig::GLES PkgConfig::GBM)
 

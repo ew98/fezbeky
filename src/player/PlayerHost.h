@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ipc/MessageChannel.h"
+#include "player/DrawingPace.h"
 #include "player/FrameRenderer.h"
 
 #include <QElapsedTimer>
@@ -40,6 +41,10 @@ private:
     void createMpv();
     void handle(const QCborMap& message);
     void startRenderer(const QCborMap& message);
+    // Lets mpv tell when renderer_ has a frame to draw.
+    void watchRenderer();
+    // The graphics card is too slow, so the processor prepares the pictures from now on.
+    void switchToProcessor();
     void resize(QSize size);
     // The size frames are drawn at: the video's own size, or the window's if that is smaller.
     // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more
@@ -77,6 +82,12 @@ private:
     bool drawn_ = false;       // any frame of this file
     qint64 blockedSince_ = -1; // when a frame had to wait because the window has all buffers
     bool frameWaiting_ = false;
+    bool gpu_ = false;       // renderer_ draws on the graphics card
+    bool switching_ = false; // until the new renderer has its first frame
+    bool switched_ = false;  // during this file
+    DrawingPace pace_;
+    // For tests: makes the graphics card seem to need this much longer for every frame.
+    const int slowCardMs_ = qEnvironmentVariableIntValue("FEZBEKY_SLOW_CARD_MS");
     QTimer decodingTimer_;
     bool decodingExplained_ = false;
     QTimer statsTimer_;
