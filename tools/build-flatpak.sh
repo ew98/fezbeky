@@ -30,6 +30,7 @@ for notice in "$libs"/share/*/copyright
 do
     install -Dm644 "$notice" "$build/stage/share/licenses/$(basename "$(dirname "$notice")")/copyright"
 done
+python3 tools/third_party.py notices "$build/stage/share/licenses/fezbeky/THIRD-PARTY-NOTICES.txt"
 printf '[Paths]\nPrefix=..\nPlugins=lib/plugins\nQmlImports=lib/qml\n' > "$build/stage/bin/qt.conf"
 cp "$build/stage/bin/qt.conf" "$build/stage/libexec/fezbeky/qt.conf"
 sed -i 's|Prefix=..|Prefix=../..|' "$build/stage/libexec/fezbeky/qt.conf"

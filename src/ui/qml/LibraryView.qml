@@ -202,19 +202,10 @@ Item {
                     scrolled = false
                 }
 
-                // Each wheel notch moves half a thumbnail. Touchpads scroll by their own distance.
-                WheelHandler {
-                    target: null
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: event => {
-                        const step = (view.tileHeight + Theme.gap) / 2
-                        const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y
-                                                             : event.angleDelta.y / 120 * step
-                        const top = grid.originY - grid.topMargin
-                        const bottom = Math.max(top, grid.originY + grid.contentHeight + grid.bottomMargin - grid.height)
-                        grid.contentY = Math.min(bottom, Math.max(top, grid.contentY - dy))
-                        event.accepted = true
-                    }
+                // Each wheel notch moves half a thumbnail.
+                WheelScroll {
+                    view: grid
+                    step: (view.tileHeight + Theme.gap) / 2
                 }
 
                 readonly property int columns: Math.max(1, Math.floor((width - Theme.gap) / (view.tileWidth + Theme.gap)))

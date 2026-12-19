@@ -300,7 +300,7 @@ private slots:
         QString stats;
         double position = 0;
         bool jumpedBack = false;
-        bool stopped = false;
+        QString stopped;
         connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
                 [&](const QString& name, const QVariant& value)
                 {
@@ -315,7 +315,10 @@ private slots:
                     }
                     else if (name == u"pause" || name == u"eof-reached")
                     {
-                        stopped = stopped || value.toBool();
+                        if (value.toBool())
+                        {
+                            stopped += QStringLiteral("%1 at %2 s; ").arg(name).arg(position);
+                        }
                     }
                 });
         play(clip);
@@ -339,7 +342,7 @@ private slots:
                     QStringLiteral("%1 %2 %3").arg(picture[0]).arg(picture[1]).arg(picture[2])));
         }
         QVERIFY(!jumpedBack);
-        QVERIFY(!stopped);
+        QVERIFY2(stopped.isEmpty(), qPrintable(stopped));
 
         // The next video doesn't try the card again.
         player_->stop();

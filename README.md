@@ -203,6 +203,15 @@ The version is in the `VERSION` file. The last number goes up for fixes, the mid
 
 For a release, change `VERSION`, commit, build, and tag the commit, for example `git tag v0.2.0` and `git push origin v0.2.0`.
 
+The LGPL of some libraries asks that their source code is offered along with the package. So put these on the release page together, after building the package:
+
+```
+./tools/third_party.py notices dist/THIRD-PARTY-NOTICES.txt
+./tools/third_party.py sources dist/fezbeky-$(cat VERSION)-library-sources.tar
+```
+
+and `dist/fezbeky.flatpak` with its `.sha256` file.
+
 ## Licence
 
-Fezbeky is under the [MIT licence](LICENSE). The libraries keep their own licences, listed above, and are linked so that they can be replaced. The Flatpak includes their licence texts.
+Fezbeky is under the [MIT licence](LICENSE). The libraries keep their own licences, listed above, and are linked so that they can be replaced. The Flatpak includes their licence texts, which the app shows under Settings → About → Licences. The source code of the LGPL libraries is on the [releases page](https://github.com/ew98/fezbeky/releases), next to the package.

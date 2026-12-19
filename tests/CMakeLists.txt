@@ -20,6 +20,9 @@ add_dependencies(TestPlayerProcess fezbeky-player)
 
 add_test(NAME LicenceCheck COMMAND python3 "${PROJECT_SOURCE_DIR}/tools/check_licences.py"
          "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+# Also what the app shows under Settings > About > Licences in a build that isn't packaged.
+add_test(NAME ThirdPartyNotices COMMAND python3 "${PROJECT_SOURCE_DIR}/tools/third_party.py" notices
+         "${PROJECT_BINARY_DIR}/share/licenses/fezbeky/THIRD-PARTY-NOTICES.txt")
 add_test(NAME SourceLint COMMAND python3 "${PROJECT_SOURCE_DIR}/tools/lint_sources.py")
 
 fezbeky_test(TestLibraryStore fezbeky_library)
@@ -57,6 +60,11 @@ target_compile_definitions(TestDuplicates PRIVATE QML_FOLDER="${PROJECT_SOURCE_D
 add_dependencies(TestDuplicates fezbeky-worker)
 fezbeky_test(TestFolderPicker Qt6::Quick Qt6::QuickControls2)
 target_compile_definitions(TestFolderPicker PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
+fezbeky_test(TestSettingsView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2)
+target_sources(TestSettingsView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LogFolder.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/LicenceNotices.cpp")
+target_compile_definitions(TestSettingsView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestPlayerView fezbeky_player_client Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES
              WebP::webp)
 target_sources(TestPlayerView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerController.cpp"

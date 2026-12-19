@@ -17,6 +17,7 @@ REVIEWED = {
     "ffmpeg": "LGPL-2.1-or-later",  # build flags are checked below
     "qtbase": "LGPL-3.0-only", "qtdeclarative": "LGPL-3.0-only", "qtsvg": "LGPL-3.0-only",
     "double-conversion": "BSD-3-Clause", "libb2": "CC0-1.0",
+    "pkgconf": "ISC AND BSD-2-Clause",  # a build tool whose library gets copied along
     # These install no code on Linux: the system's own library is used.
     "egl": "MIT", "libiconv": "MIT", "opengl": "MIT", "opengl-registry": "MIT", "pthread": "MIT",
     "qtshadertools": "LGPL-3.0-only", "qtlanguageserver": "LGPL-3.0-only",
@@ -94,4 +95,5 @@ class LicenceCheck:
         return bool(self.problems)
 
 
-sys.exit(LicenceCheck(pathlib.Path(sys.argv[1])).run())
+if __name__ == "__main__":
+    sys.exit(LicenceCheck(pathlib.Path(sys.argv[1])).run())

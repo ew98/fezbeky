@@ -93,8 +93,13 @@ Rectangle {
     }
 
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
+
+        WheelScroll {
+            view: scroll.contentItem as Flickable
+        }
 
         Column {
             width: parent.width

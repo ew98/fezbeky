@@ -13,6 +13,7 @@ Rectangle {
     required property AppSettings settings
     required property var about // built, copyright and url
     required property LogFolder logs
+    required property LicenceNotices notices
 
     signal closed
 
@@ -70,9 +71,14 @@ Rectangle {
 
         ScrollView {
             id: scroll
+            objectName: "settingsPage"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
+
+            WheelScroll {
+                view: scroll.contentItem as Flickable
+            }
 
             ColumnLayout {
                 width: Math.min(scroll.availableWidth - 48, 760)
@@ -364,13 +370,24 @@ Rectangle {
                     wrapMode: Text.Wrap
                     color: Theme.dim
                     text: view.about.copyright + "\n" + qsTr("Free software under the MIT License.")
+                          + "\n" + qsTr("Uses Qt, FFmpeg, mpv, libplacebo and FriBidi under the GNU Lesser General Public License, and other libraries under their own licences.")
                 }
 
-                Button {
-                    text: qsTr("Project on GitHub")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Opens %1 in your browser").arg(view.about.url)
-                    onClicked: Qt.openUrlExternally(view.about.url)
+                RowLayout {
+                    spacing: Theme.gap
+
+                    Button {
+                        text: qsTr("Project on GitHub")
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Opens %1 in your browser").arg(view.about.url)
+                        onClicked: Qt.openUrlExternally(view.about.url)
+                    }
+
+                    Button {
+                        text: qsTr("Licences")
+                        visible: view.notices.available
+                        onClicked: licences.open()
+                    }
                 }
 
                 Item {
@@ -416,6 +433,51 @@ Rectangle {
             }
             confirmRestore.info = info
             confirmRestore.open()
+        }
+    }
+
+    Dialog {
+        id: licences
+        objectName: "licences"
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(view.width - 80, 800)
+        height: view.height - 80
+        modal: true
+        title: qsTr("Licences of the included libraries")
+        standardButtons: Dialog.Close
+        onAboutToShow: if (notices.count === 0) notices.model = view.notices.lines()
+        onOpened: notices.forceActiveFocus()
+
+        ListView {
+            id: notices
+            objectName: "notices"
+            anchors.fill: parent
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            WheelScroll {
+                view: notices
+                step: notices.height / 2 // it is very long
+            }
+            Keys.onPressed: event => {
+                const page = event.key === Qt.Key_PageDown ? height : event.key === Qt.Key_PageUp ? -height : 0
+                if (page !== 0) {
+                    contentY = Math.max(originY, Math.min(contentY + page, originY + contentHeight - height))
+                    event.accepted = true
+                }
+            }
+
+            delegate: Label {
+                required property string modelData
+                width: ListView.view.width - 16
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                font.family: "monospace"
+                font.pixelSize: 12
+                text: modelData
+            }
         }
     }
 

@@ -80,7 +80,7 @@ set_source_files_properties(ui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TR
 qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
     QML_FILES ui/qml/Main.qml ui/qml/Theme.qml ui/qml/LibraryView.qml ui/qml/Tile.qml
         ui/qml/Sidebar.qml ui/qml/LabelEditor.qml ui/qml/SettingsView.qml ui/qml/PlayerView.qml
-        ui/qml/FolderPicker.qml ui/qml/DuplicatesView.qml
+        ui/qml/FolderPicker.qml ui/qml/DuplicatesView.qml ui/qml/WheelScroll.qml
     RESOURCES ui/qml/icons/settings.svg ui/qml/icons/back.svg ui/qml/icons/play.svg
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
@@ -91,7 +91,8 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/StripComparer.cpp ui/StripComparer.h
         ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
         ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h
-        ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h)
+        ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h
+        ui/LicenceNotices.cpp ui/LicenceNotices.h)
 target_include_directories(fezbeky PRIVATE ui)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"

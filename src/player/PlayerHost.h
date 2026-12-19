@@ -45,6 +45,9 @@ private:
     void watchRenderer();
     // The graphics card is too slow, so the processor prepares the pictures from now on.
     void switchToProcessor();
+    // The new renderer has its first frame.
+    void finishSwitch();
+    bool reachedEnd() const;
     void resize(QSize size);
     // The size frames are drawn at: the video's own size, or the window's if that is smaller.
     // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more

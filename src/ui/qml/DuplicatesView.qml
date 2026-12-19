@@ -147,6 +147,9 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             model: view.finder.groups
             ScrollBar.vertical: ScrollBar {}
+            WheelScroll {
+                view: list
+            }
 
             delegate: Rectangle {
                 id: group
@@ -353,6 +356,9 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 model: confirm.paths
                 ScrollBar.vertical: ScrollBar {}
+                WheelScroll {
+                    view: pathList
+                }
                 delegate: Label {
                     required property string modelData
                     width: pathList.width - 12

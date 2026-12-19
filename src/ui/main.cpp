@@ -14,6 +14,7 @@
 #include "ui/DuplicateFinder.h"
 #include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
+#include "ui/LicenceNotices.h"
 #include "ui/LogFolder.h"
 #include "ui/PlayerController.h"
 #include "ui/PosterProvider.h"
@@ -153,6 +154,8 @@ int main(int argc, char* argv[])
                      &LibraryService::savePosition);
 
     LogFolder logs(AppPaths::logDir());
+    LicenceNotices notices(QCoreApplication::applicationDirPath() +
+                           QStringLiteral("/../share/licenses/fezbeky/THIRD-PARTY-NOTICES.txt"));
     QQmlApplicationEngine engine;
     engine.addImageProvider(
         QStringLiteral("poster"),
@@ -174,6 +177,7 @@ int main(int argc, char* argv[])
          {QStringLiteral("controller"), QVariant::fromValue(&controller)},
          {QStringLiteral("library"), QVariant::fromValue(&library)},
          {QStringLiteral("logs"), QVariant::fromValue(&logs)},
+         {QStringLiteral("notices"), QVariant::fromValue(&notices)},
          {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
          {QStringLiteral("model"), QVariant::fromValue(&model)},
          {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
@@ -191,11 +195,18 @@ int main(int argc, char* argv[])
     if (const QString shot = qEnvironmentVariable("FEZBEKY_SCREENSHOT"); !shot.isEmpty())
     {
         const QString screen = qEnvironmentVariable("FEZBEKY_SCREENSHOT_SCREEN");
-        if (screen == u"settings")
+        if (screen == u"settings" || screen == u"licences")
         {
             engine.rootObjects().value(0)->setProperty("settingsOpen", true);
         }
-        else if (screen == u"duplicates")
+        if (screen == u"licences")
+        {
+            if (auto* dialog = engine.rootObjects().value(0)->findChild<QObject*>("licences"))
+            {
+                QMetaObject::invokeMethod(dialog, "open");
+            }
+        }
+        if (screen == u"duplicates")
         {
             engine.rootObjects().value(0)->setProperty("duplicatesOpen", true);
         }

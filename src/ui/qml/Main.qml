@@ -11,6 +11,7 @@ ApplicationWindow {
     required property LibraryModel model
     required property AppSettings settings
     required property LogFolder logs
+    required property LicenceNotices notices
 
     required property DuplicateFinder duplicates
 
@@ -74,6 +75,7 @@ ApplicationWindow {
         settings: window.settings
         about: window.about
         logs: window.logs
+        notices: window.notices
         onClosed: window.settingsOpen = false
     }
 

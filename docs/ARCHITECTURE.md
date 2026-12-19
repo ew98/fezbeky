@@ -214,4 +214,4 @@ The stages are `metadata`, then `poster`, then `strip` (decision 19).
 - **Local files only:** mpv only receives plain local paths, with its config, scripts and ytdl hook off.
 - **App folders only:** `AppPaths` is the only source of writable paths. The lint test rejects hardcoded ones.
 - **User data safe:** it is in a separate file from everything that can be rebuilt.
-- **Licences:** `tools/check_licences.py` checks every vcpkg package against an allowlist, and the built FFmpeg and libmpv for GPL parts. It runs with the tests and before a Flatpak is made.
+- **Licences:** `tools/check_licences.py` checks every vcpkg package against an allowlist, and the built FFmpeg and libmpv for GPL parts. It runs with the tests and before a Flatpak is made. `tools/third_party.py` writes the notices the app shows, including those of the code inside Qt, and the archive of LGPL sources for a release. It finds the sources by the checksums vcpkg recorded.

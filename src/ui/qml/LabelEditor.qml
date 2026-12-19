@@ -71,11 +71,15 @@ Dialog {
         }
 
         ListView {
+            id: choices
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             model: editor.choices
             ScrollBar.vertical: ScrollBar {}
+            WheelScroll {
+                view: choices
+            }
 
             delegate: CheckDelegate {
                 required property var modelData

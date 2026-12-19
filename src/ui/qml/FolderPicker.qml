@@ -79,6 +79,9 @@ Dialog {
             currentIndex: -1
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
+            WheelScroll {
+                view: list
+            }
 
             model: FolderListModel {
                 id: folders

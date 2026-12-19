@@ -203,7 +203,7 @@ void PlayerHost::watchRenderer()
                     if (host->renderer_ && (mpv_render_context_update(host->renderer_->context()) &
                                             MPV_RENDER_UPDATE_FRAME))
                     {
-                        host->switching_ = false;
+                        host->finishSwitch();
                         host->frameWaiting_ = true;
                         host->renderIfReady();
                     }
@@ -246,6 +246,29 @@ void PlayerHost::switchToProcessor()
           {QStringLiteral("reason"), QStringLiteral("the graphics card is too slow")}});
     size_ = QSize();
     applySize();
+}
+
+void PlayerHost::finishSwitch()
+{
+    if (!switching_)
+    {
+        return;
+    }
+    switching_ = false;
+    // In case the video really ended meanwhile.
+    if (reachedEnd())
+    {
+        ended_ = true;
+        updateStats();
+        send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("eof-reached")},
+                                          {QStringLiteral("value"), true}});
+    }
+}
+
+bool PlayerHost::reachedEnd() const
+{
+    int ended = 0;
+    return mpv_get_property(mpv_.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended != 0;
 }
 
 void PlayerHost::resize(QSize size)
@@ -547,6 +570,11 @@ void PlayerHost::drainEvents()
                 }
                 else if (qstrcmp(property->name, "eof-reached") == 0)
                 {
+                    // A video without sound seems to have ended while its picture is off.
+                    if (on && (switching_ || !reachedEnd()))
+                    {
+                        break;
+                    }
                     ended_ = on;
                     updateStats();
                 }
