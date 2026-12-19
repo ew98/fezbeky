@@ -160,8 +160,9 @@ private:
     void openDisplay(const std::string& renderNode)
     {
         node_.reset(::open(renderNode.c_str(), O_RDWR | O_CLOEXEC));
+        decodingNode_.reset(::open(renderNode.c_str(), O_RDWR | O_CLOEXEC));
         gbm_ = node_.isValid() ? gbm_create_device(node_.get()) : nullptr;
-        if (!gbm_)
+        if (!gbm_ || !decodingNode_.isValid())
         {
             throw std::runtime_error("cannot open graphics device " + renderNode);
         }
@@ -201,7 +202,7 @@ private:
                                     },
                                     nullptr};
         // Lets mpv use the same device for hardware decoding.
-        mpv_opengl_drm_params_v2 drm{-1, -1, -1, nullptr, node_.get()};
+        mpv_opengl_drm_params_v2 drm{-1, -1, -1, nullptr, decodingNode_.get()};
         mpv_render_param params[] = {
             {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
             {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &init},
@@ -287,6 +288,9 @@ private:
     }
 
     UniqueFd node_;
+    // Opened separately for the decoding driver. The kernel numbers a card's memory per open file,
+    // so with one file for both, the drawing driver could free pictures still being decoded.
+    UniqueFd decodingNode_;
     gbm_device* gbm_ = nullptr;
     EGLDisplay display_ = EGL_NO_DISPLAY;
     EGLContext gl_ = EGL_NO_CONTEXT;

@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QPoint>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -24,6 +25,11 @@ class TestPlayerProcess : public QObject
 private slots:
     void initTestCase()
     {
+        // The video driver library built for this app only looks for drivers in its own folder.
+        if (!qEnvironmentVariableIsSet("LIBVA_DRIVERS_PATH"))
+        {
+            qputenv("LIBVA_DRIVERS_PATH", "/usr/lib/x86_64-linux-gnu/dri");
+        }
         // Solid red, so the pixels that arrive can be checked.
         clip_ = dir_.filePath(QStringLiteral("red.mkv"));
         QCOMPARE(
@@ -109,6 +115,57 @@ private slots:
         QVERIFY2(stats.contains(QStringLiteral("320x180 drawn at 320x180")), qPrintable(stats));
         const double shown = stats.section(u' ', 3, 3).toDouble();
         QVERIFY2(shown > 5 && shown < 27, qPrintable(stats)); // slow if the computer is busy
+    }
+
+    void barsAreSolidBlack_data()
+    {
+        QTest::addColumn<QSize>("window");
+        QTest::addColumn<QPoint>("bar");
+        QTest::newRow("above and below") << QSize(200, 200) << QPoint(100, 10);
+        QTest::newRow("at the sides") << QSize(300, 100) << QPoint(10, 50);
+    }
+
+    void barsAreSolidBlack()
+    {
+        QFETCH(QSize, window);
+        QFETCH(QPoint, bar);
+        player_->setVideoSize(window);
+        // Hands each buffer back only after looking at it, or the player may be drawing in it.
+        player_->disconnect(player_.get());
+        QSignalSpy buffers(player_.get(), &PlayerSupervisor::bufferAdded);
+        int checked = 0;
+        int transparent = 0;
+        Pixel barColor{};
+        Pixel videoColor{};
+        connect(player_.get(), &PlayerSupervisor::frameReady, this,
+                [&](int generation, int index)
+                {
+                    for (const auto& added : buffers)
+                    {
+                        const auto buffer = added[0].value<std::shared_ptr<VideoBuffer>>();
+                        if (buffer->generation != generation || buffer->index != index ||
+                            buffer->size != window)
+                        {
+                            continue;
+                        }
+                        ++checked;
+                        for (int y = 0; y < window.height(); ++y)
+                        {
+                            for (const int x : {0, window.width() / 2, window.width() - 1})
+                            {
+                                transparent += pixel(*buffer, {x, y})[3] == 255 ? 0 : 1;
+                            }
+                        }
+                        barColor = pixel(*buffer, bar);
+                        videoColor = pixel(*buffer, {window.width() / 2, window.height() / 2});
+                    }
+                    player_->releaseBuffer(generation, index);
+                });
+        play(clip_);
+        QTRY_VERIFY(checked > 10);
+        QCOMPARE(transparent, 0);
+        QCOMPARE(barColor, (Pixel{0, 0, 0, 255}));
+        QVERIFY(videoColor[0] > 200);
     }
 
     // For measuring by hand, for example:
@@ -235,7 +292,8 @@ private slots:
                         if (buffer->generation == generation && buffer->index == index &&
                             buffer->description.contains(QStringLiteral("stride")))
                         {
-                            pictures.push_back(middle(*buffer));
+                            pictures.push_back(pixel(
+                                *buffer, {buffer->size.width() / 2, buffer->size.height() / 2}));
                         }
                     }
                 });
@@ -293,6 +351,94 @@ private slots:
         QVERIFY(!chosen[0][0].toBool());
     }
 
+    void decodesOnTheCard_data()
+    {
+        QTest::addColumn<QByteArray>("node");
+        QTest::addColumn<bool>("damaged");
+        const QDir dri(QStringLiteral("/dev/dri"));
+        for (const QString& name : dri.entryList({QStringLiteral("renderD*")}, QDir::System))
+        {
+            QTest::newRow(qPrintable(name + u" undamaged"))
+                << dri.filePath(name).toLocal8Bit() << false;
+            QTest::newRow(qPrintable(name + u" damaged"))
+                << dri.filePath(name).toLocal8Bit() << true;
+        }
+        if (dri.entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty())
+        {
+            QTest::newRow("none") << QByteArray() << false;
+        }
+    }
+
+    // An undamaged video stays on the card. After failures the processor takes over at once,
+    // though the next complete picture in this file is far away.
+    void decodesOnTheCard()
+    {
+        QFETCH(QByteArray, node);
+        QFETCH(bool, damaged);
+        if (node.isEmpty())
+        {
+            QSKIP("no graphics device");
+        }
+        const QString whole = dir_.filePath(QStringLiteral("whole.mkv"));
+        const QString broken = dir_.filePath(QStringLiteral("broken.mkv"));
+        const QStringList quiet{QStringLiteral("-v"), QStringLiteral("error"),
+                                QStringLiteral("-y")};
+        if (!QFile::exists(whole))
+        {
+            QCOMPARE(
+                QProcess::execute(
+                    QStringLiteral("ffmpeg"),
+                    quiet + QStringList{QStringLiteral("-f"), QStringLiteral("lavfi"),
+                                        QStringLiteral("-i"),
+                                        QStringLiteral("testsrc2=size=640x360:rate=25:duration=12"),
+                                        QStringLiteral("-c:v"), QStringLiteral("libx264"),
+                                        QStringLiteral("-bf"), QStringLiteral("0"),
+                                        QStringLiteral("-g"), QStringLiteral("1000"),
+                                        QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+                                        whole}),
+                0);
+            QCOMPARE(
+                QProcess::execute(
+                    QStringLiteral("ffmpeg"),
+                    quiet + QStringList{QStringLiteral("-i"), whole, QStringLiteral("-c"),
+                                        QStringLiteral("copy"), QStringLiteral("-bsf:v"),
+                                        QStringLiteral("noise=amount='if(between(n,50,60),1,0)'"),
+                                        broken}),
+                0);
+        }
+        player_->setRenderNode(node);
+        QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
+        QString decoder;
+        bool onCard = false;
+        qsizetype framesBefore = 0; // when the card was given up
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&](const QString& name, const QVariant& value)
+                {
+                    if (name == u"hwdec-current")
+                    {
+                        decoder = value.toString();
+                        onCard = onCard || decoder.startsWith(u"vaapi");
+                        framesBefore = frames.count();
+                    }
+                });
+        play(damaged ? broken : whole);
+        QTRY_VERIFY(frames.count() > 5);
+        if (!onCard)
+        {
+            QSKIP("this card can't decode the clip");
+        }
+        if (damaged)
+        {
+            QTRY_COMPARE(decoder, QStringLiteral("no"));
+            QTRY_VERIFY_WITH_TIMEOUT(frames.count() > framesBefore + 50, 4000);
+        }
+        else
+        {
+            QTRY_VERIFY_WITH_TIMEOUT(frames.count() > 125, 10000);
+            QVERIFY2(decoder.startsWith(u"vaapi"), qPrintable(decoder));
+        }
+    }
+
     void survivesACrash()
     {
         QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
@@ -347,9 +493,9 @@ private slots:
     }
 
 private:
-    using Pixel = std::array<int, 3>;
+    using Pixel = std::array<int, 4>;
 
-    static Pixel middle(const VideoBuffer& buffer)
+    static Pixel pixel(const VideoBuffer& buffer, QPoint at)
     {
         const auto stride =
             static_cast<size_t>(buffer.description[QStringLiteral("stride")].toInteger());
@@ -359,12 +505,11 @@ private:
         {
             return {};
         }
-        const auto* pixel = static_cast<const uchar*>(memory) +
-                            stride * static_cast<size_t>(buffer.size.height() / 2) +
-                            static_cast<size_t>(buffer.size.width() / 2) * 4;
-        const Pixel color{pixel[0], pixel[1], pixel[2]};
+        const auto* color = static_cast<const uchar*>(memory) +
+                            stride * static_cast<size_t>(at.y()) + static_cast<size_t>(at.x()) * 4;
+        const Pixel result{color[0], color[1], color[2], color[3]};
         ::munmap(memory, bytes);
-        return color;
+        return result;
     }
 
     void play(const QString& path)

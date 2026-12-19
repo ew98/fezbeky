@@ -55,6 +55,8 @@ private:
     // Notes a change that decides whether playback is steady.
     void updateStats();
     void explainDecoding();
+    // The graphics card began to decode this file and then failed.
+    void decodeOnProcessor();
     void load(const QCborMap& message);
     static bool allowed(const std::vector<QByteArray>& words);
     void runCommand(const QCborMap& message);

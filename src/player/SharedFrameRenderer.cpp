@@ -87,10 +87,31 @@ public:
         QElapsedTimer timer;
         timer.start();
         mpv_render_context_render(context_, params);
+        makeBarsOpaque(static_cast<uchar*>(memory_.at(static_cast<size_t>(buffer))));
         return {timer.nsecsElapsed(), 0, -1};
     }
 
 private:
+    // mpv leaves the fourth byte of the black bars around the video at 0, which the window would
+    // take for transparent: the desktop then shows whatever is behind it, and that flickers.
+    void makeBarsOpaque(uchar* picture) const
+    {
+        const auto width = static_cast<size_t>(size_.width());
+        for (size_t y = 0; y < static_cast<size_t>(size_.height()); ++y)
+        {
+            uchar* alpha = picture + y * stride_ + 3;
+            size_t left = 0;
+            for (; left < width && alpha[left * 4] == 0; ++left)
+            {
+                alpha[left * 4] = 255;
+            }
+            for (size_t right = width; right > left && alpha[(right - 1) * 4] == 0; --right)
+            {
+                alpha[(right - 1) * 4] = 255;
+            }
+        }
+    }
+
     void unmap()
     {
         for (void*& memory : memory_)

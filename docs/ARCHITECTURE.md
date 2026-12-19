@@ -69,12 +69,15 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - Frames are drawn at the video's own size, or the window's if that is smaller, and the window enlarges them on the GPU. Drawing at screen size made a 720p frame take 53 ms on the CPU path in a 2560×1440 window, and dropped 37% of frames.
     - On the CPU (shared-memory) path, mpv uses libswscale's fast mode: 1.4 ms per 1080p frame instead of 26 ms, which 60 fps video needs. It can soften fine coloured edges slightly; the GPU path isn't affected.
     - The window updates one texture per buffer in place instead of making a new one per frame.
+    - On the CPU path mpv leaves the black bars transparent, so the player makes them solid. Otherwise the desktop shows through, which flickered.
     - **Slow graphics cards.** If drawing takes more than 90% of the time between two frames, averaged over 25 frames of steady playback (`DrawingPace`), the player switches to the CPU path in the middle of the video and logs why. A GT 1030 with the nouveau driver needed 83 ms for a 720p frame and showed 12 of 25 frames per second.
       - The video track is turned off while mpv's renderer is replaced, and back on after. The sound plays on and the window keeps the last picture.
       - Later videos start on the CPU path, until the app is closed. Nothing is saved, so a new driver or card gets its chance at the next start.
       - `FEZBEKY_SLOW_CARD_MS=80` makes any card seem that slow, for tests.
     - When playback stops, the log reports the video's frame rate and the rate shown, the drawing times and mpv's dropped frames. `PlaybackStats` counts only steady playback at normal speed, from 1 second after a pause or jump. It separates preparing a frame, waiting for the graphics card (with the time the card itself measured, if it can) and waiting for the window to hand back a buffer.
     - If the graphics card refuses to decode a video, mpv's warnings stay in the log, followed by a line that says the processor does it instead.
+    - **Decoding and drawing open the graphics device separately.** The kernel numbers a card's memory per open file. With one file for both, Mesa's and Intel's drivers interfered: decoding failed after about ten pictures, and the player sometimes crashed.
+    - If decoding fails partway, the player sets mpv's `hwdec` to `no`, which goes on from the current position. mpv's own fallback tries the card in another way and shows nothing until the next keyframe.
 
 15. **Hiding a category or tag (a reverse filter).**
     - The eye button next to a label in the sidebar, or **Hide this category / tag** in its right-click menu, hides it in every view: the flat grid, groupings, other filters and search.

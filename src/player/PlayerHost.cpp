@@ -17,6 +17,9 @@
 namespace fezbeky
 {
 
+// On the graphics card if it can, with the methods mpv trusts.
+static constexpr const char* kDecoding = "auto-safe";
+
 PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
     : QObject(parent), channel_(std::move(socket))
 {
@@ -54,7 +57,7 @@ void PlayerHost::createMpv()
         {"vo", "libmpv"},
         {"idle", "yes"},
         {"keep-open", "yes"},
-        {"hwdec", "auto-safe"},
+        {"hwdec", kDecoding},
         {"gpu-hwdec-interop", "vaapi"},
         {"save-position-on-quit", "no"},
         {"resume-playback", "no"},
@@ -348,6 +351,7 @@ void PlayerHost::load(const QCborMap& message)
     const QByteArray start =
         QByteArray::number(message[QStringLiteral("start")].toDouble(), 'f', 3);
     mpv_set_property_string(mpv_.get(), "start", start.constData());
+    mpv_set_property_string(mpv_.get(), "hwdec", kDecoding);
     decodingExplained_ = false;
     const char* command[] = {"loadfile", path.constData(), "replace", nullptr};
     mpv_command_async(mpv_.get(), 0, command);
@@ -396,6 +400,21 @@ void PlayerHost::explainDecoding()
         qInfo("The graphics card can't decode this video, so the processor does it. This is "
               "normal on some cards.");
     }
+}
+
+void PlayerHost::decodeOnProcessor()
+{
+    if (decodingExplained_)
+    {
+        return;
+    }
+    decodingExplained_ = true;
+    qInfo("The graphics card stopped decoding this video, so the processor does it from now on.");
+    // By itself mpv would try the card in another way, and show nothing until the next complete
+    // picture in the file, which can be many seconds away. Changing this option makes it start
+    // again from the current position. Not waiting for that: mpv may need this thread for it.
+    const char* command[] = {"set", "hwdec", "no", nullptr};
+    mpv_command_async(mpv_.get(), 0, command);
 }
 
 bool PlayerHost::allowed(const std::vector<QByteArray>& words)
@@ -492,6 +511,10 @@ void PlayerHost::drainEvents()
             if (std::strstr(log->text, "Failed setup for format"))
             {
                 decodingTimer_.start(); // after the last of several, when mpv has chosen
+            }
+            else if (std::strstr(log->text, "Attempting next decoding method after failure"))
+            {
+                decodeOnProcessor();
             }
             break;
         }
