@@ -352,6 +352,20 @@ void LibraryService::planned(const std::vector<ScanPlan>& plans,
     mounts_ = mounts;
     if (fullSync && unreachable_ != unreachable)
     {
+        for (const QString& folder : unreachable)
+        {
+            if (!unreachable_.contains(folder))
+            {
+                qWarning("Not connected: %s", qPrintable(folder));
+            }
+        }
+        for (const QString& folder : std::as_const(unreachable_))
+        {
+            if (!unreachable.contains(folder))
+            {
+                qInfo("No longer missing: %s", qPrintable(folder));
+            }
+        }
         unreachable_ = unreachable;
         emit unreachableChanged();
     }
@@ -377,6 +391,12 @@ void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByte
         if (unreadable_ != unreadableNext_)
         {
             unreadable_ = unreadableNext_;
+            if (!unreadable_.isEmpty())
+            {
+                qWarning("%lld files or folders could not be read, such as %s",
+                         static_cast<long long>(unreadable_.size()),
+                         qPrintable(unreadable_.first()));
+            }
             emit unreadableChanged();
         }
         QMetaObject::invokeMethod(writer_, &LibraryWriter::dropMissing);
@@ -471,16 +491,18 @@ void LibraryService::handleWorker(const QCborMap& message)
         }
         else
         {
-            qInfo("No picture strip for video %lld: %s", video,
-                  qPrintable(message[QStringLiteral("error")].toString()));
+            qWarning("No picture strip for %s: %s",
+                     message[QStringLiteral("file")].toByteArray().constData(),
+                     qPrintable(message[QStringLiteral("error")].toString()));
         }
     }
     else if (type == u"indexed")
     {
         if (!message[QStringLiteral("ok")].toBool())
         {
-            qInfo("Could not read video %lld: %s", message[QStringLiteral("video")].toInteger(),
-                  qPrintable(message[QStringLiteral("error")].toString()));
+            qWarning("Could not read %s: %s",
+                     message[QStringLiteral("file")].toByteArray().constData(),
+                     qPrintable(message[QStringLiteral("error")].toString()));
         }
         requestSnapshot();
     }

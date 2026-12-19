@@ -55,6 +55,7 @@ private:
     QElapsedTimer sincePong_;
     QElapsedTimer sinceFileStarted_;
     bool busyWithFile_ = false;
+    QByteArray currentFile_;
     bool wanted_ = false;
     bool everStarted_ = false;
     int pingTimeout_ = 10000;

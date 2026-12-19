@@ -12,6 +12,7 @@ Rectangle {
     required property LibraryService library
     required property AppSettings settings
     required property var about // built, copyright and url
+    required property LogFolder logs
 
     signal closed
 
@@ -291,6 +292,50 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: ok ? Theme.text : Theme.danger
+                }
+
+                Label {
+                    Layout.topMargin: Theme.gap * 2
+                    text: qsTr("Log")
+                    font.pixelSize: 20
+                    font.bold: true
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.dim
+                    text: qsTr("Fezbeky notes problems and crashes in a log, to help find their cause. It names video files and folders. It stays on this computer, only your user account can read it, and it is not part of backups.")
+                }
+
+                // Can be selected, for when the folder can't be opened from here.
+                TextEdit {
+                    Layout.fillWidth: true
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: Text.WrapAnywhere
+                    font: Application.font
+                    color: Theme.text
+                    selectionColor: Theme.accent
+                    text: view.logs.path
+                }
+
+                RowLayout {
+                    Button {
+                        text: qsTr("Open log folder")
+                        onClicked: logResult.text = view.logs.open() ? "" : qsTr("The folder could not be opened.")
+                    }
+                    Button {
+                        text: qsTr("Clear log")
+                        onClicked: {
+                            view.logs.clear()
+                            logResult.text = qsTr("The log was cleared.")
+                        }
+                    }
+                    Label {
+                        id: logResult
+                        color: Theme.dim
+                    }
                 }
 
                 Label {

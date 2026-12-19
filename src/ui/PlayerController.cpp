@@ -53,7 +53,8 @@ PlayerController::PlayerController(QString playerProgram, AppSettings* settings,
     connect(&supervisor_, &PlayerSupervisor::failed, this,
             [this](PlayerSupervisor::Failure failure, const QString& detail)
             {
-                qWarning() << "Playback failed:" << failure << detail;
+                qWarning().noquote() << "Playback failed:" << failure << detail << "-"
+                                     << QFile::decodeName(file_.c_str());
                 loaded_ = false;
                 ended_ = false;
                 emit stateChanged();

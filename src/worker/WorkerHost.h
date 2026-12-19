@@ -55,6 +55,7 @@ private:
     std::deque<ScanRequest> scans_;
     bool scanning_ = false;
     bool indexing_ = false;
+    QByteArray indexedFile_; // the last one the index task began
     bool indexAgain_ = false;
     QHash<std::int64_t, QByteArray> mounts_;
 

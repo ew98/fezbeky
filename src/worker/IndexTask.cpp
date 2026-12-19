@@ -128,9 +128,9 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                 continue;
             }
             tried_.insert(video.videoId);
-            emit started(video.videoId);
             const std::filesystem::path file =
                 std::filesystem::path(mount->toStdString()) / video.relPath.toStdString();
+            emit started(video.videoId, QByteArray::fromStdString(file.native()));
             QString error;
             bool ok = true;
             if (needInfo)
@@ -230,13 +230,16 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
         }
         const std::int64_t id = video->videoId;
         triedStrips_.insert(id);
-        emit stripping(id, left);
+        const std::filesystem::path file =
+            std::filesystem::path(mounts.value(video->volumeId).toStdString()) /
+            video->relPath.toStdString();
+        const QByteArray name = QByteArray::fromStdString(file.native());
+        emit stripping(id, name, left);
         derived.startStage(id, Stages::kStrip, video->mtimeNs);
         QString error;
         try
         {
-            MediaFile media(std::filesystem::path(mounts.value(video->volumeId).toStdString()) /
-                            video->relPath.toStdString());
+            MediaFile media(file);
             QElapsedTimer sinceReport;
             sinceReport.start();
             const auto pictures = media.strip(kStripSide,
@@ -245,7 +248,7 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
                                                   if (sinceReport.elapsed() > 5000)
                                                   {
                                                       sinceReport.restart();
-                                                      emit stripping(id, left);
+                                                      emit stripping(id, name, left);
                                                   }
                                                   return !cancel_;
                                               });

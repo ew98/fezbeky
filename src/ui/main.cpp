@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "core/AppInfo.h"
 #include "core/AppLock.h"
+#include "core/AppLog.h"
 #include "core/AppPaths.h"
+#include "core/CrashHandler.h"
 #include "core/NetworkGuard.h"
 #include "core/QuitSignals.h"
+#include "core/SessionMark.h"
 #include "ui/AppSettings.h"
 #include "ui/BuildInfo.h"
 #include "ui/CommandLine.h"
@@ -11,6 +14,7 @@
 #include "ui/DuplicateFinder.h"
 #include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
+#include "ui/LogFolder.h"
 #include "ui/PlayerController.h"
 #include "ui/PosterProvider.h"
 
@@ -19,6 +23,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSysInfo>
 #include <QTimer>
 
 #include <cstdio>
@@ -43,6 +48,32 @@ int main(int argc, char* argv[])
         return CommandLine::run();
     }
 
+    try
+    {
+        AppPaths::createAll();
+    }
+    catch (const std::exception& error)
+    {
+        std::fprintf(stderr, "Could not create the app's folders: %s\n", error.what());
+        return 1;
+    }
+
+    // One app per library: a second copy would write the same files.
+    AppLock lock(AppPaths::dataDir() / "app.lock");
+    if (!lock.isHeld())
+    {
+        std::fputs("Fezbeky is already open.\n", stderr);
+        return 0;
+    }
+
+    // From here on, messages go to the app's own log instead of the system's.
+    if (!AppLog::start(AppPaths::logFile(), "window"))
+    {
+        std::fputs("Could not open the log file.\n", stderr);
+    }
+    CrashHandler::install("window");
+    const SessionMark session(AppPaths::logDir() / "running");
+
     // Shared video frames need OpenGL on both sides.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -60,22 +91,13 @@ int main(int argc, char* argv[])
     QGuiApplication::setApplicationVersion(BuildInfo::version());
     QGuiApplication::setDesktopFileName(QString::fromLatin1(AppInfo::kAppId));
 
-    try
+    qInfo().noquote() << AppInfo::kDisplayName << BuildInfo::version() << "started on"
+                      << QSysInfo::prettyProductName() << QSysInfo::kernelVersion() << "with Qt"
+                      << qVersion() << QGuiApplication::platformName();
+    if (session.lastEndedBadly())
     {
-        AppPaths::createAll();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "Could not create the app's folders: %s\n", error.what());
-        return 1;
-    }
-
-    // One app per library: a second copy would write the same files.
-    AppLock lock(AppPaths::dataDir() / "app.lock");
-    if (!lock.isHeld())
-    {
-        std::fputs("Fezbeky is already open.\n", stderr);
-        return 0;
+        qWarning("The app didn't end properly last time: it crashed, was killed, or the computer "
+                 "was switched off");
     }
 
     QuitSignals quitSignals;
@@ -130,6 +152,7 @@ int main(int argc, char* argv[])
     QObject::connect(&controller, &PlayerController::stopped, &library,
                      &LibraryService::savePosition);
 
+    LogFolder logs(AppPaths::logDir());
     QQmlApplicationEngine engine;
     engine.addImageProvider(
         QStringLiteral("poster"),
@@ -150,6 +173,7 @@ int main(int argc, char* argv[])
                       {QStringLiteral("url"), QString::fromLatin1(AppInfo::kUrl)}}},
          {QStringLiteral("controller"), QVariant::fromValue(&controller)},
          {QStringLiteral("library"), QVariant::fromValue(&library)},
+         {QStringLiteral("logs"), QVariant::fromValue(&logs)},
          {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
          {QStringLiteral("model"), QVariant::fromValue(&model)},
          {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
@@ -225,5 +249,7 @@ int main(int argc, char* argv[])
             QTimer::singleShot(delay > 0 ? delay : 5000, &app, save);
         }
     }
-    return QGuiApplication::exec();
+    const int code = QGuiApplication::exec();
+    qInfo("Closing");
+    return code;
 }

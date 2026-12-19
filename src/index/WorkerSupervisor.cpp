@@ -138,6 +138,7 @@ void WorkerSupervisor::handle(const QCborMap& message)
     else if (type == u"indexing" || type == u"stripping")
     {
         busyWithFile_ = true;
+        currentFile_ = message[QStringLiteral("file")].toByteArray();
         sinceFileStarted_.start();
     }
     else if (type == u"indexed" || type == u"stripped" || type == u"indexIdle")
@@ -172,7 +173,9 @@ void WorkerSupervisor::died(const QString& reason)
     wanted_ = wasWanted;
     if (wanted_)
     {
-        qWarning("The indexer %s; restarting it in %d s", qPrintable(reason), delay_ / 1000);
+        qWarning("The indexer %s%s; restarting it in %d s", qPrintable(reason),
+                 busyWithFile_ ? (" while reading " + currentFile_).constData() : "",
+                 delay_ / 1000);
         restartTimer_.start(delay_);
         delay_ = std::min(delay_ * 2, maxDelay_);
     }

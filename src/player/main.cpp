@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "core/AppLog.h"
+#include "core/CrashHandler.h"
 #include "core/NetworkGuard.h"
 #include "player/PlayerHost.h"
 
@@ -17,6 +19,8 @@ int main(int argc, char* argv[])
         std::fputs("Could not block network access\n", stderr);
         return 1;
     }
+    AppLog::startFromParent("player");
+    CrashHandler::install("player");
     QCoreApplication app(argc, argv);
     // mpv requires this, and Qt changes it.
     std::setlocale(LC_NUMERIC, "C");
@@ -34,7 +38,7 @@ int main(int argc, char* argv[])
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "%s\n", error.what());
+        qCritical("Cannot go on: %s", error.what());
         return 1;
     }
 }

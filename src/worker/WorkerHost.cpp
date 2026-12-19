@@ -193,23 +193,28 @@ void WorkerHost::configure(const QCborMap& message)
                 startNextScan();
             });
     connect(indexTask_.get(), &IndexTask::started, this,
-            [this](std::int64_t videoId)
+            [this](std::int64_t videoId, const QByteArray& file)
             {
+                indexedFile_ = file;
                 channel_.send({{QStringLiteral("type"), QStringLiteral("indexing")},
+                               {QStringLiteral("file"), file},
                                {QStringLiteral("video"), static_cast<qint64>(videoId)}});
             });
     connect(indexTask_.get(), &IndexTask::indexed, this,
             [this](std::int64_t videoId, bool ok, const QString& error)
             {
                 channel_.send({{QStringLiteral("type"), QStringLiteral("indexed")},
+                               {QStringLiteral("file"), indexedFile_},
                                {QStringLiteral("video"), static_cast<qint64>(videoId)},
                                {QStringLiteral("ok"), ok},
                                {QStringLiteral("error"), error}});
             });
     connect(indexTask_.get(), &IndexTask::stripping, this,
-            [this](std::int64_t videoId, int left)
+            [this](std::int64_t videoId, const QByteArray& file, int left)
             {
+                indexedFile_ = file;
                 channel_.send({{QStringLiteral("type"), QStringLiteral("stripping")},
+                               {QStringLiteral("file"), file},
                                {QStringLiteral("video"), static_cast<qint64>(videoId)},
                                {QStringLiteral("left"), left}});
             });
@@ -217,6 +222,7 @@ void WorkerHost::configure(const QCborMap& message)
             [this](std::int64_t videoId, bool ok, const QString& error)
             {
                 channel_.send({{QStringLiteral("type"), QStringLiteral("stripped")},
+                               {QStringLiteral("file"), indexedFile_},
                                {QStringLiteral("video"), static_cast<qint64>(videoId)},
                                {QStringLiteral("ok"), ok},
                                {QStringLiteral("error"), error}});

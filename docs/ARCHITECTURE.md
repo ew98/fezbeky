@@ -1,12 +1,12 @@
 # Fezbeky: architecture
 
-How Fezbeky works today, and why. The original requirements are in `ORIGIN.md`; where the two differ, this document is right.
+How Fezbeky works today, and why. The original requirements, trimmed to what was built, are in `ORIGIN.md`; where the two differ, this document is right.
 
 ## Scope
 
 Fezbeky is a local video library and player: it browses, organises and plays videos.
 
-**Dropped on 2026-12-18:** searching inside videos (speech, subtitles, on-screen text and pictures), recognising people, and the AI models they needed. `ORIGIN.md` still describes them.
+**Dropped on 2026-12-18:** searching inside videos (speech, subtitles, on-screen text and pictures), recognising people, and the AI models they needed. The full original specification, in the Git history of `ORIGIN.md`, describes them.
 
 **Planned, not built:**
 
@@ -31,7 +31,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 7. **Settings: settled.** A settings (gear) button in the main window opens a Settings screen. One of its sections is **Video folders**, where the user adds and removes the folders the library scans. Settings are stored in the app's config folder (QStandardPaths), never hardcoded.
 8. **Quitting.** Ctrl+Q quits from the window. Termination signals (logout, shutdown) also close the app cleanly. Ctrl+C in a terminal isn't a supported way to use the app.
 9. **NVIDIA hardware decoding: not included.** The open-source nouveau driver can't decode video on many cards, so mpv decodes on the CPU there. Intel and AMD GPUs use VA-API. NVDEC can be added later.
-10. **Default grid layout: changed from ORIGIN.md.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags, and the sidebar lists categories and tags with counts.
+10. **Default grid layout: changed from the original specification.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags, and the sidebar lists categories and tags with counts.
 11. **The app never writes to video folders.** The Duplicates tool (decision 21) is the one way files there can change, and even then it is the desktop's file manager that moves them. Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
     - **In code:** only `FolderScanner`, `FileIdentifier` and the player and worker file openers touch video folders. They use a read-only API, `SourceFile`, with no write methods. A lint check rejects write calls (`O_WRONLY`, `O_RDWR`, `QFile::WriteOnly`, `rename`, `unlink`, `remove`, `chmod`, `utime`, `QFile::setPermissions`, `QDir::mkpath`) outside the app-data code.
     - **In tests:** an integration test scans, indexes and plays from a fixture tree. It then checks that every file and folder in the tree, including its timestamps, is unchanged.
@@ -122,6 +122,14 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - The last size, and whether it was maximized, are kept in `settings.ini` (`view/windowSize`, `view/windowMaximized`). The position can't be: Wayland doesn't let apps choose it.
     - On Wayland the app draws its own frame, and Qt's has edges of 3 pixels. `WindowEdges` adds 6 pixels inside the left, right and bottom edges, and 16 at the lower corners.
     - `CursorTheme` gives Qt the name and size of the desktop's pointer theme, from the settings portal, and the Flatpak sets `XCURSOR_PATH`. Without them the Flatpak only has a few built-in pointers, none of them for resizing.
+23. **A private log.** For finding out afterwards what went wrong. It is never sent anywhere.
+    - **Where:** `logs/fezbeky.log` in the app's data folder; in the Flatpak that is `~/.var/app/io.github.ew98.Fezbeky/data/fezbeky/logs/`. The folder has mode 0700 and the file 0600. At most 5 files of about 2 MB, and backups leave them out.
+    - **What:** start and end, warnings and errors of all three processes, crashes with the call stack, files that couldn't be read, the file the indexer was on when it crashed or hung, and folders whose drive isn't connected. It names the user's files, because finding a problem usually needs that.
+    - **How:** `AppLog` handles Qt's messages, and points stdout and stderr at the file, for what libraries write there. The processes append to one file, and each notices when another has started a new one. The worker and player find it through `FEZBEKY_LOG`. The same message several times in a row is written once, with a count.
+    - **Not in the system journal,** unless the app is started from a terminal: then messages are shown there as well. The journal still shows that the app was started and stopped, which the desktop writes. The commands that run without a window, such as `--backup`, don't use the log. Neither do the messages before it is opened, such as "already open".
+    - **Not to Ubuntu's crash reporter:** `CrashHandler` writes its note, then marks the process as not dumpable, so the kernel makes no memory dump and doesn't start Apport. This is done only during the crash, because it also hides a process from debuggers and desktop portals. `FEZBEKY_CORE_DUMP=1` leaves the crash to the system, for debugging.
+    - **Crash of the window itself:** `SessionMark` keeps the file `logs/running` while the app is open. If it is there at the next start, the log says that the app didn't end properly.
+    - **Settings → Log** opens the folder and clears the log.
 
 ## Requirements that conflict or have limits
 
@@ -147,7 +155,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Modules (`src/`)
 
-- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
+- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 23), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 13).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
@@ -155,7 +163,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
-- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `LogFolder`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
 
 ## Database: three SQLite files in WAL mode
 

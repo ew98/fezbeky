@@ -10,6 +10,7 @@ ApplicationWindow {
     required property LibraryService library
     required property LibraryModel model
     required property AppSettings settings
+    required property LogFolder logs
 
     required property DuplicateFinder duplicates
 
@@ -72,6 +73,7 @@ ApplicationWindow {
         library: window.library
         settings: window.settings
         about: window.about
+        logs: window.logs
         onClosed: window.settingsOpen = false
     }
 

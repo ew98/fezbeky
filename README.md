@@ -5,7 +5,7 @@ A local video library for Ubuntu. Point it at the folders where your videos are,
 - **Private:** the app has no network access while it runs. A seccomp filter blocks it, and the Flatpak doesn't have the network permission.
 - **Doesn't change your videos:** video folders are only read. The one exception is the Duplicates tool, which can have files you tick moved to the Trash, after asking you. Tags, categories, thumbnails and playback positions are kept in the app's own data folder.
 
-**Status:** version 0.1, in development. What works now:
+**Status:** version 0.3, in development. What works now:
 
 - several video folders, on internal or removable drives, kept in sync as files change
 - a grid of thumbnails, grouped by category, tag or folder, with a filter by name or folder
@@ -151,6 +151,10 @@ flatpak uninstall --user io.github.ew98.Fezbeky
 
 Open Settings with the gear button and add your video folders. Thumbnails appear as the videos are read.
 
+### If something goes wrong
+
+Fezbeky keeps a log of problems and crashes. **Settings → Log** opens its folder and can clear it. The log stays on your computer and only your user account can read it. It names video files and folders, so look through it before you share it with anyone.
+
 ### Moving your library to another computer
 
 Use **Back up** and **Restore** in Settings, or the command line:
@@ -172,7 +176,7 @@ CMakePresets.json   the dev and release build settings
 vcpkg.json          the libraries and their options
 docs/
   ARCHITECTURE.md   how it works, the decisions behind it, and what's planned
-  ORIGIN.md         the original requirements, kept for history
+  ORIGIN.md         the original requirements, trimmed to what was built
 src/
   core/             paths, network blocking, single-instance lock
   db/               databases, backup and restore

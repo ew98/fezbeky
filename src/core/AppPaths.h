@@ -20,6 +20,8 @@ public:
     static std::filesystem::path comparisonDatabase();
     static std::filesystem::path thumbnailDir();
     static std::filesystem::path modelDir();
+    static std::filesystem::path logDir();
+    static std::filesystem::path logFile();
 
     // Creates every directory above. Throws std::filesystem::filesystem_error on failure.
     static void createAll();

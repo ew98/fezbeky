@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "core/AppLog.h"
+#include "core/CrashHandler.h"
 #include "core/LowPriority.h"
 #include "core/NetworkGuard.h"
 #include "worker/WorkerHost.h"
@@ -17,6 +19,8 @@ int main(int argc, char* argv[])
         std::fputs("Could not block network access\n", stderr);
         return 1;
     }
+    AppLog::startFromParent("worker");
+    CrashHandler::install("worker");
     LowPriority::enter();
 
     QCoreApplication app(argc, argv);
@@ -35,7 +39,7 @@ int main(int argc, char* argv[])
     }
     catch (const std::exception& error)
     {
-        std::fprintf(stderr, "%s\n", error.what());
+        qCritical("Cannot go on: %s", error.what());
         return 1;
     }
 }

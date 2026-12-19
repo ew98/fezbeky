@@ -11,6 +11,9 @@ find_package(efsw CONFIG REQUIRED)
 
 add_library(fezbeky_core STATIC
     core/AppPaths.cpp core/AppPaths.h
+    core/AppLog.cpp core/AppLog.h
+    core/CrashHandler.cpp core/CrashHandler.h
+    core/SessionMark.h
     core/AppLock.cpp core/AppLock.h
     core/LowPriority.h
     core/NaturalOrder.cpp core/NaturalOrder.h
@@ -88,7 +91,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/StripComparer.cpp ui/StripComparer.h
         ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
         ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h
-        ui/CommandLine.cpp ui/CommandLine.h)
+        ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h)
 target_include_directories(fezbeky PRIVATE ui)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"

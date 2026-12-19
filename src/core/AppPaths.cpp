@@ -71,13 +71,25 @@ std::filesystem::path AppPaths::modelDir()
     return dataDir() / "models";
 }
 
+std::filesystem::path AppPaths::logDir()
+{
+    return dataDir() / "logs";
+}
+
+std::filesystem::path AppPaths::logFile()
+{
+    return logDir() / "fezbeky.log";
+}
+
 void AppPaths::createAll()
 {
     for (const auto& dir :
-         {dataDir(), configDir(), cacheDir(), runtimeDir(), thumbnailDir(), modelDir()})
+         {dataDir(), configDir(), cacheDir(), runtimeDir(), thumbnailDir(), modelDir(), logDir()})
     {
         std::filesystem::create_directories(dir);
     }
+    // The log names the user's files.
+    std::filesystem::permissions(logDir(), std::filesystem::perms::owner_all);
 }
 
 } // namespace fezbeky

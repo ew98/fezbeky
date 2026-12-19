@@ -55,10 +55,10 @@ public:
     void setHurry(bool hurry);
 
 signals:
-    void started(std::int64_t videoId);
+    void started(std::int64_t videoId, const QByteArray& file);
     void indexed(std::int64_t videoId, bool ok, const QString& error);
     // Also sent every few seconds during one strip, to show that it is still being made.
-    void stripping(std::int64_t videoId, int left);
+    void stripping(std::int64_t videoId, const QByteArray& file, int left);
     void stripped(std::int64_t videoId, bool ok, const QString& error);
     // done: files read this time; unreachable: skipped because their drive is not mounted.
     void idle(int recoveredCrashes, int done, int unreachable);
