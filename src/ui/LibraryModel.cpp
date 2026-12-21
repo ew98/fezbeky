@@ -122,13 +122,26 @@ QVariantList LibraryModel::tilesOf(int rowIndex) const
     {
         const TileData& tile = snapshot_->videos[static_cast<std::size_t>(row.tiles[column])];
         QStringList tags;
+        QStringList allTags;
+        QStringList categories;
         for (const std::int64_t label : tile.labelIds)
         {
-            if (tagNames_.contains(label) && tags.size() < 3)
+            if (const auto tag = names_.tags.constFind(label); tag != names_.tags.cend())
             {
-                tags.append(tagNames_.value(label));
+                if (tags.size() < 3)
+                {
+                    tags.append(*tag);
+                }
+                allTags.append(*tag);
+            }
+            else if (const auto category = names_.categories.constFind(label);
+                     category != names_.categories.cend())
+            {
+                categories.append(*category);
             }
         }
+        std::sort(allTags.begin(), allTags.end(), NaturalOrder::less);
+        std::sort(categories.begin(), categories.end(), NaturalOrder::less);
         const QString state = tile.state == LocationState::Present    ? QStringLiteral("present")
                               : tile.state == LocationState::NotFound ? QStringLiteral("notFound")
                                                                       : QStringLiteral("offline");
@@ -146,6 +159,8 @@ QVariantList LibraryModel::tilesOf(int rowIndex) const
                  ? QStringLiteral("image://poster/%1?g=%2").arg(tile.id).arg(snapshot_->generation)
                  : QString()},
             {QStringLiteral("tags"), tags},
+            {QStringLiteral("allTags"), allTags},
+            {QStringLiteral("categories"), categories},
             {QStringLiteral("state"), state},
             {QStringLiteral("selected"), selected_.contains(tile.id)},
             {QStringLiteral("current"),
@@ -271,10 +286,10 @@ void LibraryModel::rebuild()
 {
     std::vector<Row> rows;
     std::vector<std::pair<int, int>> positions;
-    QHash<std::int64_t, QString> tagNames;
+    LabelNames names;
     if (!snapshot_)
     {
-        commit(std::move(rows), std::move(positions), std::move(tagNames), 0);
+        commit(std::move(rows), std::move(positions), std::move(names), 0);
         return;
     }
     const auto& videos = snapshot_->videos;
@@ -287,10 +302,11 @@ void LibraryModel::rebuild()
     {
         if (label.kind == LabelRecord::Kind::Tag)
         {
-            tagNames.insert(label.id, label.name);
+            names.tags.insert(label.id, label.name);
         }
         if (label.kind == LabelRecord::Kind::Category)
         {
+            names.categories.insert(label.id, label.name);
             categories.insert(label.id);
         }
         // A hidden category gets no section: its videos that still show are in their other ones.
@@ -427,12 +443,12 @@ void LibraryModel::rebuild()
         hiddenCount_ = hiddenCount;
         emit hiddenLabelsChanged();
     }
-    commit(std::move(rows), std::move(positions), std::move(tagNames),
+    commit(std::move(rows), std::move(positions), std::move(names),
            static_cast<int>(visible.size()));
 }
 
 void LibraryModel::commit(std::vector<Row> rows, std::vector<std::pair<int, int>> positions,
-                          QHash<std::int64_t, QString> tagNames, int videoCount)
+                          LabelNames names, int videoCount)
 {
     // The same tiles in the same places: update them in place, so the view keeps its scroll
     // position and loaded posters. Anything else rebuilds the view.
@@ -454,7 +470,7 @@ void LibraryModel::commit(std::vector<Row> rows, std::vector<std::pair<int, int>
     }
     rows_ = std::move(rows);
     positions_ = std::move(positions);
-    tagNames_ = std::move(tagNames);
+    names_ = std::move(names);
     videoCount_ = videoCount;
     signature_ = std::move(signature);
 

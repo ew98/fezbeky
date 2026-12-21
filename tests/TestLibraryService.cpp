@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "TreeSnapshot.h"
 #include "ui/AppSettings.h"
+#include "ui/LibraryModel.h"
 #include "ui/LibraryService.h"
+#include "ui/PosterProvider.h"
 
 #include <QProcess>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickView>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -45,6 +51,27 @@ private:
                            });
     }
 
+    // Every shown item whose class name contains this, in tree order.
+    static void collect(QQuickItem* item, const char* className, QList<QQuickItem*>& found)
+    {
+        if (item->isVisible() && QByteArray(item->metaObject()->className()).contains(className))
+        {
+            found.append(item);
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            collect(child, className, found);
+        }
+    }
+
+    static void click(QQuickView& view, QQuickItem* item, Qt::MouseButton button = Qt::LeftButton)
+    {
+        const QPoint at =
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        QTest::mouseMove(&view, at);
+        QTest::mouseClick(&view, button, {}, at);
+    }
+
 private slots:
     void windowSizeIsKeptAndFitsTheScreen()
     {
@@ -69,6 +96,18 @@ private slots:
 
     void initTestCase()
     {
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        const auto qml = [](const char* name)
+        {
+            return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
+        };
+        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
+        qmlRegisterType(qml("Tile.qml"), "Fezbeky", 1, 0, "Tile");
+        qmlRegisterType(qml("Sidebar.qml"), "Fezbeky", 1, 0, "Sidebar");
+        qmlRegisterType(qml("LabelEditor.qml"), "Fezbeky", 1, 0, "LabelEditor");
+        qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
+        qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
+        qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
         for (int i = 0; i < kClips; ++i)
         {
             const QString file =
@@ -111,6 +150,160 @@ private slots:
             QStringLiteral(WORKER_PROGRAM));
         service.start();
         QTRY_VERIFY_WITH_TIMEOUT(allIndexed(service, kClips), 20000);
+    }
+
+    // Categories taken off a video leave its tile, as the badge shows them.
+    void takingCategoriesOffUpdatesTheTile()
+    {
+        AppSettings settings(dataPath("settings.ini"));
+        LibraryService service(
+            &settings, {dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")},
+            QStringLiteral(WORKER_PROGRAM));
+        LibraryModel model;
+        connect(&service, &LibraryService::snapshotChanged, &model,
+                [&]
+                {
+                    model.setSnapshot(service.snapshot());
+                });
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allIndexed(service, kClips), 20000);
+        model.setColumns(4);
+        model.click(0, 0, 0);
+        const QVariantList target = model.targetIds();
+        const auto categoriesOfTile = [&]
+        {
+            return model.data(model.index(0), LibraryModel::TilesRole)
+                .toList()
+                .value(0)
+                .toMap()
+                .value(QStringLiteral("categories"))
+                .toStringList();
+        };
+        for (const char* name : {"One", "Two", "Three"})
+        {
+            service.createLabel(1, QString::fromUtf8(name), target);
+        }
+        QTRY_COMPARE(categoriesOfTile(), (QStringList{"One", "Three", "Two"}));
+        const QVariantList choices = model.labelChoices(1, target);
+        for (const QVariant& choice : choices)
+        {
+            service.setLabel(target, choice.toMap().value(QStringLiteral("id")).toLongLong(),
+                             false);
+        }
+        QTRY_COMPARE(categoriesOfTile(), QStringList{});
+        // The tests after this one expect no labels.
+        for (const QVariant& choice : choices)
+        {
+            service.deleteLabel(choice.toMap().value(QStringLiteral("id")).toLongLong());
+        }
+        QTRY_VERIFY(service.labels().isEmpty());
+    }
+
+    // As a user does it: right-click a video, choose Categories…, untick three of five.
+    void categoriesAreTakenOffInTheDialog()
+    {
+        AppSettings settings(dataPath("settings.ini"));
+        LibraryService service(
+            &settings, {dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")},
+            QStringLiteral(WORKER_PROGRAM));
+        LibraryModel model;
+        connect(&service, &LibraryService::snapshotChanged, &model,
+                [&]
+                {
+                    model.setSnapshot(service.snapshot());
+                });
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allIndexed(service, kClips), 20000);
+
+        QQuickView view;
+        view.engine()->addImageProvider(
+            QStringLiteral("poster"),
+            new PosterProvider(dataPath("thumbnails"), PosterProvider::Kind::Poster));
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(1280, 800);
+        view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
+                                   {QStringLiteral("model"), QVariant::fromValue(&model)},
+                                   {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
+        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/LibraryView.qml")));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+        QList<QQuickItem*> tiles;
+        QTRY_VERIFY((tiles.clear(), collect(view.rootObject(), "Tile", tiles), !tiles.isEmpty()));
+        const qint64 videoId = tiles[0]->property("video").toMap().value("id").toLongLong();
+        for (const char* name : {"A", "B", "C", "D", "E"})
+        {
+            service.createLabel(1, QString::fromUtf8(name), {videoId});
+        }
+        const auto categoriesOf = [&]
+        {
+            for (const TileData& tile : service.snapshot()->videos)
+            {
+                if (tile.id == videoId)
+                {
+                    return tile.labelIds.size();
+                }
+            }
+            return qsizetype(-1);
+        };
+        QTRY_COMPARE(categoriesOf(), 5);
+
+        QList<QQuickItem*> found;
+        QTRY_VERIFY((found.clear(), collect(view.rootObject(), "Tile", found), !found.isEmpty()));
+        click(view, found[0], Qt::RightButton);
+        QObject* menu = view.rootObject()->findChild<QObject*>(QStringLiteral("tileMenu"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QList<QQuickItem*> items;
+        collect(qobject_cast<QQuickItem*>(menu->property("contentItem").value<QObject*>())
+                    ->window()
+                    ->contentItem(),
+                "MenuItem", items);
+        QQuickItem* categories = nullptr;
+        for (QQuickItem* item : items)
+        {
+            if (item->property("text").toString().startsWith(QStringLiteral("Categories")))
+            {
+                categories = item;
+            }
+        }
+        QVERIFY(categories);
+        click(view, categories);
+
+        QObject* editor = view.rootObject()->findChild<QObject*>(QStringLiteral("labelEditor"));
+        QTRY_VERIFY(editor->property("opened").toBool());
+        qInfo() << "dialog title" << editor->property("title").toString();
+        for (int i = 0; i < 3; ++i)
+        {
+            QList<QQuickItem*> boxes;
+            QTRY_VERIFY((boxes.clear(), collect(view.contentItem(), "CheckDelegate", boxes),
+                         boxes.size() == 5));
+            QCOMPARE(boxes[i]->property("checkState").toInt(), int(Qt::Checked));
+            click(view, boxes[i]);
+            QTRY_COMPARE(categoriesOf(), 4 - i);
+        }
+        // The badge shows the two left. Each change rebuilt the row, so the tile is found again.
+        const auto badgeCount = [&]
+        {
+            QList<QQuickItem*> now;
+            collect(view.rootObject(), "Tile", now);
+            for (QQuickItem* tile : now)
+            {
+                const QVariantMap video = tile->property("video").toMap();
+                if (video.value("id").toLongLong() == videoId)
+                {
+                    return video.value("categories").toStringList().size();
+                }
+            }
+            return qsizetype(-1);
+        };
+        QTRY_COMPARE(badgeCount(), 2);
+        // The tests after this one expect no labels.
+        for (const QVariant& label : service.labels())
+        {
+            service.deleteLabel(label.toMap().value(QStringLiteral("id")).toLongLong());
+        }
+        QTRY_VERIFY(service.labels().isEmpty());
     }
 
     void backUpAndRestoreInTheApp()
@@ -194,5 +387,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestLibraryService)
+QTEST_MAIN(TestLibraryService)
 #include "TestLibraryService.moc"

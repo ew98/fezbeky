@@ -25,6 +25,7 @@ private:
     std::unique_ptr<AppSettings> settings_;
     std::unique_ptr<LibraryService> library_;
     std::unique_ptr<LibraryModel> model_;
+    std::shared_ptr<LibrarySnapshot> snapshot_;
     std::unique_ptr<QQuickView> view_;
     QQuickItem* grid_ = nullptr;
 
@@ -42,6 +43,23 @@ private:
         for (QQuickItem* child : item->childItems())
         {
             if (QQuickItem* found = findGrid(child))
+            {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    // The shown item with this object name, if there is one.
+    static QQuickItem* shown(QQuickItem* item, QStringView name)
+    {
+        if (item->objectName() == name && item->isVisible())
+        {
+            return item;
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            if (QQuickItem* found = shown(child, name))
             {
                 return found;
             }
@@ -168,9 +186,17 @@ private slots:
                     .arg(i);
             tile.state = LocationState::Present;
             tile.durationMs = 60000;
+            if (i == 1)
+            {
+                tile.labelIds = {1, 2, 3};
+            }
             snapshot->videos.push_back(tile);
         }
+        snapshot->labels = {{1, LabelRecord::Kind::Category, QStringLiteral("Travel"), 1},
+                            {2, LabelRecord::Kind::Tag, QStringLiteral("beach"), 1},
+                            {3, LabelRecord::Kind::Tag, QStringLiteral("sunset"), 1}};
         model_->setSnapshot(snapshot);
+        snapshot_ = snapshot;
 
         view_ = std::make_unique<QQuickView>();
         view_->engine()->addImageProvider(
@@ -260,6 +286,68 @@ private slots:
         QTRY_VERIFY(titleShown(grid_));
         QTest::mouseMove(view_.get(), QPoint(100, 780)); // the sidebar
         QTRY_VERIFY(!titleShown(grid_));
+    }
+
+    // Only the first video has labels, so its badge is the only one shown.
+    void theBadgeListsCategoriesAndTags()
+    {
+        QQuickItem* badge = nullptr;
+        QTRY_VERIFY((badge = shown(grid_, u"labelsBadge")) != nullptr);
+        QVERIFY(!shown(grid_, u"labelsPanel"));
+        const QPoint at =
+            badge->mapToScene(QPointF(badge->width() / 2, badge->height() / 2)).toPoint();
+        QTest::mouseMove(view_.get(), at + QPoint(3, 0));
+        QTest::mouseMove(view_.get(), at);
+        QTRY_VERIFY(shown(grid_, u"labelsPanel"));
+        QQuickItem* panel = shown(grid_, u"labelsPanel");
+        // The list stays while the mouse moves onto it.
+        QTest::mouseMove(view_.get(), panel->mapToScene(QPointF(20, 20)).toPoint());
+        QTest::qWait(100);
+        QVERIFY(shown(grid_, u"labelsPanel"));
+        QTest::mouseMove(view_.get(), QPoint(100, 780)); // the sidebar
+        QTRY_VERIFY(!shown(grid_, u"labelsPanel"));
+    }
+
+    // The dialog of a video's categories ticks the ones it has.
+    void labelDialogShowsTheVideosLabels()
+    {
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {},
+                          grid_->mapToScene(QPointF(120, 60)).toPoint());
+        QCOMPARE(model_->targetIds(), QVariantList{qint64(1)});
+        QMetaObject::invokeMethod(view_->rootObject(), "editLabels", Q_ARG(QVariant, 1));
+        QObject* editor = view_->rootObject()->findChild<QObject*>(QStringLiteral("labelEditor"));
+        QVERIFY(editor);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        const QVariantList choices = editor->property("choices").toList();
+        QCOMPARE(choices.size(), 1);
+        QCOMPARE(choices[0].toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Travel"));
+        QCOMPARE(choices[0].toMap().value(QStringLiteral("having")).toInt(), 1);
+    }
+
+    // Taking a category off a video updates its badge.
+    void theBadgeFollowsLabelChanges()
+    {
+        QQuickItem* badge = nullptr;
+        QTRY_VERIFY((badge = shown(grid_, u"labelsBadge")) != nullptr);
+        QCOMPARE(badge->property("categories").toList().size(), 1);
+        auto changed = std::make_shared<LibrarySnapshot>(*snapshot_);
+        changed->videos[0].labelIds = {2, 3};
+        model_->setSnapshot(changed);
+        QTRY_VERIFY((badge = shown(grid_, u"labelsBadge")) != nullptr);
+        QTRY_COMPARE(badge->property("categories").toList().size(), 0);
+        QCOMPARE(badge->property("tags").toList().size(), 2);
+    }
+
+    // Right-clicking a tile that isn't selected selects it and opens the menu.
+    void rightClickOpensTheMenu()
+    {
+        QObject* menu = view_->rootObject()->findChild<QObject*>(QStringLiteral("tileMenu"));
+        QVERIFY(menu);
+        QTest::mouseClick(view_.get(), Qt::RightButton, {},
+                          grid_->mapToScene(QPointF(120, 60)).toPoint());
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QCOMPARE(model_->targetIds(), QVariantList{qint64(1)});
     }
 
     void wheelWorksWhileRestingOnATile_data()

@@ -38,10 +38,11 @@ target_sources(TestPlayerController PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/Player
                "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
 target_compile_definitions(TestPlayerController PRIVATE PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerController fezbeky-player)
-fezbeky_test(TestLibraryService fezbeky_worker_client Qt6::Qml)
-target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
-target_compile_definitions(TestLibraryService PRIVATE WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
+fezbeky_test(TestLibraryService fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
+target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
+target_compile_definitions(TestLibraryService PRIVATE WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>"
+                           QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 add_dependencies(TestLibraryService fezbeky-worker)
 fezbeky_test(TestBackup fezbeky_library)
 target_compile_definitions(TestBackup PRIVATE FEZBEKY_PROGRAM="$<TARGET_FILE:fezbeky>")

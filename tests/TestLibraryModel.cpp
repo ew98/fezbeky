@@ -273,6 +273,12 @@ private slots:
         model.setSnapshot(library());
         const QVariantMap beach = tile(model, 0, 1);
         QCOMPARE(beach.value(QStringLiteral("tags")).toStringList(), QStringList{"beach"});
+        QCOMPARE(beach.value(QStringLiteral("allTags")).toStringList(), QStringList{"beach"});
+        // All of them, sorted by name, for the labels badge.
+        QCOMPARE(beach.value(QStringLiteral("categories")).toStringList(),
+                 (QStringList{"Family", "Travel"}));
+        QCOMPARE(tile(model, 0, 2).value(QStringLiteral("categories")).toStringList(),
+                 QStringList{});
         QCOMPARE(beach.value(QStringLiteral("duration")).toString(), QStringLiteral("1:35"));
         QCOMPARE(beach.value(QStringLiteral("state")).toString(), QStringLiteral("present"));
     }

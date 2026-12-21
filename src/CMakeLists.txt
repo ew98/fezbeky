@@ -85,7 +85,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
     RESOURCES ui/qml/icons/settings.svg ui/qml/icons/back.svg ui/qml/icons/play.svg
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
-        ui/qml/icons/strip.svg
+        ui/qml/icons/strip.svg ui/qml/icons/category.svg ui/qml/icons/tag.svg
     SOURCES ui/PlayerController.cpp ui/PlayerController.h ui/VideoItem.cpp ui/VideoItem.h
         ui/AppSettings.cpp ui/AppSettings.h ui/LibraryService.cpp ui/LibraryService.h
         ui/LibraryModel.cpp ui/LibraryModel.h ui/PosterProvider.cpp ui/PosterProvider.h

@@ -25,7 +25,7 @@ Dialog {
     standardButtons: Dialog.Close
 
     function reload() {
-        choices = editor.model.labelChoices(kind, targets)
+        editor.choices = editor.model.labelChoices(kind, targets)
     }
 
     onAboutToShow: {
@@ -71,14 +71,14 @@ Dialog {
         }
 
         ListView {
-            id: choices
+            id: choiceList
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             model: editor.choices
             ScrollBar.vertical: ScrollBar {}
             WheelScroll {
-                view: choices
+                view: choiceList
             }
 
             delegate: CheckDelegate {
@@ -93,7 +93,8 @@ Dialog {
                 nextCheckState: function () {
                     return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked
                 }
-                onToggled: editor.library.setLabel(editor.targets, modelData.id, checkState === Qt.Checked)
+                // Not onToggled: a tristate box doesn't send it when nextCheckState changes it.
+                onClicked: editor.library.setLabel(editor.targets, modelData.id, checkState === Qt.Checked)
             }
         }
 

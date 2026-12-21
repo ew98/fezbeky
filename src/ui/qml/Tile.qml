@@ -167,6 +167,75 @@ Item {
         }
     }
 
+    // How many categories and tags the video has, kept small so the picture stays clear.
+    // Pointing at it lists them all.
+    Rectangle {
+        id: labelsBadge
+
+        readonly property var categories: tile.video.categories || []
+        readonly property var tags: tile.video.allTags || []
+        property bool pointed: false
+        property bool open: false
+
+        objectName: "labelsBadge"
+        visible: categories.length + tags.length > 0
+        anchors.top: frame.top
+        anchors.right: frame.right
+        anchors.margins: 6
+        width: badgeRow.implicitWidth + 10
+        height: badgeRow.implicitHeight + 4
+        radius: 3
+        color: "#cc000000"
+        border.color: open ? Theme.accent : "transparent"
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("%n categories", "", categories.length) + ", "
+                         + qsTr("%n tags", "", tags.length)
+
+        onPointedChanged: if (!pointed) open = false
+        onVisibleChanged: if (!visible) pointed = false
+
+        Row {
+            id: badgeRow
+            anchors.centerIn: parent
+            spacing: 4
+
+            Image {
+                visible: labelsBadge.categories.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                source: "icons/category.svg"
+                sourceSize.width: 13
+                sourceSize.height: 13
+            }
+            Label {
+                visible: labelsBadge.categories.length > 0
+                text: labelsBadge.categories.length
+                font.pixelSize: 12
+                color: Theme.text
+                rightPadding: labelsBadge.tags.length > 0 ? 3 : 0
+            }
+            Image {
+                visible: labelsBadge.tags.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                source: "icons/tag.svg"
+                sourceSize.width: 13
+                sourceSize.height: 13
+            }
+            Label {
+                visible: labelsBadge.tags.length > 0
+                text: labelsBadge.tags.length
+                font.pixelSize: 12
+                color: Theme.text
+            }
+        }
+
+        // A short wait, so passing over the badge on the way elsewhere doesn't flash the list.
+        Timer {
+            interval: 200
+            running: labelsBadge.pointed && !labelsBadge.open
+            onTriggered: labelsBadge.open = true
+        }
+    }
+
     Label {
         id: title
         anchors.top: frame.bottom
@@ -213,7 +282,7 @@ Item {
         property bool rested: false
 
         objectName: "fullTitle"
-        visible: rested && mouse.containsMouse && title.truncated
+        visible: rested && mouse.containsMouse && title.truncated && !labelsPanel.visible
         anchors.bottom: parent.bottom
         width: parent.width
         text: tile.video.title
@@ -229,6 +298,93 @@ Item {
         }
     }
 
+    // Every category and tag of the video, while the mouse is on the badge or on this list. Part
+    // of the tile, like the full title, so the grid keeps scrolling under the wheel.
+    Rectangle {
+        id: labelsPanel
+
+        objectName: "labelsPanel"
+        visible: labelsBadge.open
+        anchors.top: labelsBadge.bottom
+        anchors.topMargin: 4
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: Math.min(panelColumn.implicitHeight + 12, tile.height - y)
+        clip: true
+        radius: 6
+        color: "#e6000000"
+
+        Column {
+            id: panelColumn
+            x: 6
+            y: 6
+            width: parent.width - 12
+            spacing: 4
+
+            Label {
+                visible: labelsBadge.categories.length > 0
+                text: qsTr("Categories")
+                font.pixelSize: 11
+                color: Theme.dim
+            }
+            Flow {
+                visible: labelsBadge.categories.length > 0
+                width: parent.width
+                spacing: 4
+
+                Repeater {
+                    model: labelsBadge.categories
+
+                    Label {
+                        required property string modelData
+                        text: modelData
+                        font.pixelSize: 11
+                        color: Theme.text
+                        leftPadding: 6
+                        rightPadding: 6
+                        topPadding: 1
+                        bottomPadding: 1
+                        background: Rectangle {
+                            color: "transparent"
+                            border.color: Theme.accent
+                            radius: 3
+                        }
+                    }
+                }
+            }
+            Label {
+                visible: labelsBadge.tags.length > 0
+                text: qsTr("Tags")
+                font.pixelSize: 11
+                color: Theme.dim
+            }
+            Flow {
+                visible: labelsBadge.tags.length > 0
+                width: parent.width
+                spacing: 4
+
+                Repeater {
+                    model: labelsBadge.tags
+
+                    Label {
+                        required property string modelData
+                        text: modelData
+                        font.pixelSize: 11
+                        color: Theme.text
+                        leftPadding: 6
+                        rightPadding: 6
+                        topPadding: 1
+                        bottomPadding: 1
+                        background: Rectangle {
+                            color: "#3a4048"
+                            radius: 8
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Timer {
         interval: 600
         running: mouse.containsMouse && title.truncated
@@ -239,9 +395,24 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        onContainsMouseChanged: if (!containsMouse) fullTitle.rested = false
-        onEntered: tile.pointerMoved(mapToItem(null, mouseX, mouseY))
-        onPositionChanged: event => tile.pointerMoved(mapToItem(null, event.x, event.y))
+        // The badge and its list are under this area, so it decides whether they are pointed at.
+        function point(x, y) {
+            const over = item => item.visible && item.contains(mapToItem(item, x, y))
+            labelsBadge.pointed = over(labelsBadge) || over(labelsPanel)
+        }
+
+        onContainsMouseChanged: if (!containsMouse) {
+            fullTitle.rested = false
+            labelsBadge.pointed = false
+        }
+        onEntered: {
+            point(mouseX, mouseY)
+            tile.pointerMoved(mapToItem(null, mouseX, mouseY))
+        }
+        onPositionChanged: event => {
+            point(event.x, event.y)
+            tile.pointerMoved(mapToItem(null, event.x, event.y))
+        }
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: event => {
             if (event.button === Qt.RightButton)

@@ -102,18 +102,25 @@ private:
         std::vector<int> tiles; // indexes into snapshot videos
     };
 
+    // The names of the tags and of the categories, by label id.
+    struct LabelNames
+    {
+        QHash<std::int64_t, QString> tags;
+        QHash<std::int64_t, QString> categories;
+    };
+
     // A video is hidden by any hidden tag, or when all the categories it is in are hidden.
     bool isHidden(const TileData& tile, const QSet<std::int64_t>& categories) const;
     void rebuild();
-    void commit(std::vector<Row> rows, std::vector<std::pair<int, int>> positions,
-                QHash<std::int64_t, QString> tagNames, int videoCount);
+    void commit(std::vector<Row> rows, std::vector<std::pair<int, int>> positions, LabelNames names,
+                int videoCount);
     void setCurrent(int position);
     void refreshTiles();
     QVariantList tilesOf(int row) const;
     const TileData* tileAt(int position) const;
 
     std::shared_ptr<const LibrarySnapshot> snapshot_;
-    QHash<std::int64_t, QString> tagNames_;
+    LabelNames names_;
     std::vector<Row> rows_;
     std::vector<std::int64_t> signature_;
     std::vector<QVariantList> rowCache_; // what QML was last given for each row

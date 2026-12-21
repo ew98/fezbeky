@@ -4,41 +4,26 @@ How Fezbeky works today, and why. The original requirements, trimmed to what was
 
 ## Scope
 
-Fezbeky is a local video library and player: it browses, organises and plays videos.
-
-**Dropped on 2026-12-18:** searching inside videos (speech, subtitles, on-screen text and pictures), recognising people, and the AI models they needed. The full original specification, in the Git history of `ORIGIN.md`, describes them.
-
-**Planned, not built:**
-
-- undo, and merging and colouring labels
-- dragging videos onto a label
-- sorting by date or duration, and grouping by drive, date or duration
-- clearing thumbnails and video details from Settings
-- shortcuts the user can change
-- showing why a video couldn't be read
-- a `.deb` package, and automatic builds on GitHub
-
-**Not decided:** finding real scene changes. The picture strip (decision 19) takes pictures at regular intervals instead.
+Fezbeky is a local video library and player: it browses, organises and plays videos. What it doesn't do is listed once, under "Skipped features" at the end.
 
 ## Decisions
 
 1. **App ID and copyright holder: settled.** App ID is `io.github.ew98.Fezbeky`. The licence line is `Copyright (c) 2026 Ed Waldner`.
 2. **Separate worker process.** Making thumbnails decodes untrusted files. Decoding them in the window's process would break "corrupt files must never crash the app".
 3. **Files edited in place: agreed.** Rewriting a file's tags changes its size/hash identity, which would orphan your tags. If the path is the same but the content changed, user data carries over to the new identity and derived data is rebuilt. If another copy of the old content still exists, user data is copied instead.
-4. *Dropped: a face recognition model.*
-5. **Build tools.** `build.sh` lists the packages it needs and checks for them.
-6. **Startup: settled.** The app takes no video file on the command line; it opens on the library.
-7. **Settings: settled.** A settings (gear) button in the main window opens a Settings screen. One of its sections is **Video folders**, where the user adds and removes the folders the library scans. Settings are stored in the app's config folder (QStandardPaths), never hardcoded.
-8. **Quitting.** Ctrl+Q quits from the window. Termination signals (logout, shutdown) also close the app cleanly. Ctrl+C in a terminal isn't a supported way to use the app.
-9. **NVIDIA hardware decoding: not included.** The open-source nouveau driver can't decode video on many cards, so mpv decodes on the CPU there. Intel and AMD GPUs use VA-API. NVDEC can be added later.
-10. **Default grid layout: changed from the original specification.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags, and the sidebar lists categories and tags with counts.
-11. **The app never writes to video folders.** The Duplicates tool (decision 21) is the one way files there can change, and even then it is the desktop's file manager that moves them. Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
+4. **Build tools.** `build.sh` lists the packages it needs and checks for them.
+5. **Startup: settled.** The app takes no video file on the command line; it opens on the library.
+6. **Settings: settled.** A settings (gear) button in the main window opens a Settings screen. One of its sections is **Video folders**, where the user adds and removes the folders the library scans. Settings are stored in the app's config folder (QStandardPaths), never hardcoded.
+7. **Quitting.** Ctrl+Q quits from the window. Termination signals (logout, shutdown) also close the app cleanly. Ctrl+C in a terminal isn't a supported way to use the app.
+8. **Hardware decoding.** Intel and AMD GPUs use VA-API. On NVIDIA cards mpv decodes on the CPU, because the open-source nouveau driver can't decode video on many of them.
+9. **Default grid layout: changed from the original specification.** The home screen opens as one flat grid of all videos from all video folders. "Group by" offers None (the default), Category, Tag and Folder. Tiles show up to 3 tags under the title, and the sidebar lists categories and tags with counts. A small badge in the thumbnail's top right corner counts a video's categories and tags; pointing at it for 0.2 seconds lists them all over the picture, as part of the tile, so the wheel keeps scrolling the grid.
+10. **The app never writes to video folders.** The Duplicates tool (decision 20) is the one way files there can change, and even then it is the desktop's file manager that moves them. Video folders can be anywhere on the filesystem, with any ownership and permissions. Whatever the filesystem would allow, the app itself never creates, writes, renames, deletes or changes the permissions or timestamps of anything in a video folder. It only lists directories, reads file stats and opens files with `O_RDONLY`. The folder tree, database, thumbnails and settings live only in the app's own folders. How this is enforced:
     - **In code:** only `FolderScanner`, `FileIdentifier` and the player and worker file openers touch video folders. They use a read-only API, `SourceFile`, with no write methods. A lint check rejects write calls (`O_WRONLY`, `O_RDWR`, `QFile::WriteOnly`, `rename`, `unlink`, `remove`, `chmod`, `utime`, `QFile::setPermissions`, `QDir::mkpath`) outside the app-data code.
     - **In tests:** an integration test scans, indexes and plays from a fixture tree. It then checks that every file and folder in the tree, including its timestamps, is unchanged.
-    - **Flatpak:** `--filesystem=host:ro`, so folders anywhere on the system are visible but the sandbox refuses writes to all of them. This replaces the earlier `home`, `/media`, `/run/media` and `/mnt` list, which hid folders elsewhere. Flathub reviewers may question `host:ro`, but the app is not going to Flathub for now.
+    - **Flatpak:** `--filesystem=host:ro`, so folders anywhere on the system are visible but the sandbox refuses writes to all of them. This replaces the earlier `home`, `/media`, `/run/media` and `/mnt` list, which hid folders elsewhere.
     - **Outside Flatpak:** there is no sandbox, so the code and test guarantees above are what protect the folders.
     - Files and folders the user can't read are skipped. They are listed in Settings → Video folders as "not readable" and are never treated as errors.
-12. **Keeping the library in sync with changing source trees.** `library.db` records every folder and video location: volume UUID, path relative to the volume root, size, modification time and content identity. It is synced with the source folders in four ways:
+11. **Keeping the library in sync with changing source trees.** `library.db` records every folder and video location: volume UUID, path relative to the volume root, size, modification time and content identity. It is synced with the source folders in four ways:
     - **At startup:** a full rescan, since the app can't see changes made while it was closed.
     - **While running:** efsw watches each video folder and applies changes within seconds.
     - **Periodically:** a full rescan every 30 minutes by default, set in Settings → Video folders, plus a "Rescan now" button. This catches missed watch events, which are common on network and removable drives.
@@ -49,10 +34,10 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - A moved or renamed file, recognized by its content identity, keeps its tags, categories, posters and index.
     - A video whose file is gone leaves the library, with its thumbnail, whatever the reason. There is no list of missing videos, because a scan can make everything again except what the user added. Tags, categories and the watch position are kept out of sight, and return if a file with the same content is found, also under another name.
     - Videos on an unplugged drive are marked **offline** and stay.
-    - Videos of a video folder that is gone from a connected drive stay too, dimmed and marked "Folder not found", until the folder is back, changed or removed (decision 24). The folder watcher doesn't see a watched folder itself being renamed, so every 5 seconds the app asks whether each video folder is still there; that stats the folders and opens nothing.
+    - Videos of a video folder that is gone from a connected drive stay too, dimmed and marked "Folder not found", until the folder is back, changed or removed (decision 23). The folder watcher doesn't see a watched folder itself being renamed, so every 5 seconds the app asks whether each video folder is still there; that stats the folders and opens nothing.
     - A removed or emptied folder disappears from the tree.
     - Nothing is ever written to the source folders.
-13. **Backup and restore, in Settings and by command, for keeping the library safe and moving it to another machine.**
+12. **Backup and restore, in Settings and by command, for keeping the library safe and moving it to another machine.**
     - **In the app:** Settings → Backup has **Back up…** and **Restore from a backup…**.
       - These use the desktop's own file dialogs. From the Flatpak they go through the file chooser portal, which gives the app access to just the chosen file.
       - A backup is built in the app's data folder, then copied into the chosen file, because SQLite needs files beside the one it writes.
@@ -66,7 +51,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
       - USB drives are found by filesystem UUID wherever they're mounted.
       - `--map-folder OLD=NEW`, or removing the folder and adding the new one in Settings, re-points a folder, and its videos are recognised by content on the first scan.
       - A folder at the same path on a different disk is handled the same way: its old disk's entries are dropped, and videos with user data keep it until found again.
-14. **Fullscreen playback cost.**
+13. **Fullscreen playback cost.**
     - Frames are drawn at the video's own size, or the window's if that is smaller, and the window enlarges them on the GPU. Drawing at screen size made a 720p frame take 53 ms on the CPU path in a 2560×1440 window, and dropped 37% of frames.
     - On the CPU (shared-memory) path, mpv uses libswscale's fast mode: 1.4 ms per 1080p frame instead of 26 ms, which 60 fps video needs. It can soften fine coloured edges slightly; the GPU path isn't affected.
     - The window updates one texture per buffer in place instead of making a new one per frame.
@@ -80,7 +65,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - **Decoding and drawing open the graphics device separately.** The kernel numbers a card's memory per open file. With one file for both, Mesa's and Intel's drivers interfered: decoding failed after about ten pictures, and the player sometimes crashed.
     - If decoding fails partway, the player sets mpv's `hwdec` to `no`, which goes on from the current position. mpv's own fallback tries the card in another way and shows nothing until the next keyframe.
 
-15. **Hiding a category or tag (a reverse filter).**
+14. **Hiding a category or tag (a reverse filter).**
     - The eye button next to a label in the sidebar, or **Hide this category / tag** in its right-click menu, hides it in every view: the flat grid, groupings, other filters and search.
     - A video stays visible while any category it is in is shown. It is hidden once all its categories are. Uncategorised videos are only affected by tags.
     - A hidden tag always hides its videos. Otherwise it would do nothing for videos that have a shown category.
@@ -90,25 +75,24 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - Videos that a filter or search takes out of view are deselected, so labels only go to videos that are visible.
     - Hidden labels are remembered in `settings.ini` (`view/hiddenLabels`, label ids), so they are carried by backups. A deleted label stops being hidden.
 
-16. **No popups over the grid.** A `ToolTip` is a popup and swallows the mouse wheel, so the full title is drawn as part of the tile instead.
-17. **Own folder picker (`FolderPicker.qml`).** Qt's non-native `FolderDialog` can't choose the folder it is showing: it selects the first folder inside, or disables its button if there is none. Ours adds the folder it is in, or the one clicked, and its button names that folder. It only lists folders.
-18. **Posters from awkward videos.**
+15. **No popups over the grid.** A `ToolTip` is a popup and swallows the mouse wheel, so the full title is drawn as part of the tile instead.
+16. **Own folder picker (`FolderPicker.qml`).** Qt's non-native `FolderDialog` can't choose the folder it is showing: it selects the first folder inside, or disables its button if there is none. Ours adds the folder it is in, or the one clicked, and its button names that folder. It only lists folders.
+17. **Posters from awkward videos.**
     - If the wanted time can't be reached (keyframes far apart, or a picture that ends before the stated length), the last decoded frame is used.
     - Decoding for a poster stops after 1,000 picture packets per position, or about 20 seconds once there is a frame.
     - The scaler draws into padded, aligned rows. It writes whole blocks of pixels, which went past the end of the buffer for some picture widths and crashed the indexer.
     - `DerivedStore::kIndexerRevision` is raised when the indexer learns to read more files. Failed and skipped videos are then tried again.
     - A failed video is tried once more each time the indexer starts, five attempts at most, and again whenever the file changes. The reason is logged.
 
-19. **Picture strip in the player.**
+18. **Picture strip in the player.**
     - One picture about every 10 seconds: closer together in videos shorter than 2 minutes, and further apart in ones longer than an hour, with at most 360 per video.
     - Each is the keyframe just before the wanted time, so spacing varies by a few seconds, and only a small part of the file is read and decoded. A 20-minute 1080p video took 4 seconds. Where keyframes are too far apart, frames between them are decoded, for up to about 30 seconds per video.
     - Every picture keeps its exact time, so a click lands on the picture that was clicked.
-    - Measured on test clips, only 5 of 11 cuts had a keyframe, so keyframes alone can't find scene changes.
     - A video's pictures are one file, `<id>.strip`, beside its thumbnail. `derived.db` keeps its schema, so existing thumbnails aren't made again. Backups with thumbnails include the strips.
     - Strips are made after all thumbnails. New work interrupts them between videos, so a new video's thumbnail never waits for the strips of old ones.
     - At the start of each indexing run, thumbnails, strips and details of videos no longer in the library are deleted.
-20. **Flip-through preview in the grid.** Resting the mouse on a thumbnail for half a second flips through the video's strip, three pictures a second, and starts again at the end. At most 40 pictures, spread over the whole video, so a long one takes about 13 seconds. It uses the strips of decision 19, so it opens no video file and works while a drive is unplugged. Scrolling under a still mouse doesn't start it.
-21. **Duplicates.** A tool, opened from the sidebar, that finds identical files and other versions of a video, and can have the ones the user ticks moved to the Trash. This is the one agreed exception to decision 11.
+19. **Flip-through preview in the grid.** Resting the mouse on a thumbnail for half a second flips through the video's strip, three pictures a second, and starts again at the end. At most 40 pictures, spread over the whole video, so a long one takes about 13 seconds. It uses the strips of decision 18, so it opens no video file and works while a drive is unplugged. Scrolling under a still mouse doesn't start it.
+20. **Duplicates.** A tool, opened from the sidebar, that finds identical files and other versions of a video, and can have the ones the user ticks moved to the Trash. This is the one agreed exception to decision 10.
     - **First a rescan:** each search starts by checking the video folders, which only reads folder listings, and compares only once that is done. The library can be behind the disk, as for the minutes after folders were renamed and changed in Settings, and the search opens the files themselves. Files it still can't open are counted, and the page suggests checking the video folders.
     - **Finding:** the library already knows files that share an identity (size and three samples). Those are read in full and compared by a BLAKE2b hash, so only files with exactly the same contents are listed. One file reached by two paths (a hard link, or a folder mounted twice) is not a duplicate.
     - **Choosing:** nothing is ticked at first, and one copy of each video can't be ticked. "Are you sure?" lists every file, with Cancel as the default button.
@@ -117,7 +101,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - **Moving:** the app asks Files (Nautilus) over D-Bus to do it (`org.gnome.Nautilus.FileOperations2.TrashURIs`), then checks which files have gone. The app keeps its read-only access. The Trash portal can't be used, because it refuses files the app can't write to.
     - **Limits:** it needs the Files app, so it doesn't work on other desktops. The Flatpak's permission to talk to Files covers everything Files offers over D-Bus, which includes deleting; the app only ever calls `TrashURIs`. If a drive has no Trash, Files itself may ask whether to delete permanently.
     - **Other versions of a video** (converted, smaller, cut shorter) are found by percentage, 80% by default and set with a slider from 30% to 100%. At 100% only identical files are listed.
-        - The strips (decision 19) show which pairs are worth a look and roughly how far one is shifted against the other. They can't give the percentage, because each file's strip has its pictures at different moments: versions of one test clip scored from 25% to 100% that way.
+        - The strips (decision 18) show which pairs are worth a look and roughly how far one is shifted against the other. They can't give the percentage, because each file's strip has its pictures at different moments: versions of one test clip scored from 25% to 100% that way.
         - So the worker then decodes both videos' pictures at the same moments, up to 20 of the shorter one's. The percentage is the share that match, on a 16 × 16 brightness grid. What both videos show all the time (bars at the sides, a light middle, a fixed background) is subtracted first: without that, different videos of the same shape scored up to 100%. At least 4 pictures that differ from it must match. On three sets of generated clips, versions scored 90% to 100%, other videos 0%, also with the same bars or light, and a video sharing about half its length 58%. It hasn't been measured on real videos.
         - When fewer than 6 pictures differ from what is common and no percentage comes out, the app can't tell. If at least half of the pictures look alike, the pair is still listed as "Might be alike", at every setting below 100%: the user would rather judge than miss one.
         - The page shows at most 99% for these, because 100% would read as identical.
@@ -127,12 +111,12 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
         - Not recognised: mirrored, rotated or strongly cropped versions, and videos without any usable picture.
     - **In the background:** a search goes on while the user does something else in the app. The library's top bar shows its progress, and a message tells when it is done. It runs at the lowest processor and disk priority, and stands still while a video plays, so it can't disturb playback.
     - **Kept results:** `comparisons.db` keeps the hash of every file read in full and the percentage of every pair looked at closely, so a later search only does what is new. They are used only while a file's size and time, or a strip's time, are the same. Backups leave it out.
-22. **Window size.** One window for the library and the player, freely resizable; the video fills it, keeping its proportions.
+21. **Window size.** One window for the library and the player, freely resizable; the video fills it, keeping its proportions.
     - The first time it takes at most 80% of the screen's width and height. GNOME maximizes a new window that is nearly as large as the screen, and a maximized window can't be resized.
     - The last size, and whether it was maximized, are kept in `settings.ini` (`view/windowSize`, `view/windowMaximized`). The position can't be: Wayland doesn't let apps choose it.
     - On Wayland the app draws its own frame, and Qt's has edges of 3 pixels. `WindowEdges` adds 6 pixels inside the left, right and bottom edges, and 16 at the lower corners.
     - `CursorTheme` gives Qt the name and size of the desktop's pointer theme, from the settings portal, and the Flatpak sets `XCURSOR_PATH`. Without them the Flatpak only has a few built-in pointers, none of them for resizing.
-23. **A private log.** For finding out afterwards what went wrong. It is never sent anywhere.
+22. **A private log.** For finding out afterwards what went wrong. It is never sent anywhere.
     - **Where:** `logs/fezbeky.log` in the app's data folder; in the Flatpak that is `~/.var/app/io.github.ew98.Fezbeky/data/fezbeky/logs/`. The folder has mode 0700 and the file 0600. At most 5 files of about 2 MB, and backups leave them out.
     - **What:** start and end, warnings and errors of all three processes, crashes with the call stack, files that couldn't be read, the file the indexer was on when it crashed or hung, and folders whose drive isn't connected. It names the user's files, because finding a problem usually needs that.
     - **How:** `AppLog` handles Qt's messages, and points stdout and stderr at the file, for what libraries write there. The processes append to one file, and each notices when another has started a new one. The worker and player find it through `FEZBEKY_LOG`. The same message several times in a row is written once, with a count.
@@ -142,7 +126,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - **Crash of the window itself:** `SessionMark` keeps the file `logs/running` while the app is open. If it is there at the next start, the log says that the app didn't end properly.
     - **Settings → Log** opens the folder and clears the log.
 
-24. **Changing a video folder in place.** Settings → Video folders has **Change…** next to **Remove**, for a folder that was renamed or moved, also to another drive. It takes a typed path or **Browse…**, and the folder keeps its place in the list.
+23. **Changing a video folder in place.** Settings → Video folders has **Change…** next to **Remove**, for a folder that was renamed or moved, also to another drive. It takes a typed path or **Browse…**, and the folder keeps its place in the list.
     - **What is kept:** the library points the folder's records at the new path in one step, so every video keeps its number, and with it its tags, categories, watch position, poster, thumbnails, strips, details, the date it was added and the strip comparisons of the Duplicates tool. Removing the folder and adding the new one instead keeps only what the user added; the rest is made again.
     - **The scan that follows** finds a file at the same place in the new folder by its name, size and time, without reading it. A file rearranged inside the folder, or copied without its time, is read and recognised by its content, as always. A file that is really gone leaves the library.
     - **Not moved:** the checksums the Duplicates tool keeps for videos with more than one file. They are keyed by path and are read again once, which only touches those few files.
@@ -158,7 +142,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Platform choices
 
-- **Qt 6.10 minimum**, built by vcpkg and identical in Flatpak and `.deb`. From 6.10 the Wayland client [lives in qtbase](https://lists.qt-project.org/pipermail/development/2025-May/046362.html), so we avoid the qtwayland module, whose compositor is [GPL-only](https://doc.qt.io/qt-6/qtwaylandcompositor-index.html).
+- **Qt 6.10 minimum**, built by vcpkg. From 6.10 the Wayland client [lives in qtbase](https://lists.qt-project.org/pipermail/development/2025-May/046362.html), so we avoid the qtwayland module, whose compositor is [GPL-only](https://doc.qt.io/qt-6/qtwaylandcompositor-index.html).
 - **Flatpak runtime:** `org.freedesktop.Platform`, not KDE's, so there is only one Qt. The version is pinned in the manifest.
 - **vcpkg:** pinned baseline and a custom dynamic `x64-linux` triplet. libmpv gets our own overlay port with `-Dgpl=false -Dlibmpv=true -Dcplayer=false`. libplacebo and libdisplay-info, which mpv needs, have overlay ports too.
 - **FFmpeg:** LGPL build with `--disable-network`, no GPL or nonfree flags.
@@ -175,11 +159,11 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Modules (`src/`)
 
-- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 23), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
+- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 22), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
 - `ipc/`: `MessageChannel`.
-- `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 13).
+- `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 12).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
-- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 23).
+- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 22).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
@@ -210,11 +194,11 @@ Each file has exactly one writing process. The worker reports the files it finds
 
 ## Indexing (per video, per stage)
 
-The stages are `metadata`, then `poster`, then `strip` (decision 19).
+The stages are `metadata`, then `poster`, then `strip` (decision 18).
 
 - **States:** `pending`, `running`, `done`, `failed`, `skipped`.
 - `running → done`: the results are saved.
-- `running → failed`: the reason is logged. Decision 18 says when it is tried again.
+- `running → failed`: the reason is logged. Decision 17 says when it is tried again.
 - `running → pending`, or `skipped` after 3 crashes: the worker crashed or was stopped for hanging. If the app stopped the worker itself, the file isn't blamed.
 - `done → pending`: the file changed.
 - Files still being written wait until their size and modification time stop changing.
@@ -222,8 +206,26 @@ The stages are `metadata`, then `poster`, then `strip` (decision 19).
 ## How each hard constraint is enforced
 
 - **No network:** no `--share=network` in Flatpak, and no network support in FFmpeg. `NetworkGuard` installs a hand-written seccomp filter (no libseccomp) at startup in all three processes. It blocks internet sockets and allows Unix ones; a test checks both.
-- **Read-only sources:** our own code opens videos through `SourceFile` (`O_RDONLY`), mpv's file-writing features are disabled, and the Flatpak mounts are read-only. See decision 11, and decision 21 for moving duplicates to the Trash.
+- **Read-only sources:** our own code opens videos through `SourceFile` (`O_RDONLY`), mpv's file-writing features are disabled, and the Flatpak mounts are read-only. See decision 10, and decision 20 for moving duplicates to the Trash.
 - **Local files only:** mpv only receives plain local paths, with its config, scripts and ytdl hook off.
 - **App folders only:** `AppPaths` is the only source of writable paths. The lint test rejects hardcoded ones.
 - **User data safe:** it is in a separate file from everything that can be rebuilt.
 - **Licences:** `tools/check_licences.py` checks every vcpkg package against an allowlist, and the built FFmpeg and libmpv for GPL parts. It runs with the tests and before a Flatpak is made. `tools/third_party.py` writes the notices the app shows, including those of the code inside Qt, and the archive of LGPL sources for a release. It finds the sources by the checksums vcpkg recorded.
+
+## Skipped features
+
+Everything Fezbeky doesn't do is here, and only here.
+
+- **Dropped on 2026-12-18:** searching inside videos (speech, subtitles, on-screen text and pictures), recognising people, and the face recognition and other AI models they needed. The full original specification, in the Git history of `ORIGIN.md`, describes them.
+- **Planned, not built:**
+  - undo, and merging and colouring labels
+  - dragging videos onto a label
+  - sorting by date or duration, and grouping by drive, date or duration
+  - clearing thumbnails and video details from Settings
+  - shortcuts the user can change
+  - showing why a video couldn't be read
+  - a `.deb` package, and automatic builds on GitHub
+- **Not decided:**
+  - finding real scene changes. The picture strip (decision 18) takes pictures at regular intervals instead. On test clips only 5 of 11 cuts had a keyframe, so keyframes alone can't find them.
+  - NVIDIA hardware decoding (NVDEC).
+  - publishing on Flathub, whose reviewers may question `--filesystem=host:ro` (decision 10).

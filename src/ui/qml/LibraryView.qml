@@ -23,6 +23,14 @@ Item {
 
     onVisibleChanged: if (visible) grid.forceActiveFocus()
 
+    // Selecting the tile rebuilds its row, which destroys the tile that asked: so this runs here,
+    // where the menu can still be found, and not in the tile's own handler.
+    function showTileMenu(row, column, selected) {
+        if (!selected)
+            view.model.click(row, column, 0)
+        tileMenu.popup()
+    }
+
     function editLabels(kind) {
         if (view.model.targetIds().length === 0)
             return
@@ -297,11 +305,7 @@ Item {
                                     view.model.click(rowItem.index, index, modifiers)
                                 }
                                 onActivated: view.playRequested(modelData.id)
-                                onMenuRequested: {
-                                    if (!modelData.selected)
-                                        view.model.click(rowItem.index, index, 0)
-                                    tileMenu.popup()
-                                }
+                                onMenuRequested: view.showTileMenu(rowItem.index, index, modelData.selected)
                             }
                         }
                     }
@@ -335,6 +339,7 @@ Item {
 
     Menu {
         id: tileMenu
+        objectName: "tileMenu"
 
         MenuItem {
             text: qsTr("Play")
@@ -353,6 +358,7 @@ Item {
 
     LabelEditor {
         id: labelEditor
+        objectName: "labelEditor"
         library: view.library
         model: view.model
         onClosed: grid.forceActiveFocus()
