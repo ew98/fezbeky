@@ -64,6 +64,7 @@ void LibraryWriter::restore(const QString& backup, const QString& settingsFile)
 {
     store_.reset(); // closes library.db, so it can be replaced
     reachable_.clear();
+    notFound_.clear();
     ++generation_;
     bool ok = false;
     QString message;
@@ -82,11 +83,12 @@ void LibraryWriter::restore(const QString& backup, const QString& settingsFile)
                                .toString(QStringLiteral("d MMM yyyy, HH:mm")));
         if (!result.missingFolders.isEmpty())
         {
-            message += QLatin1Char(' ') +
-                       tr("Not found on this computer: %1. If a folder is on a USB drive, connect "
-                          "it. Otherwise remove it and add the folder where the videos are now: "
-                          "they get their tags back when they are found.")
-                           .arg(result.missingFolders.join(QStringLiteral(", ")));
+            message +=
+                QLatin1Char(' ') +
+                tr("Not found on this computer: %1. If a folder is on a USB drive, connect "
+                   "it. Otherwise use Change… in Settings to give the folder where the videos "
+                   "are now: they get their tags back when they are found.")
+                    .arg(result.missingFolders.join(QStringLiteral(", ")));
         }
     }
     catch (const BackupError& error)
@@ -107,6 +109,17 @@ ScanPlan LibraryWriter::plan(std::int64_t volumeId, const std::filesystem::path&
     return ScanPlan{store_->beginScan(), volumeId, mount, folder};
 }
 
+bool LibraryWriter::notFound(std::int64_t volumeId, const QByteArray& relPath) const
+{
+    return std::any_of(notFound_.begin(), notFound_.end(),
+                       [&](const RootRecord& root)
+                       {
+                           return root.volumeId == volumeId &&
+                                  (root.relPath.isEmpty() ||
+                                   relPath.startsWith(root.relPath + '/'));
+                       });
+}
+
 QHash<std::int64_t, QByteArray> LibraryWriter::mounts()
 {
     QHash<std::int64_t, QByteArray> result;
@@ -122,8 +135,10 @@ QHash<std::int64_t, QByteArray> LibraryWriter::mounts()
 
 void LibraryWriter::sync(const QStringList& folders)
 {
+    present_ = presentOf(folders);
     if (!store_)
     {
+        emit planned({}, {}, {}, {}, true); // whoever waits for the scans doesn't wait forever
         return;
     }
     try
@@ -131,6 +146,8 @@ void LibraryWriter::sync(const QStringList& folders)
         resolver_->refresh();
         std::vector<ScanPlan> plans;
         QStringList unreachable;
+        QStringList notFound;
+        notFound_.clear();
         std::vector<QByteArray> wanted;
         for (const QString& text : folders)
         {
@@ -188,9 +205,12 @@ void LibraryWriter::sync(const QStringList& folders)
             }
             else
             {
-                // The drive is here but the folder is gone, so its videos are too.
-                store_->finishScan(existing->volumeId, existing->relPath, store_->beginScan());
-                unreachable.append(Names::decode(bytes));
+                // The drive is here but the folder isn't: renamed or moved, most likely. Its
+                // videos wait, like those of an unplugged drive, until the folder is back, changed
+                // or removed.
+                store_->markOffline(existing->volumeId, existing->relPath);
+                notFound.append(Names::decode(bytes));
+                notFound_.push_back(*existing);
             }
         }
         if (plans.empty())
@@ -198,8 +218,64 @@ void LibraryWriter::sync(const QStringList& folders)
             store_->dropMissing(); // no scan follows that could find them elsewhere
         }
         reachable_ = plans;
-        emit planned(plans, mounts(), unreachable, true);
+        emit planned(plans, mounts(), unreachable, notFound, true);
         snapshot();
+    }
+    catch (const DatabaseError& error)
+    {
+        emit failed(QString::fromUtf8(error.what()));
+    }
+}
+
+QStringList LibraryWriter::presentOf(const QStringList& folders)
+{
+    QStringList present;
+    for (const QString& folder : folders)
+    {
+        const auto stat = SourceFile::stat(Names::path(folder));
+        if (stat && stat->directory)
+        {
+            present.append(folder);
+        }
+    }
+    return present;
+}
+
+void LibraryWriter::checkPresence(const QStringList& folders)
+{
+    emit presenceChecked(presentOf(folders) != present_);
+}
+
+void LibraryWriter::changeRoot(const QString& from, const QString& to)
+{
+    if (!store_)
+    {
+        return;
+    }
+    try
+    {
+        const QByteArray oldPath = QFile::encodeName(from);
+        const QByteArray newPath = QFile::encodeName(to);
+        const std::vector<RootRecord> roots = store_->roots();
+        const auto old = std::find_if(roots.begin(), roots.end(),
+                                      [&oldPath](const RootRecord& root)
+                                      {
+                                          return root.path == oldPath;
+                                      });
+        if (old == roots.end())
+        {
+            return; // never scanned: the folder list alone changes
+        }
+        resolver_->refresh();
+        const auto resolved = resolver_->resolve(Names::path(to));
+        if (!resolved)
+        {
+            return; // the sync that follows reports it
+        }
+        const std::int64_t volume = store_->volumeId(resolved->volume.key, resolved->volume.label);
+        store_->moveRoot(old->id, newPath, volume, resolved->relPath);
+        reachable_.clear(); // until the sync that follows
+        notFound_.clear();
     }
     catch (const DatabaseError& error)
     {
@@ -224,7 +300,7 @@ void LibraryWriter::planFolder(const QByteArray& bytes)
             {
                 target = target.parent_path();
             }
-            emit planned({plan(root.volumeId, root.mountPoint, target)}, mounts(), {}, false);
+            emit planned({plan(root.volumeId, root.mountPoint, target)}, mounts(), {}, {}, false);
             return;
         }
     }
@@ -427,7 +503,15 @@ void LibraryWriter::snapshot()
             tile.folder =
                 volumeLabel.value(video.volumeId) + (parent.isEmpty() ? QString() : u'/' + parent);
             tile.state = video.state;
-            if (mountOf.contains(video.volumeId))
+            if (video.state == LocationState::Offline && mountOf.contains(video.volumeId))
+            {
+                // Until its folder is scanned, after the drive came back.
+                if (notFound(video.volumeId, video.relPath))
+                {
+                    tile.state = LocationState::NotFound;
+                }
+            }
+            else if (mountOf.contains(video.volumeId))
             {
                 tile.path = mountOf.value(video.volumeId) / rel;
             }

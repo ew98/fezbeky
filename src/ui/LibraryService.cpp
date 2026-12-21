@@ -13,6 +13,7 @@
 #include <QMetaObject>
 
 #include <algorithm>
+#include <utility>
 
 namespace fezbeky
 {
@@ -63,6 +64,15 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 sync();
             });
     connect(writer_, &LibraryWriter::planned, this, &LibraryService::planned);
+    connect(writer_, &LibraryWriter::presenceChecked, this,
+            [this](bool changed)
+            {
+                checkingPresence_ = false;
+                if (changed)
+                {
+                    sync();
+                }
+            });
     connect(writer_, &LibraryWriter::copiesFound, this, &LibraryService::copiesFound);
     connect(writer_, &LibraryWriter::scanSaved, this, &LibraryService::scanSaved);
     connect(writer_, &LibraryWriter::restored, this,
@@ -124,6 +134,23 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
             });
     connect(&rescanTimer_, &QTimer::timeout, this, &LibraryService::sync);
+    // The watcher sees changes inside a folder, but not the folder itself being renamed.
+    folderCheckTimer_.setInterval(5000);
+    connect(&folderCheckTimer_, &QTimer::timeout, this,
+            [this]
+            {
+                // Skipped while the last one hangs, as on a network drive that stopped answering.
+                if (!checkingPresence_)
+                {
+                    checkingPresence_ = true;
+                    QMetaObject::invokeMethod(
+                        writer_,
+                        [writer = writer_, folders = settings_->videoFolders()]
+                        {
+                            writer->checkPresence(folders);
+                        });
+                }
+            });
 
     snapshotTimer_.setSingleShot(true);
     // Often enough to see progress, rarely enough not to disturb scrolling.
@@ -148,6 +175,7 @@ void LibraryService::start()
     thread_.start();
     QMetaObject::invokeMethod(writer_, &LibraryWriter::open);
     rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
+    folderCheckTimer_.start();
 }
 
 QString LibraryService::status() const
@@ -177,6 +205,11 @@ QStringList LibraryService::unreachable() const
     return unreachable_;
 }
 
+QStringList LibraryService::notFound() const
+{
+    return notFound_;
+}
+
 QStringList LibraryService::unreadable() const
 {
     return unreadable_;
@@ -197,7 +230,7 @@ std::shared_ptr<const LibrarySnapshot> LibraryService::snapshot() const
     return snapshot_;
 }
 
-QString LibraryService::addFolder(const QString& pathOrUrl)
+QString LibraryService::folderOf(const QString& pathOrUrl, QString& problem)
 {
     QString path = pathOrUrl.trimmed();
     const QUrl url(path);
@@ -211,17 +244,78 @@ QString LibraryService::addFolder(const QString& pathOrUrl)
     }
     if (!QDir::isAbsolutePath(path))
     {
-        return tr("Enter a full folder path, starting with /.");
+        problem = tr("Enter a full folder path, starting with /.");
+        return {};
     }
+    path = QDir::cleanPath(path);
     const auto stat = SourceFile::stat(QFile::encodeName(path).toStdString());
     if (!stat || !stat->directory)
     {
-        return tr("There is no folder at %1.").arg(path);
+        problem = tr("There is no folder at %1.").arg(path);
+        return {};
+    }
+    return path;
+}
+
+QString LibraryService::addFolder(const QString& pathOrUrl)
+{
+    QString problem;
+    const QString path = folderOf(pathOrUrl, problem);
+    if (path.isEmpty())
+    {
+        return problem;
     }
     if (!settings_->addVideoFolder(path))
     {
         return tr("That folder is already in the list.");
     }
+    return {};
+}
+
+QString LibraryService::changeFolder(const QString& from, const QString& pathOrUrl)
+{
+    QString problem;
+    const QString path = folderOf(pathOrUrl, problem);
+    if (path.isEmpty())
+    {
+        return problem;
+    }
+    if (path == from)
+    {
+        return tr("That is the folder's path already.");
+    }
+    const QStringList folders = settings_->videoFolders();
+    if (!folders.contains(from))
+    {
+        return tr("That folder is no longer in the list.");
+    }
+    for (const QString& other : folders)
+    {
+        if (other == from)
+        {
+            continue;
+        }
+        if (other == path)
+        {
+            return tr("That folder is already in the list.");
+        }
+        const QString otherSlash = other.endsWith(u'/') ? other : other + u'/';
+        const QString pathSlash = path.endsWith(u'/') ? path : path + u'/';
+        if (path.startsWith(otherSlash) || other.startsWith(pathSlash))
+        {
+            return tr("That folder overlaps %1, which is already in the list. Remove one of them "
+                      "first.")
+                .arg(other);
+        }
+    }
+    qInfo("Video folder changed: %s -> %s", qPrintable(from), qPrintable(path));
+    // Queued before the sync that the new list starts, so that it scans the moved folder.
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, from, path]
+                              {
+                                  writer->changeRoot(from, path);
+                              });
+    settings_->changeVideoFolder(from, path);
     return {};
 }
 
@@ -232,6 +326,12 @@ void LibraryService::removeFolder(const QString& path)
 
 void LibraryService::rescanNow()
 {
+    sync();
+}
+
+void LibraryService::checkFolders()
+{
+    checkingFolders_ = true;
     sync();
 }
 
@@ -347,9 +447,25 @@ void LibraryService::watchFolders()
 
 void LibraryService::planned(const std::vector<ScanPlan>& plans,
                              const QHash<std::int64_t, QByteArray>& mounts,
-                             const QStringList& unreachable, bool fullSync)
+                             const QStringList& unreachable, const QStringList& notFound,
+                             bool fullSync)
 {
     mounts_ = mounts;
+    if (fullSync && notFound_ != notFound)
+    {
+        for (const QString& folder : notFound)
+        {
+            if (!notFound_.contains(folder))
+            {
+                qWarning("Folder not found: %s", qPrintable(folder));
+            }
+        }
+        notFound_ = notFound;
+        if (unreachable_ == unreachable)
+        {
+            emit unreachableChanged();
+        }
+    }
     if (fullSync && unreachable_ != unreachable)
     {
         for (const QString& folder : unreachable)
@@ -378,6 +494,10 @@ void LibraryService::planned(const std::vector<ScanPlan>& plans,
     {
         // Nothing reachable to scan, but drives may have come back with videos to index.
         worker_.send(WorkerProtocol::index(mounts_));
+        if (std::exchange(checkingFolders_, false))
+        {
+            emit foldersChecked();
+        }
     }
     setStatus();
 }
@@ -400,6 +520,10 @@ void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByte
             emit unreadableChanged();
         }
         QMetaObject::invokeMethod(writer_, &LibraryWriter::dropMissing);
+        if (std::exchange(checkingFolders_, false))
+        {
+            emit foldersChecked(); // what is asked of the writer now comes after the drop
+        }
         requestSnapshot();
         indexing_ = true;
         worker_.send(WorkerProtocol::index(mounts_));
@@ -440,6 +564,11 @@ void LibraryService::handleWorker(const QCborMap& message)
         for (const QCborValue& path : message[QStringLiteral("unreadable")].toArray())
         {
             unreadableNext_.append(QFile::decodeName(path.toByteArray()));
+        }
+        if (message[QStringLiteral("rootMissing")].toBool())
+        {
+            // The folder went while it was watched: a full sync tells it from an unplugged drive.
+            QTimer::singleShot(1000, this, &LibraryService::sync);
         }
         if (message[QStringLiteral("settling")].toInteger() > 0)
         {

@@ -129,8 +129,9 @@ QVariantList LibraryModel::tilesOf(int rowIndex) const
                 tags.append(tagNames_.value(label));
             }
         }
-        const QString state = tile.state == LocationState::Present ? QStringLiteral("present")
-                                                                   : QStringLiteral("offline");
+        const QString state = tile.state == LocationState::Present    ? QStringLiteral("present")
+                              : tile.state == LocationState::NotFound ? QStringLiteral("notFound")
+                                                                      : QStringLiteral("offline");
         tiles.append(QVariantMap{
             {QStringLiteral("id"), static_cast<qint64>(tile.id)},
             {QStringLiteral("title"), tile.title},

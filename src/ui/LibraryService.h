@@ -31,6 +31,7 @@ class LibraryService : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QStringList unreachable READ unreachable NOTIFY unreachableChanged)
+    Q_PROPERTY(QStringList notFound READ notFound NOTIFY unreachableChanged)
     Q_PROPERTY(QStringList unreadable READ unreadable NOTIFY unreadableChanged)
     Q_PROPERTY(QVariantList labels READ labels NOTIFY labelsChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
@@ -49,6 +50,8 @@ public:
     QString status() const;
     bool busy() const;
     QStringList unreachable() const;
+    // Video folders missing from a drive that is connected: renamed or moved, most likely.
+    QStringList notFound() const;
     QStringList unreadable() const;
     QVariantList labels() const;
     QString problem() const;
@@ -57,7 +60,13 @@ public:
     // Accepts a path or a file: URL. Returns an empty string, or why it can't be added.
     Q_INVOKABLE QString addFolder(const QString& pathOrUrl);
     Q_INVOKABLE void removeFolder(const QString& path);
+    // Points a video folder at another one, as after it was renamed or moved, keeping its videos
+    // with their tags, thumbnails and duplicate results. Accepts what addFolder does. Returns an
+    // empty string, or why it can't be changed.
+    Q_INVOKABLE QString changeFolder(const QString& from, const QString& pathOrUrl);
     Q_INVOKABLE void rescanNow();
+    // Rescans every folder, then answers with foldersChecked.
+    void checkFolders();
     // After the user had files of these videos removed. A video that has another file stays.
     void forgetRemoved(const QList<std::int64_t>& videoIds);
     // Answers with copiesFound.
@@ -100,6 +109,7 @@ signals:
     void snapshotChanged();
     // job is 0 if the worker had to be restarted: then no earlier request is answered.
     void looked(std::int64_t job, const std::vector<QByteArray>& pictures);
+    void foldersChecked();
     void copiesFound(const std::vector<fezbeky::DuplicateChecker::Group>& groups);
     // The pictures for the player's strip have been made.
     void stripReady(std::int64_t videoId);
@@ -110,7 +120,7 @@ signals:
 private:
     void handleWorker(const QCborMap& message);
     void planned(const std::vector<ScanPlan>& plans, const QHash<std::int64_t, QByteArray>& mounts,
-                 const QStringList& unreachable, bool fullSync);
+                 const QStringList& unreachable, const QStringList& notFound, bool fullSync);
     void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
     void setStatus();
     void sync();
@@ -118,6 +128,8 @@ private:
     void requestSnapshot();
     void setBackupBusy(bool busy);
     static QString pathOf(const QString& fileUrl);
+    // A path or file: URL as a full path; or problem says why it can't be a video folder.
+    static QString folderOf(const QString& pathOrUrl, QString& problem);
 
     AppSettings* settings_;
     LibraryWriter::Paths paths_;
@@ -127,9 +139,13 @@ private:
     DriveMonitor drives_;
     QTimer rescanTimer_;
     QTimer snapshotTimer_;
+    QTimer folderCheckTimer_;
+    bool checkingPresence_ = false;
     QHash<std::int64_t, QByteArray> mounts_;
     QSet<std::int64_t> scansRunning_;
+    bool checkingFolders_ = false; // foldersChecked is owed
     QStringList unreachable_;
+    QStringList notFound_;
     QStringList unreadable_;
     QStringList unreadableNext_;
     bool indexing_ = false;

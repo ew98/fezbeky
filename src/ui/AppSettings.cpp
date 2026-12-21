@@ -85,6 +85,22 @@ void AppSettings::removeVideoFolder(const QString& path)
     }
 }
 
+bool AppSettings::changeVideoFolder(const QString& from, const QString& to)
+{
+    const QString clean = QDir::cleanPath(to);
+    QStringList folders = videoFolders();
+    const qsizetype index = folders.indexOf(from);
+    if (index < 0 || clean.isEmpty() || folders.contains(clean))
+    {
+        return false;
+    }
+    folders[index] = clean;
+    settings_->setValue(kFolders, folders);
+    settings_->sync();
+    emit videoFoldersChanged();
+    return true;
+}
+
 int AppSettings::rescanMinutes() const
 {
     return settings_->value(kRescan, kDefaultRescanMinutes).toInt();

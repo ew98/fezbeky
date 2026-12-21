@@ -154,7 +154,7 @@ Item {
         visible: tile.video.state !== "present"
         x: 6
         y: 6
-        text: qsTr("Drive not connected")
+        text: tile.video.state === "notFound" ? qsTr("Folder not found") : qsTr("Drive not connected")
         font.pixelSize: 12
         color: "black"
         leftPadding: 6

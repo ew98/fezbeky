@@ -241,6 +241,78 @@ private slots:
         QCOMPARE(store_->roots().front().id, inner.id);
     }
 
+    void changedFolderKeepsEveryVideo()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/sub/b.mp4", "B"),
+              file("Videos/caf\xe9.mp4", "C")}); // not UTF-8, as names can be
+        const std::int64_t tagged = store_->videos().front().id;
+        store_->setLabel({tagged}, tag("kept"), true);
+        std::vector<std::int64_t> before;
+        for (const VideoRecord& video : store_->videos())
+        {
+            before.push_back(video.id);
+        }
+
+        store_->moveRoot(store_->roots().front().id, "/mnt/test/Films", volume_, "Films");
+        QCOMPARE(store_->roots().front().path, QByteArray("/mnt/test/Films"));
+        QCOMPARE(store_->roots().front().relPath, QByteArray("Films"));
+        // The next scan finds them unchanged at their new place, without reading them.
+        scan({unchanged("Films/a.mp4"), unchanged("Films/sub/b.mp4"),
+              unchanged("Films/caf\xe9.mp4")},
+             "Films");
+        store_->dropMissing();
+        const auto videos = store_->videos();
+        QCOMPARE(videos.size(), 3u);
+        for (std::size_t i = 0; i < videos.size(); ++i)
+        {
+            QCOMPARE(videos[i].id, before[i]);
+            QVERIFY(videos[i].relPath.startsWith("Films/"));
+            QCOMPARE(videos[i].state, LocationState::Present);
+        }
+        QCOMPARE(videos[2].relPath, QByteArray("Films/caf\xe9.mp4"));
+        QCOMPARE(labelsOf(tagged).size(), 1);
+    }
+
+    void changedFolderOnAnotherDrive()
+    {
+        scan({file("Videos/a.mp4", "A")});
+        const std::int64_t id = only().id;
+        const std::int64_t other =
+            store_->volumeId(QStringLiteral("uuid:other"), QStringLiteral("Other"));
+        store_->moveRoot(store_->roots().front().id, "/media/other", other, "");
+        QCOMPARE(only().volumeId, other);
+        QCOMPARE(only().relPath, QByteArray("a.mp4"));
+        // Copied without its time: read again, and still the same video.
+        const std::int64_t next = store_->beginScan();
+        store_->applyScan(other, next, {file("a.mp4", "A", 7)});
+        store_->finishScan(other, "", next);
+        store_->dropMissing();
+        QCOMPARE(only().id, id);
+    }
+
+    void changedFolderYieldsToAKnownPlace()
+    {
+        // Only possible with folders inside one another, which Settings refuses.
+        store_->addRoot("/mnt/test/Films", volume_, "Films");
+        scan({file("Videos/a.mp4", "A")});
+        scan({file("Films/more/a.mp4", "A")}, "Films");
+        QCOMPARE(only().locationCount, 2);
+        store_->moveRoot(store_->roots().front().id, "/mnt/test/Films/more", volume_, "Films/more");
+        QCOMPARE(only().locationCount, 1);
+        QCOMPARE(only().relPath, QByteArray("Films/more/a.mp4"));
+    }
+
+    void changedFolderInsideItselfMovesNothing()
+    {
+        scan({file("Videos/a.mp4", "A"), file("Videos/sub/b.mp4", "B")});
+        store_->moveRoot(store_->roots().front().id, "/mnt/test/Videos/sub", volume_, "Videos/sub");
+        // What the new folder holds was already in its place; the rest is no longer listed.
+        QCOMPARE(only().relPath, QByteArray("Videos/sub/b.mp4"));
+        scan({unchanged("Videos/sub/b.mp4")}, "Videos/sub");
+        store_->dropMissing();
+        QCOMPARE(only().relPath, QByteArray("Videos/sub/b.mp4"));
+    }
+
     void labelNamesIgnoreCase()
     {
         QCOMPARE(tag("Beach"), tag("bEACH"));

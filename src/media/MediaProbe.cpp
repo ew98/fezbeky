@@ -340,7 +340,8 @@ struct MediaFile::Input
     }
 };
 
-MediaFile::MediaFile(const std::filesystem::path& path) : input_(std::make_unique<Input>())
+MediaFile::MediaFile(const std::filesystem::path& path)
+    : log_(path), input_(std::make_unique<Input>())
 {
     input_->fd = SourceFile::openForReading(path);
     if (!input_->fd.isValid())

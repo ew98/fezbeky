@@ -41,6 +41,8 @@ public:
     // Returns false if it was there already.
     bool addVideoFolder(const QString& path);
     void removeVideoFolder(const QString& path);
+    // Puts to in from's place in the list. Returns false if from isn't there or to already is.
+    bool changeVideoFolder(const QString& from, const QString& to);
 
     int rescanMinutes() const;
     void setRescanMinutes(int minutes);

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/PictureStrip.h"
+#include "media/FfmpegLog.h"
 
 #include <QByteArray>
 #include <QString>
@@ -61,6 +62,7 @@ public:
 
 private:
     struct Input;
+    FfmpegLog::File log_; // first, so that it ends last
     std::unique_ptr<Input> input_;
 };
 

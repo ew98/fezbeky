@@ -49,6 +49,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - A moved or renamed file, recognized by its content identity, keeps its tags, categories, posters and index.
     - A video whose file is gone leaves the library, with its thumbnail, whatever the reason. There is no list of missing videos, because a scan can make everything again except what the user added. Tags, categories and the watch position are kept out of sight, and return if a file with the same content is found, also under another name.
     - Videos on an unplugged drive are marked **offline** and stay.
+    - Videos of a video folder that is gone from a connected drive stay too, dimmed and marked "Folder not found", until the folder is back, changed or removed (decision 24). The folder watcher doesn't see a watched folder itself being renamed, so every 5 seconds the app asks whether each video folder is still there; that stats the folders and opens nothing.
     - A removed or emptied folder disappears from the tree.
     - Nothing is ever written to the source folders.
 13. **Backup and restore, in Settings and by command, for keeping the library safe and moving it to another machine.**
@@ -108,6 +109,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - At the start of each indexing run, thumbnails, strips and details of videos no longer in the library are deleted.
 20. **Flip-through preview in the grid.** Resting the mouse on a thumbnail for half a second flips through the video's strip, three pictures a second, and starts again at the end. At most 40 pictures, spread over the whole video, so a long one takes about 13 seconds. It uses the strips of decision 19, so it opens no video file and works while a drive is unplugged. Scrolling under a still mouse doesn't start it.
 21. **Duplicates.** A tool, opened from the sidebar, that finds identical files and other versions of a video, and can have the ones the user ticks moved to the Trash. This is the one agreed exception to decision 11.
+    - **First a rescan:** each search starts by checking the video folders, which only reads folder listings, and compares only once that is done. The library can be behind the disk, as for the minutes after folders were renamed and changed in Settings, and the search opens the files themselves. Files it still can't open are counted, and the page suggests checking the video folders.
     - **Finding:** the library already knows files that share an identity (size and three samples). Those are read in full and compared by a BLAKE2b hash, so only files with exactly the same contents are listed. One file reached by two paths (a hard link, or a folder mounted twice) is not a duplicate.
     - **Choosing:** nothing is ticked at first, and one copy of each video can't be ticked. "Are you sure?" lists every file, with Cancel as the default button.
     - **Checking by eye:** every copy has a Play button that plays that very file, with its full path shown. These previews don't change the video's saved position.
@@ -134,10 +136,20 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - **Where:** `logs/fezbeky.log` in the app's data folder; in the Flatpak that is `~/.var/app/io.github.ew98.Fezbeky/data/fezbeky/logs/`. The folder has mode 0700 and the file 0600. At most 5 files of about 2 MB, and backups leave them out.
     - **What:** start and end, warnings and errors of all three processes, crashes with the call stack, files that couldn't be read, the file the indexer was on when it crashed or hung, and folders whose drive isn't connected. It names the user's files, because finding a problem usually needs that.
     - **How:** `AppLog` handles Qt's messages, and points stdout and stderr at the file, for what libraries write there. The processes append to one file, and each notices when another has started a new one. The worker and player find it through `FEZBEKY_LOG`. The same message several times in a row is written once, with a count.
+    - **FFmpeg in the worker** reports through `FfmpegLog` instead of printing. Its decoding errors name the frame, so they never repeat word for word, and a damaged video gave one or two for every frame: on one test machine 270,000 lines in a day, which pushed the rest of the log out. Only warnings and errors are kept, and of those the first 10 for each file read, followed by how many were left out.
     - **Not in the system journal,** unless the app is started from a terminal: then messages are shown there as well. The journal still shows that the app was started and stopped, which the desktop writes. The commands that run without a window, such as `--backup`, don't use the log. Neither do the messages before it is opened, such as "already open".
     - **Not to Ubuntu's crash reporter:** `CrashHandler` writes its note, then marks the process as not dumpable, so the kernel makes no memory dump and doesn't start Apport. This is done only during the crash, because it also hides a process from debuggers and desktop portals. `FEZBEKY_CORE_DUMP=1` leaves the crash to the system, for debugging.
     - **Crash of the window itself:** `SessionMark` keeps the file `logs/running` while the app is open. If it is there at the next start, the log says that the app didn't end properly.
     - **Settings → Log** opens the folder and clears the log.
+
+24. **Changing a video folder in place.** Settings → Video folders has **Change…** next to **Remove**, for a folder that was renamed or moved, also to another drive. It takes a typed path or **Browse…**, and the folder keeps its place in the list.
+    - **What is kept:** the library points the folder's records at the new path in one step, so every video keeps its number, and with it its tags, categories, watch position, poster, thumbnails, strips, details, the date it was added and the strip comparisons of the Duplicates tool. Removing the folder and adding the new one instead keeps only what the user added; the rest is made again.
+    - **The scan that follows** finds a file at the same place in the new folder by its name, size and time, without reading it. A file rearranged inside the folder, or copied without its time, is read and recognised by its content, as always. A file that is really gone leaves the library.
+    - **Not moved:** the checksums the Duplicates tool keeps for videos with more than one file. They are keyed by path and are read again once, which only touches those few files.
+    - **Refused:** a path that isn't a folder, one already in the list, and one inside or around another folder in the list.
+    - When the new folder is inside the old one on the same drive, or around it, nothing needs moving; what the new folder doesn't hold leaves the library.
+    - **Typing a path:** the boxes for adding and changing a folder, and the one at the top of the folder picker (Ctrl+L or "/" from its list), suggest folders as you type. `PathCompleter` lists the folders inside the typed parent on a thread of its own, so a slow drive never holds up typing, and matches the last part loosely: every typed character in order, ignoring case, ranked by a match at the start, at the start of words and in one run. Up and Down choose, Tab or Enter takes one, Esc closes the list. It only lists folders, as the picker does.
+    - **Remove waits 5 seconds** with **Undo** in the folder's row, instead of asking first. Its label is red, to tell it from Change… next to it. Leaving Settings removes what waits at once; closing the app meanwhile keeps the folder.
 
 ## Requirements that conflict or have limits
 
@@ -167,7 +179,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 13).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
-- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg).
+- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 23).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).

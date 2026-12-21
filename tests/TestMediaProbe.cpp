@@ -2,6 +2,7 @@
 #include "media/MediaProbe.h"
 
 #include <QBuffer>
+#include <QFile>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
@@ -131,6 +132,51 @@ private slots:
                             })
                      .has_value());
         QCOMPARE(asked, 3);
+    }
+
+    void damagedVideoDoesNotFloodTheLog()
+    {
+        const QString file =
+            make(QStringLiteral("damaged.mp4"),
+                 QStringLiteral("-f lavfi -i testsrc2=size=320x240:rate=30:duration=20 -c:v "
+                                "libx264 -preset ultrafast -pix_fmt yuv420p")
+                     .split(u' '));
+        QVERIFY(!file.isEmpty());
+        {
+            // Junk over the pictures, but not over the index at the end.
+            QFile video(file);
+            QVERIFY(video.open(QIODevice::ReadWrite));
+            const qint64 size = video.size();
+            for (qint64 at = 4096; at < size * 3 / 4; at += 1500)
+            {
+                video.seek(at);
+                video.write(QByteArray(40, '\x5a'));
+            }
+        }
+        static QStringList messages;
+        messages.clear();
+        const QtMessageHandler before = qInstallMessageHandler(
+            [](QtMsgType, const QMessageLogContext&, const QString& text)
+            {
+                messages.append(text);
+            });
+        {
+            MediaFile media(file.toStdString());
+            std::vector<std::int64_t> times;
+            for (std::int64_t ms = 0; ms < 15000; ms += 500)
+            {
+                times.push_back(ms);
+            }
+            media.picturesAt(160, times,
+                             []
+                             {
+                                 return true;
+                             });
+        }
+        qInstallMessageHandler(before);
+        QVERIFY2(messages.size() == FfmpegLog::kKept + 1, qPrintable(messages.join(u'\n')));
+        QVERIFY(messages.front().startsWith(u"FFmpeg: [h264]"));
+        QVERIFY(messages.back().contains(u"more messages left out while reading"));
     }
 
     void stripFileRejectsDamage()

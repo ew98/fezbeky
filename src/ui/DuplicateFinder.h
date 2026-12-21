@@ -176,6 +176,7 @@ private:
     QString step_;
     int alike_ = 80;
     bool searched_ = false;
+    bool checkingFolders_ = false;        // waiting for the library to rescan, before comparing
     std::vector<std::vector<Item>> sets_; // identical files; most have just one
     std::map<Pair, int> scores_;
     std::vector<Group> groups_;

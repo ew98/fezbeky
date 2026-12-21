@@ -58,12 +58,15 @@ target_sources(TestDuplicates PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/DuplicateFin
 target_compile_definitions(TestDuplicates PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestDuplicates fezbeky-worker)
-fezbeky_test(TestFolderPicker Qt6::Quick Qt6::QuickControls2)
+fezbeky_test(TestFolderPicker fezbeky_library Qt6::Quick Qt6::QuickControls2)
+target_sources(TestFolderPicker PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PathCompleter.cpp")
+fezbeky_test(TestPathCompleter fezbeky_library Qt6::Qml)
+target_sources(TestPathCompleter PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PathCompleter.cpp")
 target_compile_definitions(TestFolderPicker PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestSettingsView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2)
 target_sources(TestSettingsView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LogFolder.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/LicenceNotices.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/LicenceNotices.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PathCompleter.cpp")
 target_compile_definitions(TestSettingsView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestPlayerView fezbeky_player_client Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES
              WebP::webp)

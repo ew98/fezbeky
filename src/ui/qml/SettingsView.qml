@@ -18,7 +18,51 @@ Rectangle {
     signal closed
 
     color: Theme.window
-    onVisibleChanged: if (visible) pathField.forceActiveFocus()
+    onVisibleChanged: {
+        if (visible)
+            pathField.forceActiveFocus()
+        else
+            view.removeWaiting(true) // leaving Settings: what waits is removed now
+    }
+
+    // Remove waits a few seconds, for Undo. If the app is closed meanwhile, the folder stays.
+    readonly property int removeDelayMs: 5000
+    property var waitingRemovals: ({}) // folder -> when it is removed (ms since epoch)
+    property real now: Date.now()
+
+    function removeLater(folder) {
+        const waiting = Object.assign({}, view.waitingRemovals)
+        waiting[folder] = Date.now() + view.removeDelayMs
+        view.waitingRemovals = waiting
+        view.now = Date.now()
+    }
+
+    function undoRemove(folder) {
+        const waiting = Object.assign({}, view.waitingRemovals)
+        delete waiting[folder]
+        view.waitingRemovals = waiting
+    }
+
+    function removeWaiting(all) {
+        view.now = Date.now()
+        const waiting = Object.assign({}, view.waitingRemovals)
+        const due = Object.keys(waiting).filter(folder => all || waiting[folder] <= view.now)
+        if (due.length === 0)
+            return
+        for (const folder of due)
+            delete waiting[folder]
+        view.waitingRemovals = waiting
+        for (const folder of due)
+            view.library.removeFolder(folder)
+    }
+
+    Timer {
+        id: removeTimer
+        interval: 100
+        repeat: true
+        running: Object.keys(view.waitingRemovals).length > 0
+        onTriggered: view.removeWaiting(false)
+    }
 
     Keys.onEscapePressed: view.closed()
 
@@ -103,39 +147,163 @@ Rectangle {
                 }
 
                 Repeater {
+                    id: folderRows
                     model: view.settings.videoFolders
 
                     Rectangle {
-                        required property string modelData
+                        id: folderRow
 
+                        required property string modelData
+                        property bool editing: false
+                        readonly property bool waiting: view.waitingRemovals[modelData] !== undefined
+
+                        function save(path) {
+                            const problem = view.library.changeFolder(modelData, path)
+                            changeError.text = problem
+                            if (problem === "")
+                                editing = false
+                        }
+
+                        objectName: "folderRow"
                         Layout.fillWidth: true
-                        implicitHeight: 52
+                        implicitHeight: rowColumn.implicitHeight + 12
                         radius: 6
                         color: Theme.panel
 
-                        RowLayout {
-                            anchors.fill: parent
+                        ColumnLayout {
+                            id: rowColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             anchors.leftMargin: Theme.gap
                             anchors.rightMargin: 6
 
-                            Label {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                text: modelData
-                                elide: Text.ElideMiddle
+                                Layout.minimumHeight: 40
+                                visible: folderRow.waiting
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("%1 will be removed in %2 s").arg(folderRow.modelData).arg(
+                                        Math.max(1, Math.ceil(((view.waitingRemovals[folderRow.modelData] || 0) - view.now) / 1000)))
+                                    elide: Text.ElideMiddle
+                                    color: Theme.dim
+                                }
+
+                                Button {
+                                    objectName: "undoRemove"
+                                    text: qsTr("Undo")
+                                    highlighted: true
+                                    onClicked: view.undoRemove(folderRow.modelData)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: 40
+                                visible: !folderRow.editing && !folderRow.waiting
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: folderRow.modelData
+                                    elide: Text.ElideMiddle
+                                }
+
+                                Label {
+                                    visible: view.library.unreachable.indexOf(folderRow.modelData) >= 0
+                                    text: qsTr("Not connected")
+                                    color: Theme.warning
+                                }
+
+                                Label {
+                                    visible: view.library.notFound.indexOf(folderRow.modelData) >= 0
+                                    text: qsTr("Folder not found")
+                                    color: Theme.warning
+                                }
+
+                                Button {
+                                    objectName: "changeFolder"
+                                    text: qsTr("Change…")
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                    ToolTip.text: qsTr("For a folder that was renamed or moved: its videos keep their tags and thumbnails")
+                                    onClicked: {
+                                        changeField.text = folderRow.modelData
+                                        changeError.text = ""
+                                        folderRow.editing = true
+                                        changeField.forceActiveFocus()
+                                        changeField.selectAll()
+                                    }
+                                }
+
+                                Button {
+                                    objectName: "removeFolder"
+                                    text: qsTr("Remove")
+                                    palette.buttonText: Theme.danger
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 600
+                                    ToolTip.text: qsTr("Takes its videos out of the library, after a few seconds in which you can undo it")
+                                    onClicked: view.removeLater(folderRow.modelData)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: 40
+                                visible: folderRow.editing
+
+                                PathField {
+                                    id: changeField
+                                    objectName: "changeField"
+                                    Layout.fillWidth: true
+                                    Accessible.name: qsTr("New path of the folder")
+                                    onAccepted: folderRow.save(text)
+                                    onTextChanged: changeError.text = ""
+                                    Keys.onEscapePressed: event => {
+                                        folderRow.editing = false
+                                        event.accepted = true
+                                    }
+                                }
+
+                                Button {
+                                    text: qsTr("Save")
+                                    enabled: changeField.text.trim() !== ""
+                                    onClicked: folderRow.save(changeField.text)
+                                }
+
+                                Button {
+                                    text: qsTr("Browse…")
+                                    onClicked: {
+                                        folderPicker.changing = folderRow
+                                        folderPicker.open()
+                                    }
+                                }
+
+                                Button {
+                                    text: qsTr("Cancel")
+                                    onClicked: folderRow.editing = false
+                                }
                             }
 
                             Label {
-                                visible: view.library.unreachable.indexOf(modelData) >= 0
-                                text: qsTr("Not connected")
-                                color: Theme.warning
-                            }
-
-                            Button {
-                                text: qsTr("Remove")
-                                onClicked: view.library.removeFolder(modelData)
+                                id: changeError
+                                objectName: "changeError"
+                                visible: folderRow.editing && text !== ""
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.danger
                             }
                         }
                     }
+                }
+
+                Label {
+                    visible: view.library.notFound.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.dim
+                    text: qsTr("A folder that isn't found keeps its videos, dimmed, while its drive is connected. If it was renamed or moved, use Change… to give its new place, and its videos keep their tags, thumbnails and duplicate results. Remove takes them out of the library.")
                 }
 
                 Label {
@@ -144,11 +312,18 @@ Rectangle {
                     color: Theme.dim
                 }
 
+                Label {
+                    Layout.topMargin: 4
+                    text: qsTr("Add a folder: type its path, or browse to it")
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
 
-                    TextField {
+                    PathField {
                         id: pathField
+                        objectName: "addPath"
+                        Accessible.name: qsTr("Path of the folder to add")
                         Layout.fillWidth: true
                         placeholderText: qsTr("Folder path, e.g. /home/you/Videos")
                         onAccepted: view.addFolder(text)
@@ -163,7 +338,10 @@ Rectangle {
 
                     Button {
                         text: qsTr("Browse…")
-                        onClicked: folderPicker.open()
+                        onClicked: {
+                            folderPicker.changing = null
+                            folderPicker.open()
+                        }
                     }
                 }
 
@@ -539,6 +717,16 @@ Rectangle {
 
     FolderPicker {
         id: folderPicker
-        onChosen: folder => view.addFolder(folder.toString())
+
+        property Item changing: null // the folder row whose path is being changed, if any
+
+        title: changing ? qsTr("Change a video folder") : qsTr("Add a video folder")
+        changing_: changing !== null
+        onChosen: folder => {
+            if (changing)
+                changing.save(folder.toString())
+            else
+                view.addFolder(folder.toString())
+        }
     }
 }

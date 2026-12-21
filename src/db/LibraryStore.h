@@ -31,7 +31,8 @@ struct ScanEntry
 enum class LocationState
 {
     Present,
-    Offline // its drive is not mounted
+    Offline, // its drive is not mounted
+    NotFound // its drive is here, but its video folder isn't: renamed or moved, or not yet
 };
 
 struct VideoRecord
@@ -103,6 +104,12 @@ public:
     // kept without a location, so their tags return if the folder is added again.
     void removeRoot(std::int64_t rootId);
     std::vector<RootRecord> roots();
+    // Points a root at another folder, as when it was renamed or moved, and its locations with
+    // it, so that its videos keep their numbers and what was made for them. The next scan of
+    // the new folder recognises a file by its name, size and time, or else by its content.
+    // A location already known at the new place wins over the one moved there.
+    void moveRoot(std::int64_t rootId, const QByteArray& path, std::int64_t volumeId,
+                  const QByteArray& relPath);
 
     std::int64_t beginScan();
     void applyScan(std::int64_t volumeId, std::int64_t scanId,
@@ -139,6 +146,11 @@ public:
 private:
     void migrate();
     void removeOrphans();
+    // to: the new folder from the mount point, ending in '/', or empty for the drive itself.
+    void moveLocations(const RootRecord& old, std::int64_t volumeId, const QByteArray& to);
+    // For a root changed to a folder inside it: forgets what is outside, unless another root
+    // holds it.
+    void forgetOutside(const RootRecord& old, const QByteArray& to);
 
     Database db_;
     std::int64_t lastScan_ = 0;

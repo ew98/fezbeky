@@ -3,7 +3,9 @@
 #include "ui/LibraryService.h"
 #include "ui/LicenceNotices.h"
 #include "ui/LogFolder.h"
+#include "ui/PathCompleter.h"
 
+#include <QDir>
 #include <QFile>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -47,6 +49,46 @@ private:
         QVERIFY(list->property("atYBeginning").toBool());
     }
 
+    // Rows of a list are only reachable through the items they are shown in.
+    static QQuickItem* findShown(QQuickItem* parent, const QString& name)
+    {
+        for (QQuickItem* child : parent->childItems())
+        {
+            if (child->objectName() == name && child->isVisible())
+            {
+                return child;
+            }
+            if (QQuickItem* found = findShown(child, name))
+            {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickItem* rowOf(QQuickItem* parent, const QString& folder)
+    {
+        for (QQuickItem* child : parent->childItems())
+        {
+            if (child->objectName() == u"folderRow" && child->property("modelData") == folder)
+            {
+                return child;
+            }
+            if (QQuickItem* found = rowOf(child, folder))
+            {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    void click(QQuickItem* item)
+    {
+        QTest::mouseClick(
+            view_.get(), Qt::LeftButton, {},
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    }
+
     QTemporaryDir dir_;
     std::unique_ptr<AppSettings> settings_;
     std::unique_ptr<LibraryService> library_;
@@ -63,6 +105,7 @@ private slots:
         qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
         qmlRegisterUncreatableType<LogFolder>("Fezbeky", 1, 0, "LogFolder", {});
         qmlRegisterUncreatableType<LicenceNotices>("Fezbeky", 1, 0, "LicenceNotices", {});
+        qmlRegisterType<PathCompleter>("Fezbeky", 1, 0, "PathCompleter");
 
         const std::filesystem::path folder(dir_.path().toStdString());
         const QString file = dir_.filePath(QStringLiteral("notices.txt"));
@@ -114,6 +157,107 @@ private slots:
         QVERIFY(content);
         QTRY_VERIFY(content->property("contentHeight").toDouble() > content->height() * 1.5);
         scrolls(content, 0.25);
+    }
+
+    void aFolderIsChangedInPlace()
+    {
+        const QString first = dir_.filePath(QStringLiteral("Videos"));
+        const QString renamed = dir_.filePath(QStringLiteral("Films"));
+        QVERIFY(QDir().mkpath(first));
+        QVERIFY(QDir().mkpath(renamed));
+        QVERIFY(QDir().mkpath(dir_.filePath(QStringLiteral("Other"))));
+        QVERIFY(library_->addFolder(first).isEmpty());
+        QVERIFY(library_->addFolder(dir_.filePath(QStringLiteral("Other"))).isEmpty());
+
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = rowOf(view_->rootObject(), first)));
+        QTest::qWait(200); // until the new rows are laid out, or the click lands elsewhere
+        QQuickItem* change = findShown(row, QStringLiteral("changeFolder"));
+        QVERIFY(change);
+        click(change);
+        QQuickItem* field = nullptr;
+        QTRY_VERIFY((field = findShown(row, QStringLiteral("changeField"))));
+        QCOMPARE(field->property("text").toString(), first);
+        QTRY_VERIFY(field->hasActiveFocus());
+
+        // A path that isn't there is explained, and nothing changes.
+        QVERIFY(field->setProperty("text", dir_.filePath(QStringLiteral("nowhere"))));
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        QQuickItem* error = nullptr;
+        QTRY_VERIFY((error = findShown(row, QStringLiteral("changeError"))));
+        QVERIFY(error->property("text").toString().contains(QStringLiteral("no folder")));
+        QCOMPARE(settings_->videoFolders().first(), first);
+
+        QVERIFY(field->setProperty("text", renamed));
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        // The folder keeps its place in the list.
+        QTRY_COMPARE(settings_->videoFolders(),
+                     QStringList({renamed, dir_.filePath(QStringLiteral("Other"))}));
+        QTRY_VERIFY(!findShown(view_->rootObject(), QStringLiteral("changeField")));
+        library_->removeFolder(renamed);
+        library_->removeFolder(dir_.filePath(QStringLiteral("Other")));
+    }
+
+    void removeWaitsForUndo()
+    {
+        const QString kept = dir_.filePath(QStringLiteral("Kept"));
+        const QString gone = dir_.filePath(QStringLiteral("Gone"));
+        QVERIFY(QDir().mkpath(kept));
+        QVERIFY(QDir().mkpath(gone));
+        QVERIFY(library_->addFolder(kept).isEmpty());
+        QVERIFY(library_->addFolder(gone).isEmpty());
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = rowOf(view_->rootObject(), kept)));
+        QTest::qWait(200); // laid out
+
+        // Undone in time: nothing changes.
+        click(findShown(row, QStringLiteral("removeFolder")));
+        QTRY_VERIFY(row->property("waiting").toBool());
+        QTest::qWait(1000);
+        QQuickItem* undo = findShown(row, QStringLiteral("undoRemove"));
+        QVERIFY(undo);
+        click(undo);
+        QVERIFY(!row->property("waiting").toBool());
+        QTest::qWait(5000);
+        QCOMPARE(settings_->videoFolders(), QStringList({kept, gone}));
+
+        // Not undone: removed after 5 seconds, and not before.
+        QTRY_VERIFY((row = rowOf(view_->rootObject(), gone)));
+        click(findShown(row, QStringLiteral("removeFolder")));
+        QTest::qWait(4000);
+        QCOMPARE(settings_->videoFolders(), QStringList({kept, gone}));
+        QTRY_COMPARE_WITH_TIMEOUT(settings_->videoFolders(), QStringList{kept}, 3000);
+
+        // Leaving Settings removes what waits at once.
+        QTRY_VERIFY((row = rowOf(view_->rootObject(), kept)));
+        QTest::qWait(200);
+        click(findShown(row, QStringLiteral("removeFolder")));
+        QTRY_VERIFY(row->property("waiting").toBool());
+        view_->rootObject()->setVisible(false);
+        QCOMPARE(settings_->videoFolders(), QStringList());
+        view_->rootObject()->setVisible(true);
+    }
+
+    void theAddBoxSuggestsFolders()
+    {
+        QVERIFY(QDir().mkpath(dir_.filePath(QStringLiteral("Home Videos"))));
+        QVERIFY(QDir().mkpath(dir_.filePath(QStringLiteral("Music"))));
+        QQuickItem* field = nullptr;
+        QTRY_VERIFY((field = findShown(view_->rootObject(), QStringLiteral("addPath"))));
+        field->forceActiveFocus();
+        QVERIFY(field->setProperty("text", dir_.filePath(QStringLiteral("hv"))));
+        QVERIFY(QMetaObject::invokeMethod(field, "completeNow"));
+        QTRY_COMPARE(field->property("suggestions").toStringList(),
+                     QStringList{dir_.filePath(QStringLiteral("Home Videos/"))});
+        QTest::keyClick(view_.get(), Qt::Key_Down);
+        QTest::keyClick(view_.get(), Qt::Key_Return); // takes the suggestion
+        QCOMPARE(field->property("text").toString(), dir_.filePath(QStringLiteral("Home Videos/")));
+        QVERIFY(settings_->videoFolders().isEmpty());
+        QTRY_VERIFY(!field->property("suggesting").toBool()); // nothing inside
+        QTest::keyClick(view_.get(), Qt::Key_Return);         // adds it
+        QTRY_COMPARE(settings_->videoFolders(),
+                     QStringList{dir_.filePath(QStringLiteral("Home Videos"))});
+        library_->removeFolder(dir_.filePath(QStringLiteral("Home Videos")));
     }
 
     void theLicencesScroll()

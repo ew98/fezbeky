@@ -241,6 +241,219 @@ private slots:
         QVERIFY(finder_->selected().isEmpty()); // nothing is chosen for the user
     }
 
+    void searchingAgainShowsWhatChanged()
+    {
+        search();
+        QCOMPARE(copiesOf(QStringLiteral("small.mp4")).size(), 2);
+        QSignalSpy changed(finder_.get(), &DuplicateFinder::groupsChanged);
+        search();
+        QCOMPARE(finder_->groups().size(), 2);
+        QVERIFY(changed.count() >= 1);
+
+        // A third copy, and one of the beach copies deleted, outside the app.
+        write("three/small.mp4", QByteArray(2000, 'd'));
+        std::filesystem::remove(media_ / "two/beach copy.mp4");
+        QTRY_VERIFY_WITH_TIMEOUT(library_->snapshot()->videos.size() == 5 && !library_->busy(),
+                                 20000);
+        QTest::qWait(3000);
+        search();
+        QCOMPARE(copiesOf(QStringLiteral("small.mp4")).size(), 3);
+        QCOMPARE(copiesOf(QStringLiteral("beach.mp4")).size(), 2);
+    }
+
+    void renamedFolderIsFollowed_data()
+    {
+        QTest::addColumn<int>("how"); // 0 new path added first, 1 old removed first, 2 changed
+        QTest::newRow("new path added first") << 0;
+        QTest::newRow("old path removed first") << 1;
+        QTest::newRow("changed in place") << 2;
+    }
+
+    void renamedFolderIsFollowed()
+    {
+        QFETCH(int, how);
+        const auto path = [](const std::filesystem::path& folder)
+        {
+            return QString::fromStdString(folder.native());
+        };
+        const auto settle = [this]
+        {
+            QTest::qWait(1500);
+            QTRY_VERIFY_WITH_TIMEOUT(!library_->busy(), 20000);
+            QTest::qWait(1500);
+            QTRY_VERIFY_WITH_TIMEOUT(!library_->busy(), 20000);
+        };
+        const std::filesystem::path top(dir_->path().toStdString());
+        library_->removeFolder(path(media_));
+        for (const char* sub : {"one", "two", "three"})
+        {
+            QVERIFY(library_->addFolder(path(media_ / sub)).isEmpty());
+        }
+        settle();
+        search();
+        QCOMPARE(finder_->groups().size(), 2);
+        const auto ids = [this]
+        {
+            std::vector<std::int64_t> result;
+            for (const TileData& tile : library_->snapshot()->videos)
+            {
+                result.push_back(tile.id);
+            }
+            return result;
+        };
+        const std::vector<std::int64_t> before = ids();
+
+        // Renamed in the file manager, then the folders changed in Settings.
+        std::filesystem::rename(media_, top / "Media");
+        for (const char* sub : {"one", "two", "three"})
+        {
+            if (how == 2)
+            {
+                QCOMPARE(library_->changeFolder(path(media_ / sub), path(top / "Media" / sub)),
+                         QString());
+            }
+            else if (how == 1)
+            {
+                library_->removeFolder(path(media_ / sub));
+                QVERIFY(library_->addFolder(path(top / "Media" / sub)).isEmpty());
+            }
+            else
+            {
+                QVERIFY(library_->addFolder(path(top / "Media" / sub)).isEmpty());
+                library_->removeFolder(path(media_ / sub));
+            }
+        }
+        settle();
+        for (const TileData& tile : library_->snapshot()->videos)
+        {
+            QVERIFY2(QString::fromStdString(tile.path.native()).contains(u"/Media/"),
+                     qPrintable(QString::fromStdString(tile.path.native())));
+        }
+        if (how == 2)
+        {
+            QCOMPARE(ids(), before); // the same videos, with all that was made for them
+            QCOMPARE(settings_->videoFolders(),
+                     QStringList({path(top / "Media" / "one"), path(top / "Media" / "two"),
+                                  path(top / "Media" / "three")}));
+        }
+        search();
+        QCOMPARE(finder_->groups().size(), 2);
+        media_ = top / "Media";
+    }
+
+    void folderRenamedWhileOpenWaitsForChange()
+    {
+        const QString one = QString::fromStdString((media_ / "one").native());
+        const QString renamed = QString::fromStdString((media_ / "One").native());
+        library_->removeFolder(QString::fromStdString(media_.native()));
+        QTRY_VERIFY_WITH_TIMEOUT(library_->snapshot()->videos.empty(), 20000);
+        QVERIFY(library_->addFolder(one).isEmpty());
+        const auto allIn = [this](const QString& folder)
+        {
+            const auto snapshot = library_->snapshot();
+            return snapshot->videos.size() == 5 &&
+                   std::all_of(snapshot->videos.begin(), snapshot->videos.end(),
+                               [&folder](const TileData& tile)
+                               {
+                                   return QString::fromStdString(tile.path.native())
+                                       .startsWith(folder + u'/');
+                               });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(allIn(one) && !library_->busy(), 20000);
+        QTest::qWait(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!library_->busy(), 20000);
+        std::vector<std::int64_t> before;
+        for (const TileData& tile : library_->snapshot()->videos)
+        {
+            before.push_back(tile.id);
+        }
+
+        // Renamed outside the app; the settings still name the old path. Its videos wait.
+        std::filesystem::rename(media_ / "one", media_ / "One");
+        QTRY_COMPARE_WITH_TIMEOUT(library_->notFound(), QStringList{one}, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(library_->snapshot()->videos.size() == 5 &&
+                                     library_->snapshot()->videos.front().state ==
+                                         LocationState::NotFound,
+                                 20000);
+        QVERIFY(library_->unreachable().isEmpty()); // the drive is there
+        QTest::qWait(1500);
+        QCOMPARE(library_->snapshot()->videos.size(), 5u);
+        for (const TileData& tile : library_->snapshot()->videos)
+        {
+            QCOMPARE(tile.state, LocationState::NotFound);
+            QVERIFY(tile.path.empty()); // nothing to play
+        }
+
+        QCOMPARE(library_->changeFolder(one, renamed), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(library_->notFound().isEmpty() && !library_->busy() &&
+                                     library_->snapshot()->videos.front().state ==
+                                         LocationState::Present,
+                                 20000);
+        QTest::qWait(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!library_->busy(), 20000);
+        std::vector<std::int64_t> after;
+        for (const TileData& tile : library_->snapshot()->videos)
+        {
+            after.push_back(tile.id);
+            QCOMPARE(tile.state, LocationState::Present);
+            QVERIFY(QString::fromStdString(tile.path.native()).startsWith(renamed + u'/'));
+        }
+        QCOMPARE(after, before);
+
+        // Gone again, and this time removed: then its videos leave.
+        std::filesystem::rename(media_ / "One", media_ / "ONE");
+        QTRY_COMPARE_WITH_TIMEOUT(library_->notFound(), QStringList{renamed}, 20000);
+        library_->removeFolder(renamed);
+        QTRY_VERIFY_WITH_TIMEOUT(library_->snapshot()->videos.empty(), 20000);
+    }
+
+    void changingAFolderChecksTheNewPath()
+    {
+        const QString media = QString::fromStdString(media_.native());
+        const QString one = QString::fromStdString((media_ / "one").native());
+        QVERIFY(!library_->changeFolder(media, media).isEmpty());
+        QVERIFY(!library_->changeFolder(media, QStringLiteral("relative/path")).isEmpty());
+        QVERIFY(!library_->changeFolder(media, media + QStringLiteral("/nothing")).isEmpty());
+        QVERIFY(!library_->changeFolder(one, media).isEmpty()); // not in the list
+        // Folders inside one another are refused.
+        library_->removeFolder(media);
+        QVERIFY(library_->addFolder(one).isEmpty());
+        const QString two = QString::fromStdString((media_ / "two").native());
+        QVERIFY(library_->addFolder(two).isEmpty());
+        QVERIFY(library_->changeFolder(two, media).contains(one));
+        QVERIFY(library_->changeFolder(two, one).contains(QStringLiteral("already")));
+        QCOMPARE(settings_->videoFolders(), QStringList({one, two}));
+        // A file: URL with a trailing slash is the same folder.
+        const QString three = QString::fromStdString((media_ / "three").native());
+        QCOMPARE(library_->changeFolder(two, QUrl::fromLocalFile(three + u'/').toString()),
+                 QString());
+        QCOMPARE(settings_->videoFolders(), QStringList({one, three}));
+    }
+
+    void searchChecksTheFoldersFirst()
+    {
+        QSignalSpy checked(library_.get(), &LibraryService::foldersChecked);
+        QSignalSpy found(library_.get(), &LibraryService::copiesFound);
+        connect(library_.get(), &LibraryService::foldersChecked, this,
+                [&found, &checked]
+                {
+                    // The files of each search are only listed after its check.
+                    QCOMPARE(found.count(), checked.count() - 1);
+                });
+        search();
+        QCOMPARE(checked.count(), 1);
+        QCOMPARE(found.count(), 1);
+        QCOMPARE(finder_->groups().size(), 2);
+
+        // Stopped while the folders are checked.
+        finder_->search();
+        QCOMPARE(finder_->step(), QStringLiteral("Checking the video folders"));
+        finder_->cancel();
+        QTRY_COMPARE_WITH_TIMEOUT(finder_->state(), DuplicateFinder::State::Idle, 20000);
+        QVERIFY(finder_->message().contains(QStringLiteral("stopped")));
+        QCOMPARE(found.count(), 1);
+    }
+
     void oneCopyAlwaysStays()
     {
         search();

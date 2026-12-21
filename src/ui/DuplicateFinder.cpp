@@ -33,6 +33,21 @@ DuplicateFinder::DuplicateFinder(LibraryService* library, std::unique_ptr<FileTr
                     check(candidates);
                 }
             });
+    connect(library_, &LibraryService::foldersChecked, this,
+            [this]
+            {
+                if (state_ == State::Searching && checkingFolders_)
+                {
+                    checkingFolders_ = false;
+                    if (cancel_)
+                    {
+                        show(Found{.files = {.cancelled = true}});
+                        return;
+                    }
+                    report(0, tr("Comparing files"));
+                    library_->findCopies();
+                }
+            });
     // Thumbnails and details can arrive after the search.
     connect(library_, &LibraryService::snapshotChanged, this, &DuplicateFinder::publish);
     connect(library_, &LibraryService::looked, this,
@@ -222,8 +237,12 @@ void DuplicateFinder::search()
     progress_ = 0;
     step_.clear();
     emit progressChanged();
+    step_ = tr("Checking the video folders");
     setState(State::Searching);
-    library_->findCopies();
+    // The library can be behind the disk, as right after folders were renamed, and the search
+    // reads the files themselves.
+    checkingFolders_ = true;
+    library_->checkFolders();
 }
 
 void DuplicateFinder::cancel()
@@ -509,7 +528,12 @@ void DuplicateFinder::show(const Found& found)
     }
     if (found.files.unreadable > 0)
     {
-        notes.append(tr("Left out because they couldn't be read: %1.").arg(found.files.unreadable));
+        qWarning("Duplicates: %d files could not be read", found.files.unreadable);
+        notes.append(
+            (found.files.unreadable == 1
+                 ? tr("1 file couldn't be read and was left out.")
+                 : tr("%1 files couldn't be read and were left out.").arg(found.files.unreadable)) +
+            u' ' + tr("If folders were renamed or moved, check the video folders in Settings."));
     }
     if (found.notCompared > 0)
     {

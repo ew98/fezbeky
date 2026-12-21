@@ -16,6 +16,7 @@ Dialog {
     property url selected: ""
     readonly property url choice: selected.toString() !== "" ? selected : folder
 
+    property bool changing_: false // for a folder being changed, not added
     signal chosen(url folder)
 
     function pathOf(url) {
@@ -33,7 +34,20 @@ Dialog {
         picker.selected = ""
         picker.folder = url
         list.currentIndex = -1
+        const path = picker.pathOf(url)
+        typedPath.text = path === "/" ? path : path + "/"
         list.forceActiveFocus()
+    }
+
+    // Goes to a typed path, if it is a folder.
+    function goTo(text) {
+        const url = completer.folderUrl(text)
+        if (url.toString() === "") {
+            pathProblem.text = qsTr("There is no folder at %1.").arg(text.trim())
+            return
+        }
+        pathProblem.text = ""
+        picker.goInto(url)
     }
 
     parent: Overlay.overlay
@@ -61,12 +75,27 @@ Dialog {
                 text: qsTr("Home")
                 onClicked: picker.goInto(StandardPaths.writableLocation(StandardPaths.HomeLocation))
             }
-            Label {
+            PathField {
+                id: typedPath
+                objectName: "pickerPath"
                 Layout.fillWidth: true
-                text: picker.pathOf(picker.folder)
-                textFormat: Text.PlainText
-                elide: Text.ElideLeft
+                Accessible.name: qsTr("Path of the folder to show")
+                placeholderText: qsTr("Type a path, e.g. /media")
+                onAccepted: picker.goTo(text)
+                onTextEdited: pathProblem.text = ""
             }
+        }
+
+        Label {
+            id: pathProblem
+            visible: text !== ""
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.danger
+        }
+
+        PathCompleter {
+            id: completer
         }
 
         ListView {
@@ -90,10 +119,22 @@ Dialog {
                 sortCaseSensitive: false
             }
 
+            // As in the Files app: Ctrl+L or "/" to type a path.
+            Keys.onShortcutOverride: event => {
+                if ((event.key === Qt.Key_L && (event.modifiers & Qt.ControlModifier)) || event.text === "/")
+                    event.accepted = true
+            }
             Keys.onReturnPressed: if (currentItem) picker.goInto(currentItem.fileUrl)
             Keys.onEnterPressed: if (currentItem) picker.goInto(currentItem.fileUrl)
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Backspace && picker.pathOf(picker.folder) !== "/") {
+                if ((event.key === Qt.Key_L && (event.modifiers & Qt.ControlModifier)) || event.text === "/") {
+                    typedPath.forceActiveFocus()
+                    if (event.text === "/")
+                        typedPath.text = "/"
+                    typedPath.cursorPosition = typedPath.text.length
+                    typedPath.completeNow()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Backspace && picker.pathOf(picker.folder) !== "/") {
                     picker.goInto(folders.parentFolder)
                     event.accepted = true
                 } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
@@ -143,7 +184,9 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.dim
-            text: qsTr("Double-click a folder to go into it. The button adds the folder you are in, or the one you clicked.")
+            text: picker.changing_
+                ? qsTr("Type a path above, or double-click a folder to go into it. The button uses the folder you are in, or the one you clicked.")
+                : qsTr("Type a path above, or double-click a folder to go into it. The button adds the folder you are in, or the one you clicked.")
         }
 
         RowLayout {
@@ -160,7 +203,8 @@ Dialog {
                 objectName: "pickerAdd"
                 Layout.maximumWidth: 420
                 highlighted: true
-                text: qsTr("Add “%1”").arg(picker.nameOf(picker.choice))
+                text: picker.changing_ ? qsTr("Use “%1”").arg(picker.nameOf(picker.choice))
+                                       : qsTr("Add “%1”").arg(picker.nameOf(picker.choice))
                 onClicked: {
                     const folder = picker.choice
                     picker.accept()

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "ui/PathCompleter.h"
+
 #include <QDir>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -77,6 +79,8 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(qml + u"Theme.qml"), "Fezbeky", 1, 0, "Theme");
         qmlRegisterType(QUrl::fromLocalFile(qml + u"FolderPicker.qml"), "Fezbeky", 1, 0,
                         "FolderPicker");
+        qmlRegisterType(QUrl::fromLocalFile(qml + u"PathField.qml"), "Fezbeky", 1, 0, "PathField");
+        qmlRegisterType<fezbeky::PathCompleter>("Fezbeky", 1, 0, "PathCompleter");
         QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Alps 100% #1/Inside")));
         QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Beach")));
         QFile main(dir_.filePath(QStringLiteral("Main.qml")));
@@ -137,6 +141,37 @@ private slots:
         click(QStringLiteral("pickerAdd"));
         QCOMPARE(chosen.count(), 1);
         QCOMPARE(chosen[0][0].toUrl(), folder(QStringLiteral("Films/Beach")));
+    }
+
+    void goesToATypedPathWithSuggestions()
+    {
+        QQuickItem* path = find(view_->contentItem(), QStringLiteral("pickerPath"));
+        QVERIFY(path);
+        QCOMPARE(path->property("text").toString(), dir_.filePath(QStringLiteral("Films/")));
+        // "/" in the list starts typing a path, as in the Files app.
+        QTest::keyClick(view_.get(), Qt::Key_Slash, {}, 0);
+        QTRY_VERIFY(path->hasActiveFocus());
+        QVERIFY(path->setProperty("text", dir_.filePath(QStringLiteral("Films/alp"))));
+        QVERIFY(QMetaObject::invokeMethod(path, "completeNow"));
+        QTRY_COMPARE(path->property("suggestions").toStringList(),
+                     QStringList{dir_.filePath(QStringLiteral("Films/Alps 100% #1/"))});
+        QTRY_VERIFY(path->property("suggesting").toBool());
+        QTest::keyClick(view_.get(), Qt::Key_Tab);
+        QCOMPARE(path->property("text").toString(),
+                 dir_.filePath(QStringLiteral("Films/Alps 100% #1/")));
+        // What is inside follows.
+        QTRY_COMPARE(path->property("suggestions").toStringList(),
+                     QStringList{dir_.filePath(QStringLiteral("Films/Alps 100% #1/Inside/"))});
+        QTest::keyClick(view_.get(), Qt::Key_Escape); // closes the list, not the picker
+        QTRY_VERIFY(!path->property("suggesting").toBool());
+        QVERIFY(picker_->property("opened").toBool());
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        QTRY_COMPARE(shown(), folder(QStringLiteral("Films/Alps 100% #1")));
+
+        // A path that isn't a folder is explained, and the picker stays where it was.
+        QVERIFY(path->setProperty("text", dir_.filePath(QStringLiteral("Nowhere"))));
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        QCOMPARE(shown(), folder(QStringLiteral("Films/Alps 100% #1")));
     }
 
     void goesUpAndUsesTheKeyboard()

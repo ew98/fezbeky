@@ -41,7 +41,8 @@ add_library(fezbeky_library STATIC
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
 # Code that decodes untrusted video files. Only the worker links it.
-add_library(fezbeky_media STATIC media/MediaProbe.cpp media/MediaProbe.h)
+add_library(fezbeky_media STATIC media/MediaProbe.cpp media/MediaProbe.h
+    media/FfmpegLog.cpp media/FfmpegLog.h)
 target_link_libraries(fezbeky_media PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
 
 add_library(fezbeky_worker_tasks STATIC
@@ -80,7 +81,7 @@ set_source_files_properties(ui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TR
 qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
     QML_FILES ui/qml/Main.qml ui/qml/Theme.qml ui/qml/LibraryView.qml ui/qml/Tile.qml
         ui/qml/Sidebar.qml ui/qml/LabelEditor.qml ui/qml/SettingsView.qml ui/qml/PlayerView.qml
-        ui/qml/FolderPicker.qml ui/qml/DuplicatesView.qml ui/qml/WheelScroll.qml
+        ui/qml/FolderPicker.qml ui/qml/DuplicatesView.qml ui/qml/WheelScroll.qml ui/qml/PathField.qml
     RESOURCES ui/qml/icons/settings.svg ui/qml/icons/back.svg ui/qml/icons/play.svg
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
@@ -92,7 +93,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
         ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h
         ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h
-        ui/LicenceNotices.cpp ui/LicenceNotices.h)
+        ui/LicenceNotices.cpp ui/LicenceNotices.h ui/PathCompleter.cpp ui/PathCompleter.h)
 target_include_directories(fezbeky PRIVATE ui)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"

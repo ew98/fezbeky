@@ -213,6 +213,89 @@ std::vector<RootRecord> LibraryStore::roots()
     return result;
 }
 
+void LibraryStore::moveRoot(std::int64_t rootId, const QByteArray& path, std::int64_t volumeId,
+                            const QByteArray& relPath)
+{
+    Transaction transaction(db_);
+    RootRecord old;
+    for (const RootRecord& root : roots())
+    {
+        if (root.id == rootId)
+        {
+            old = root;
+        }
+    }
+    if (old.id == 0)
+    {
+        return;
+    }
+    const QByteArray from = old.relPath.isEmpty() ? QByteArray() : old.relPath + '/';
+    const QByteArray to = relPath.isEmpty() ? QByteArray() : relPath + '/';
+    // Paths are kept from the drive's mount point, so when one folder is inside the other on
+    // the same drive, the files both hold are already where they belong.
+    const bool overlap = old.volumeId == volumeId && (from.startsWith(to) || to.startsWith(from));
+    if (!overlap)
+    {
+        moveLocations(old, volumeId, to);
+    }
+    else if (to.size() > from.size())
+    {
+        forgetOutside(old, to);
+    }
+    Statement update = db_.prepare(
+        "UPDATE root_folder SET path = ?2, volume_id = ?3, rel_path = ?4 WHERE id = ?1");
+    update.bind(1, rootId).bindBlob(2, path).bind(3, volumeId).bindBlob(4, relPath).run();
+    removeOrphans();
+    transaction.commit();
+}
+
+void LibraryStore::moveLocations(const RootRecord& old, std::int64_t volumeId, const QByteArray& to)
+{
+    Statement move =
+        db_.prepare((std::string("UPDATE OR IGNORE location SET volume_id = ?4, "
+                                 "rel_path = CAST(?5 || substr(rel_path, ?2 + 1) AS BLOB) "
+                                 "WHERE volume_id = ?1 AND ") +
+                     kUnderPrefix)
+                        .c_str());
+    move.bind(1, old.volumeId);
+    Prefix(old.relPath).bind(move);
+    move.bind(4, volumeId).bindBlob(5, to);
+    move.run();
+    // Those left would have taken the place of one already known there.
+    Statement left = db_.prepare(
+        (std::string("DELETE FROM location WHERE volume_id = ?1 AND ") + kUnderPrefix).c_str());
+    left.bind(1, old.volumeId);
+    Prefix(old.relPath).bind(left);
+    left.run();
+}
+
+void LibraryStore::forgetOutside(const RootRecord& old, const QByteArray& to)
+{
+    Statement mark = db_.prepare((std::string("UPDATE location SET seen_scan = -1 WHERE "
+                                              "volume_id = ?1 AND substr(rel_path, 1, ?4) != ?5 "
+                                              "AND ") +
+                                  kUnderPrefix)
+                                     .c_str());
+    mark.bind(1, old.volumeId);
+    Prefix(old.relPath).bind(mark);
+    mark.bind(4, static_cast<std::int64_t>(to.size())).bindBlob(5, to);
+    mark.run();
+    for (const RootRecord& other : roots())
+    {
+        if (other.id != old.id && other.volumeId == old.volumeId)
+        {
+            Statement keep = db_.prepare((std::string("UPDATE location SET seen_scan = 0 WHERE "
+                                                      "seen_scan = -1 AND volume_id = ?1 AND ") +
+                                          kUnderPrefix)
+                                             .c_str());
+            keep.bind(1, other.volumeId);
+            Prefix(other.relPath).bind(keep);
+            keep.run();
+        }
+    }
+    db_.exec("DELETE FROM location WHERE seen_scan = -1");
+}
+
 void LibraryStore::removeRoot(std::int64_t rootId)
 {
     Transaction transaction(db_);
