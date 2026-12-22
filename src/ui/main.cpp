@@ -18,6 +18,7 @@
 #include "ui/LogFolder.h"
 #include "ui/PlayerController.h"
 #include "ui/PosterProvider.h"
+#include "ui/VideoTrash.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -135,6 +136,7 @@ int main(int argc, char* argv[])
                      });
     DuplicateFinder duplicates(&library, std::make_unique<FileTrash>(),
                                AppPaths::comparisonDatabase());
+    VideoTrash trash(&library, std::make_unique<FileTrash>());
     PlayerController controller(programs + QStringLiteral(PLAYER_PATH), &settings);
     controller.setThumbnailFolder(AppPaths::thumbnailDir());
     QObject::connect(&library, &LibraryService::stripReady, &controller,
@@ -179,6 +181,7 @@ int main(int argc, char* argv[])
          {QStringLiteral("logs"), QVariant::fromValue(&logs)},
          {QStringLiteral("notices"), QVariant::fromValue(&notices)},
          {QStringLiteral("duplicates"), QVariant::fromValue(&duplicates)},
+         {QStringLiteral("trash"), QVariant::fromValue(&trash)},
          {QStringLiteral("model"), QVariant::fromValue(&model)},
          {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
     QObject::connect(

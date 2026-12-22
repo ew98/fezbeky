@@ -91,7 +91,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/LibraryModel.cpp ui/LibraryModel.h ui/PosterProvider.cpp ui/PosterProvider.h
         ui/StripComparer.cpp ui/StripComparer.h
         ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
-        ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h
+        ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h ui/VideoTrash.cpp ui/VideoTrash.h
         ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h
         ui/LicenceNotices.cpp ui/LicenceNotices.h ui/PathCompleter.cpp ui/PathCompleter.h)
 target_include_directories(fezbeky PRIVATE ui)

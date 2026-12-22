@@ -12,6 +12,7 @@ Rectangle {
 
     signal filterChosen
     signal duplicatesRequested
+    signal trashRequested
 
     color: Theme.panel
 
@@ -198,6 +199,15 @@ Rectangle {
                 focusPolicy: Qt.NoFocus
                 text: qsTr("Duplicates…")
                 onClicked: sidebar.duplicatesRequested()
+            }
+
+            ItemDelegate {
+                objectName: "trashEntry"
+                width: parent.width
+                leftPadding: 16
+                focusPolicy: Qt.NoFocus
+                text: qsTr("Open Trash in Files")
+                onClicked: sidebar.trashRequested()
             }
         }
     }

@@ -13,6 +13,9 @@ Item {
 
     // Work going on elsewhere in the app, such as a search for duplicates. Empty if there is none.
     property string activity: ""
+    // Moves chosen videos to the Trash, when Settings allows it. Tests may leave it out.
+    property QtObject trash: null
+    readonly property bool canTrash: trash !== null && settings.trashAllowed
 
     signal settingsRequested
     signal duplicatesRequested
@@ -29,6 +32,16 @@ Item {
         if (!selected)
             view.model.click(row, column, 0)
         tileMenu.popup()
+    }
+
+    function trashChosen() {
+        if (!view.canTrash)
+            return
+        const ids = view.model.targetIds()
+        if (ids.length === 0)
+            return
+        view.trash.moveLater(ids)
+        view.model.clearSelection()
     }
 
     function editLabels(kind) {
@@ -179,10 +192,12 @@ Item {
                 model: view.model
                 onFilterChosen: grid.forceActiveFocus()
                 onDuplicatesRequested: view.duplicatesRequested()
+                onTrashRequested: if (view.trash !== null) view.trash.openTrash()
             }
 
             ListView {
                 id: grid
+                objectName: "grid"
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -248,6 +263,8 @@ Item {
                         view.editLabels(0)
                     } else if (event.key === Qt.Key_C && !ctrl) {
                         view.editLabels(1)
+                    } else if (event.key === Qt.Key_Delete && view.canTrash) {
+                        view.trashChosen()
                     } else if (event.key === Qt.Key_A && ctrl) {
                         view.model.selectAll()
                     } else if (event.key === Qt.Key_F && ctrl) {
@@ -295,6 +312,8 @@ Item {
                                 required property int index
 
                                 video: modelData
+                                // Waiting to go to the Trash, or going.
+                                opacity: view.trash !== null && view.trash.pending.indexOf(modelData.id) >= 0 ? 0.3 : 1
                                 width: view.tileWidth
                                 height: view.tileHeight
                                 previewOf: id => view.library.preview(id)
@@ -353,6 +372,71 @@ Item {
         MenuItem {
             text: qsTr("Categories…  (C)")
             onTriggered: view.editLabels(1)
+        }
+        MenuItem {
+            objectName: "trashItem"
+            visible: view.canTrash
+            height: visible ? implicitHeight : 0
+            text: qsTr("Move to Trash  (Del)")
+            onTriggered: view.trashChosen()
+        }
+    }
+
+    // Videos waiting to go to the Trash, with Undo; then what happened.
+    Rectangle {
+        id: trashBar
+
+        readonly property bool waiting: view.trash !== null && view.trash.waiting > 0
+        readonly property bool moving: view.trash !== null && view.trash.moving
+        readonly property string message: view.trash !== null ? view.trash.message : ""
+
+        objectName: "trashBar"
+        visible: waiting || moving || message !== ""
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: Theme.gap * 2
+        width: Math.min(parent.width - Theme.gap * 4, trashRow.implicitWidth + Theme.gap * 2 + 2)
+        height: trashRow.implicitHeight + Theme.gap
+        radius: 6
+        color: Theme.raised
+        border.color: Theme.dim
+
+        RowLayout {
+            id: trashRow
+            anchors.fill: parent
+            anchors.leftMargin: Theme.gap
+            anchors.rightMargin: Theme.gap
+            spacing: Theme.gap
+
+            Label {
+                id: trashText
+                // Wraps only past 640 pixels; otherwise as wide as its text, which sets the bar's.
+                Layout.preferredWidth: Math.min(Math.ceil(trashMeasure.advanceWidth) + 1, 640)
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: trashBar.waiting
+                      ? (view.trash.waiting === 1
+                         ? qsTr("1 video will be moved to the Trash in %1 s").arg(view.trash.secondsLeft)
+                         : qsTr("%1 videos will be moved to the Trash in %2 s").arg(view.trash.waiting).arg(view.trash.secondsLeft))
+                      : trashBar.moving ? qsTr("Moving to the Trash…") : trashBar.message
+            }
+            // The text's width on one line.
+            TextMetrics {
+                id: trashMeasure
+                font: trashText.font
+                text: trashText.text
+            }
+            Button {
+                objectName: "trashUndo"
+                visible: trashBar.waiting
+                text: qsTr("Undo")
+                onClicked: view.trash.undo()
+            }
+            Button {
+                visible: !trashBar.waiting && !trashBar.moving
+                text: qsTr("OK")
+                onClicked: view.trash.clearMessage()
+            }
         }
     }
 

@@ -424,6 +424,27 @@ Rectangle {
 
                 Label {
                     Layout.topMargin: Theme.gap * 2
+                    text: qsTr("Moving videos to the Trash")
+                    font.pixelSize: 20
+                    font.bold: true
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.dim
+                    text: qsTr("Otherwise Fezbeky never changes your video folders. When this is on, videos chosen in the library go to the Trash with the Delete key or Move to Trash in the right-click menu, after 5 seconds in which Undo takes them back. Only the file a video plays from is moved: other copies of it stay where they are. The Files app does the moving, and can put videos back from its Trash.")
+                }
+
+                CheckBox {
+                    objectName: "allowTrash"
+                    text: qsTr("Allow moving videos to the Trash")
+                    checked: view.settings.trashAllowed
+                    onClicked: view.settings.trashAllowed = checked
+                }
+
+                Label {
+                    Layout.topMargin: Theme.gap * 2
                     text: qsTr("Backup")
                     font.pixelSize: 20
                     font.bold: true

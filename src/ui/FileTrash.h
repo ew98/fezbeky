@@ -24,10 +24,15 @@ public:
     // from there, so the caller has to see for itself which files have gone.
     virtual void request(const std::vector<std::filesystem::path>& files);
 
+    // Opens the Trash in a Files window: the Trash of every mounted drive, where files can be put
+    // back. Answers with shown.
+    virtual void show();
+
     static QByteArray uri(const std::filesystem::path& file);
 
 signals:
     void asked(bool ok, const QString& error);
+    void shown(bool ok, const QString& error);
 };
 
 } // namespace fezbeky

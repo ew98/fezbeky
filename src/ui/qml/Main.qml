@@ -14,6 +14,7 @@ ApplicationWindow {
     required property LicenceNotices notices
 
     required property DuplicateFinder duplicates
+    required property VideoTrash trash
 
     property bool settingsOpen: false
     property bool duplicatesOpen: false
@@ -58,6 +59,7 @@ ApplicationWindow {
         library: window.library
         model: window.model
         settings: window.settings
+        trash: window.trash
         activity: window.duplicates.state === DuplicateFinder.Searching
                   ? qsTr("Finding duplicates: %1%").arg(Math.floor(window.duplicates.progress * 100)) : ""
         onSettingsRequested: window.settingsOpen = true

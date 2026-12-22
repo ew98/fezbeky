@@ -14,6 +14,7 @@ namespace
 
 const QString kFolders = QStringLiteral("library/videoFolders");
 const QString kRescan = QStringLiteral("library/rescanMinutes");
+const QString kTrash = QStringLiteral("library/allowTrash");
 const QString kGroupBy = QStringLiteral("view/groupBy");
 const QString kHidden = QStringLiteral("view/hiddenLabels");
 const QString kTileWidth = QStringLiteral("view/tileWidth");
@@ -52,6 +53,7 @@ void AppSettings::reload()
     emit groupByChanged();
     emit hiddenLabelsChanged();
     emit tileWidthChanged();
+    emit trashAllowedChanged();
 }
 
 QStringList AppSettings::videoFolders() const
@@ -172,6 +174,20 @@ void AppSettings::setTileWidth(int width)
     {
         settings_->setValue(kTileWidth, width);
         emit tileWidthChanged();
+    }
+}
+
+bool AppSettings::trashAllowed() const
+{
+    return settings_->value(kTrash, false).toBool();
+}
+
+void AppSettings::setTrashAllowed(bool allowed)
+{
+    if (allowed != trashAllowed())
+    {
+        settings_->setValue(kTrash, allowed);
+        emit trashAllowedChanged();
     }
 }
 

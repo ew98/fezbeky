@@ -24,6 +24,8 @@ class AppSettings : public QObject
         int rescanMinutes READ rescanMinutes WRITE setRescanMinutes NOTIFY rescanMinutesChanged)
     Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
     Q_PROPERTY(int tileWidth READ tileWidth WRITE setTileWidth NOTIFY tileWidthChanged)
+    // Off at first: the library may then move videos to the Trash (Delete key, right-click menu).
+    Q_PROPERTY(bool trashAllowed READ trashAllowed WRITE setTrashAllowed NOTIFY trashAllowedChanged)
 
 public:
     static constexpr int kDefaultRescanMinutes = 30;
@@ -52,6 +54,8 @@ public:
     void setGroupBy(const QString& groupBy);
     int tileWidth() const;
     void setTileWidth(int width);
+    bool trashAllowed() const;
+    void setTrashAllowed(bool allowed);
     // The main window's size when it is opened: the last one, or one that fits the screen.
     QSize windowSize(QSize screen) const;
     bool windowMaximized() const;
@@ -71,6 +75,7 @@ signals:
     void groupByChanged();
     void hiddenLabelsChanged();
     void tileWidthChanged();
+    void trashAllowedChanged();
 
 private:
     std::filesystem::path file_;

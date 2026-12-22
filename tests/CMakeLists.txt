@@ -52,6 +52,13 @@ target_sources(TestLibraryView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryMode
                "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
 target_compile_definitions(TestLibraryView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
+fezbeky_test(TestVideoTrash fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
+target_sources(TestVideoTrash PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/VideoTrash.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/FileTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+target_compile_definitions(TestVideoTrash PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
+                           WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
+add_dependencies(TestVideoTrash fezbeky-worker)
 fezbeky_test(TestDuplicates fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestDuplicates PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/DuplicateFinder.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/FileTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
