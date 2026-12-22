@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/LibraryStore.h"
-#include "library/DuplicateChecker.h"
-#include "library/VolumeResolver.h"
+#include "db/LibraryStore.hpp"
+#include "library/DuplicateChecker.hpp"
+#include "library/VolumeResolver.hpp"
 
 #include <QHash>
 #include <QObject>

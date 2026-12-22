@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "db/DerivedStore.h"
+#include "db/DerivedStore.hpp"
 
 #include <string>
 

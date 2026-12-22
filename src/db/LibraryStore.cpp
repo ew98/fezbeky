@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "db/LibraryStore.h"
+#include "db/LibraryStore.hpp"
 
 #include <QDateTime>
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/MessageChannel.h"
-#include "worker/IndexTask.h"
-#include "worker/LookTask.h"
-#include "worker/ScanTask.h"
+#include "ipc/MessageChannel.hpp"
+#include "worker/IndexTask.hpp"
+#include "worker/LookTask.hpp"
+#include "worker/ScanTask.hpp"
 
 #include <QObject>
 #include <QSet>

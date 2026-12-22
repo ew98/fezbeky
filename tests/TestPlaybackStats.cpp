@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include "player/DrawingPace.h"
-#include "player/PlaybackStats.h"
+#include "player/DrawingPace.hpp"
+#include "player/PlaybackStats.hpp"
 
 #include <QTest>
 

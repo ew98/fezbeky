@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/PathCompleter.h"
+#include "ui/PathCompleter.hpp"
 
 #include <QDir>
 #include <QSignalSpy>

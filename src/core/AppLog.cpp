@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLog.h"
+#include "core/AppLog.hpp"
 
 #include <QByteArray>
 #include <QDateTime>

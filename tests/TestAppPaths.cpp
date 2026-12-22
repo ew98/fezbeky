@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppPaths.h"
+#include "core/AppPaths.hpp"
 
 #include <QTemporaryDir>
 #include <QTest>

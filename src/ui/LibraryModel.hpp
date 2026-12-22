@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ui/LibraryWriter.h"
+#include "ui/LibraryWriter.hpp"
 
 #include <QAbstractListModel>
 #include <QSet>

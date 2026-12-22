@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/MessageChannel.h"
-#include "player/VideoBuffer.h"
+#include "ipc/MessageChannel.hpp"
+#include "player/VideoBuffer.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/MessageChannel.h"
-#include "player/PlaybackStats.h"
+#include "ipc/MessageChannel.hpp"
+#include "player/PlaybackStats.hpp"
 
 #include <QCborArray>
 #include <QCborMap>

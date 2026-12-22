@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/MessageChannel.h"
-#include "player/DrawingPace.h"
-#include "player/FrameRenderer.h"
+#include "ipc/MessageChannel.hpp"
+#include "player/DrawingPace.hpp"
+#include "player/FrameRenderer.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>

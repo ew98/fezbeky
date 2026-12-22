@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-#include "FakeTrash.h"
-#include "TreeSnapshot.h"
-#include "db/ComparisonStore.h"
-#include "library/DuplicateChecker.h"
-#include "library/SourceFile.h"
-#include "ui/AppSettings.h"
-#include "ui/DuplicateFinder.h"
-#include "ui/LibraryService.h"
+#include "FakeTrash.hpp"
+#include "TreeSnapshot.hpp"
+#include "db/ComparisonStore.hpp"
+#include "library/DuplicateChecker.hpp"
+#include "library/SourceFile.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/DuplicateFinder.hpp"
+#include "ui/LibraryService.hpp"
 
 #include <QProcess>
 #include <QQuickItem>

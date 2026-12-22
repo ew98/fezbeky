@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/MessageChannel.h"
+#include "ipc/MessageChannel.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "index/WorkerSupervisor.h"
-#include "library/DriveMonitor.h"
-#include "ui/AppSettings.h"
-#include "ui/LibraryWriter.h"
+#include "index/WorkerSupervisor.hpp"
+#include "library/DriveMonitor.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/LibraryWriter.hpp"
 
 #include <QObject>
 #include <QTemporaryFile>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "media/MediaProbe.h"
+#include "media/MediaProbe.hpp"
 
 #include <QBuffer>
 #include <QFile>

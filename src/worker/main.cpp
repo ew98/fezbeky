@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLog.h"
-#include "core/CrashHandler.h"
-#include "core/LowPriority.h"
-#include "core/NetworkGuard.h"
-#include "worker/WorkerHost.h"
+#include "core/AppLog.hpp"
+#include "core/CrashHandler.hpp"
+#include "core/LowPriority.hpp"
+#include "core/NetworkGuard.hpp"
+#include "worker/WorkerHost.hpp"
 
 #include <QCoreApplication>
 

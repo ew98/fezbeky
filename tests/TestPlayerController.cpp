@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "core/PictureStrip.h"
-#include "ui/AppSettings.h"
-#include "ui/PlayerController.h"
+#include "core/PictureStrip.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/PlayerController.hpp"
 
 #include <QProcess>
 #include <QSignalSpy>

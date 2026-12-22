@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "library/VolumeResolver.h"
+#include "library/VolumeResolver.hpp"
 
 #include <QTest>
 

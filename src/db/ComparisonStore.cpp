@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "db/ComparisonStore.h"
+#include "db/ComparisonStore.hpp"
 
 #include <QHash>
 

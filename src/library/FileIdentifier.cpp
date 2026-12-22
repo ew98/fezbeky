@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "library/FileIdentifier.h"
+#include "library/FileIdentifier.hpp"
 
-#include "library/SourceFile.h"
+#include "library/SourceFile.hpp"
 
 #include <QCryptographicHash>
 #include <QtEndian>

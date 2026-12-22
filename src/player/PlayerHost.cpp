@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "player/PlayerHost.h"
+#include "player/PlayerHost.hpp"
 
 #include <QCoreApplication>
 #include <QDebug>

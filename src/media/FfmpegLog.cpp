@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "media/FfmpegLog.h"
+#include "media/FfmpegLog.hpp"
 
 extern "C"
 {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "player/PlayerSupervisor.h"
+#include "player/PlayerSupervisor.hpp"
 
 #include <QQuickItem>
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/CursorTheme.h"
+#include "ui/CursorTheme.hpp"
 
 #include <QDBusConnection>
 #include <QDBusMessage>

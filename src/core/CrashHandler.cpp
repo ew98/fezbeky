@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "core/CrashHandler.h"
+#include "core/CrashHandler.hpp"
 
-#include "core/AppLog.h"
+#include "core/AppLog.hpp"
 
 #include <array>
 #include <atomic>

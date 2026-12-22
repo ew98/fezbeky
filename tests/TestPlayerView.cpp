@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "core/PictureStrip.h"
-#include "ui/AppSettings.h"
-#include "ui/PlayerController.h"
-#include "ui/PosterProvider.h"
-#include "ui/VideoItem.h"
+#include "core/PictureStrip.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/PlayerController.hpp"
+#include "ui/PosterProvider.hpp"
+#include "ui/VideoItem.hpp"
 
 #include <QProcess>
 #include <QQmlEngine>

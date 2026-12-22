@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/NaturalOrder.h"
+#include "core/NaturalOrder.hpp"
 
 namespace fezbeky
 {

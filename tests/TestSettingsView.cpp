@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "ui/AppSettings.h"
-#include "ui/LibraryService.h"
-#include "ui/LicenceNotices.h"
-#include "ui/LogFolder.h"
-#include "ui/PathCompleter.h"
+#include "ui/AppSettings.hpp"
+#include "ui/LibraryService.hpp"
+#include "ui/LicenceNotices.hpp"
+#include "ui/LogFolder.hpp"
+#include "ui/PathCompleter.hpp"
 
 #include <QDir>
 #include <QFile>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "ui/PosterProvider.h"
+#include "ui/PosterProvider.hpp"
 
-#include "core/PictureStrip.h"
+#include "core/PictureStrip.hpp"
 
 #include <QFile>
 #include <QImage>

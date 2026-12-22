@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#include "ui/VideoTrash.h"
+#include "ui/VideoTrash.hpp"
 
-#include "library/SourceFile.h"
-#include "ui/LibraryService.h"
+#include "library/SourceFile.hpp"
+#include "ui/LibraryService.hpp"
 
 #include <algorithm>
 

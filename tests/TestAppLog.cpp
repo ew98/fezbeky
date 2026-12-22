@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLog.h"
-#include "core/CrashHandler.h"
-#include "core/SessionMark.h"
+#include "core/AppLog.hpp"
+#include "core/CrashHandler.hpp"
+#include "core/SessionMark.hpp"
 
 #include <QFile>
 #include <QProcess>

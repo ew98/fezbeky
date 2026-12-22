@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "worker/WorkerHost.h"
+#include "worker/WorkerHost.hpp"
 
-#include "index/WorkerProtocol.h"
+#include "index/WorkerProtocol.hpp"
 
 #include <QCborArray>
 #include <QCoreApplication>

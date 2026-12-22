@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "ui/CommandLine.h"
+#include "ui/CommandLine.hpp"
 
-#include "core/AppInfo.h"
-#include "core/AppLock.h"
-#include "core/AppPaths.h"
-#include "db/UserDataBackup.h"
+#include "core/AppInfo.hpp"
+#include "core/AppLock.hpp"
+#include "core/AppPaths.hpp"
+#include "db/UserDataBackup.hpp"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>

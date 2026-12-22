@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LibraryService.h"
+#include "ui/LibraryService.hpp"
 
-#include "core/PictureStrip.h"
-#include "db/UserDataBackup.h"
-#include "index/WorkerProtocol.h"
-#include "library/SourceFile.h"
+#include "core/PictureStrip.hpp"
+#include "db/UserDataBackup.hpp"
+#include "index/WorkerProtocol.hpp"
+#include "library/SourceFile.hpp"
 
 #include <QDateTime>
 #include <QDir>

@@ -30,7 +30,7 @@ find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus
 qt_standard_project_setup(REQUIRES 6.10)
 
 string(TIMESTAMP FEZBEKY_BUILD_DATE "%Y-%m-%d")
-configure_file(src/core/AppInfo.h.in generated/core/AppInfo.h @ONLY)
+configure_file(src/core/AppInfo.hpp.in generated/core/AppInfo.hpp @ONLY)
 configure_file(packaging/linux/app.desktop.in "${FEZBEKY_APP_ID}.desktop" @ONLY)
 configure_file(packaging/linux/app.metainfo.xml.in "${FEZBEKY_APP_ID}.metainfo.xml" @ONLY)
 configure_file(packaging/flatpak/manifest.yml.in "${FEZBEKY_APP_ID}.yml" @ONLY)

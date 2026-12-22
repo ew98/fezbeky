@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ipc/MessageChannel.h"
+#include "ipc/MessageChannel.hpp"
 
 #include <QCborValue>
 #include <QDebug>

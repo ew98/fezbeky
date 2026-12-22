@@ -10,46 +10,46 @@ find_package(WebP CONFIG REQUIRED)
 find_package(efsw CONFIG REQUIRED)
 
 add_library(fezbeky_core STATIC
-    core/AppPaths.cpp core/AppPaths.h
-    core/AppLog.cpp core/AppLog.h
-    core/CrashHandler.cpp core/CrashHandler.h
-    core/SessionMark.h
-    core/AppLock.cpp core/AppLock.h
-    core/LowPriority.h
-    core/NaturalOrder.cpp core/NaturalOrder.h
-    core/NetworkGuard.cpp core/NetworkGuard.h
-    core/PictureStrip.cpp core/PictureStrip.h
-    core/QuitSignals.cpp core/QuitSignals.h
-    ipc/MessageChannel.cpp ipc/MessageChannel.h ipc/UniqueFd.h)
+    core/AppPaths.cpp core/AppPaths.hpp
+    core/AppLog.cpp core/AppLog.hpp
+    core/CrashHandler.cpp core/CrashHandler.hpp
+    core/SessionMark.hpp
+    core/AppLock.cpp core/AppLock.hpp
+    core/LowPriority.hpp
+    core/NaturalOrder.cpp core/NaturalOrder.hpp
+    core/NetworkGuard.cpp core/NetworkGuard.hpp
+    core/PictureStrip.cpp core/PictureStrip.hpp
+    core/QuitSignals.cpp core/QuitSignals.hpp
+    ipc/MessageChannel.cpp ipc/MessageChannel.hpp ipc/UniqueFd.hpp)
 target_include_directories(fezbeky_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(fezbeky_core PUBLIC Qt6::Core)
 
 # User data, derived data and the read-only view of video folders.
 add_library(fezbeky_library STATIC
-    db/Database.cpp db/Database.h
-    db/LibraryStore.cpp db/LibraryStore.h
-    db/DerivedStore.cpp db/DerivedStore.h
-    db/ComparisonStore.cpp db/ComparisonStore.h
-    db/UserDataBackup.cpp db/UserDataBackup.h
-    library/SourceFile.cpp library/SourceFile.h
-    library/DuplicateChecker.cpp library/DuplicateChecker.h
-    library/FileIdentifier.cpp library/FileIdentifier.h
-    library/FolderScanner.cpp library/FolderScanner.h
-    library/VolumeResolver.cpp library/VolumeResolver.h
-    library/DriveMonitor.cpp library/DriveMonitor.h
-    media/MediaProbe.h)
+    db/Database.cpp db/Database.hpp
+    db/LibraryStore.cpp db/LibraryStore.hpp
+    db/DerivedStore.cpp db/DerivedStore.hpp
+    db/ComparisonStore.cpp db/ComparisonStore.hpp
+    db/UserDataBackup.cpp db/UserDataBackup.hpp
+    library/SourceFile.cpp library/SourceFile.hpp
+    library/DuplicateChecker.cpp library/DuplicateChecker.hpp
+    library/FileIdentifier.cpp library/FileIdentifier.hpp
+    library/FolderScanner.cpp library/FolderScanner.hpp
+    library/VolumeResolver.cpp library/VolumeResolver.hpp
+    library/DriveMonitor.cpp library/DriveMonitor.hpp
+    media/MediaProbe.hpp)
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
 # Code that decodes untrusted video files. Only the worker links it.
-add_library(fezbeky_media STATIC media/MediaProbe.cpp media/MediaProbe.h
-    media/FfmpegLog.cpp media/FfmpegLog.h)
+add_library(fezbeky_media STATIC media/MediaProbe.cpp media/MediaProbe.hpp
+    media/FfmpegLog.cpp media/FfmpegLog.hpp)
 target_link_libraries(fezbeky_media PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
 
 add_library(fezbeky_worker_tasks STATIC
-    worker/ScanTask.cpp worker/ScanTask.h
-    worker/IndexTask.cpp worker/IndexTask.h
-    worker/LookTask.cpp worker/LookTask.h
-    worker/WorkerHost.cpp worker/WorkerHost.h)
+    worker/ScanTask.cpp worker/ScanTask.hpp
+    worker/IndexTask.cpp worker/IndexTask.hpp
+    worker/LookTask.cpp worker/LookTask.hpp
+    worker/WorkerHost.cpp worker/WorkerHost.hpp)
 target_link_libraries(fezbeky_worker_tasks PUBLIC fezbeky_media efsw::efsw)
 
 add_executable(fezbeky-worker worker/main.cpp)
@@ -57,18 +57,18 @@ target_link_libraries(fezbeky-worker PRIVATE fezbeky_worker_tasks)
 set_target_properties(fezbeky-worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
 
-add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.h
-    index/WorkerProtocol.h ui/LibraryWriter.cpp ui/LibraryWriter.h)
+add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.hpp
+    index/WorkerProtocol.hpp ui/LibraryWriter.cpp ui/LibraryWriter.hpp)
 target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library)
 
 # The UI's side of the player. It must not link libmpv.
 add_library(fezbeky_player_client STATIC
-    player/PlayerSupervisor.cpp player/PlayerSupervisor.h player/VideoBuffer.h)
+    player/PlayerSupervisor.cpp player/PlayerSupervisor.hpp player/VideoBuffer.hpp)
 target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core)
 
 add_executable(fezbeky-player
-    player/main.cpp player/PlayerHost.cpp player/PlayerHost.h player/PlaybackStats.h player/DrawingPace.h
-    player/FrameRenderer.h player/GpuFrameRenderer.cpp player/SharedFrameRenderer.cpp)
+    player/main.cpp player/PlayerHost.cpp player/PlayerHost.hpp player/PlaybackStats.hpp player/DrawingPace.hpp
+    player/FrameRenderer.hpp player/GpuFrameRenderer.cpp player/SharedFrameRenderer.cpp)
 target_link_libraries(fezbeky-player PRIVATE fezbeky_core PkgConfig::MPV PkgConfig::EGL PkgConfig::GLES PkgConfig::GBM)
 
 set_target_properties(fezbeky-player PROPERTIES
@@ -86,19 +86,19 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
         ui/qml/icons/strip.svg ui/qml/icons/category.svg ui/qml/icons/tag.svg
-    SOURCES ui/PlayerController.cpp ui/PlayerController.h ui/VideoItem.cpp ui/VideoItem.h
-        ui/AppSettings.cpp ui/AppSettings.h ui/LibraryService.cpp ui/LibraryService.h
-        ui/LibraryModel.cpp ui/LibraryModel.h ui/PosterProvider.cpp ui/PosterProvider.h
-        ui/StripComparer.cpp ui/StripComparer.h
-        ui/WindowEdges.cpp ui/WindowEdges.h ui/CursorTheme.cpp ui/CursorTheme.h
-        ui/DuplicateFinder.cpp ui/DuplicateFinder.h ui/FileTrash.cpp ui/FileTrash.h ui/VideoTrash.cpp ui/VideoTrash.h
-        ui/CommandLine.cpp ui/CommandLine.h ui/LogFolder.cpp ui/LogFolder.h
-        ui/LicenceNotices.cpp ui/LicenceNotices.h ui/PathCompleter.cpp ui/PathCompleter.h)
+    SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/VideoItem.cpp ui/VideoItem.hpp
+        ui/AppSettings.cpp ui/AppSettings.hpp ui/LibraryService.cpp ui/LibraryService.hpp
+        ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
+        ui/StripComparer.cpp ui/StripComparer.hpp
+        ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp
+        ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/FileTrash.cpp ui/FileTrash.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
+        ui/CommandLine.cpp ui/CommandLine.hpp ui/LogFolder.cpp ui/LogFolder.hpp
+        ui/LicenceNotices.cpp ui/LicenceNotices.hpp ui/PathCompleter.cpp ui/PathCompleter.hpp)
 target_include_directories(fezbeky PRIVATE ui)
-add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
+add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.hpp"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-            "-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/ui/BuildInfo.h.in"
-            "-DOUTPUT=${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.h"
+            "-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/ui/BuildInfo.hpp.in"
+            "-DOUTPUT=${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.hpp"
             -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake" VERBATIM)
 add_dependencies(fezbeky fezbeky_build_info)
 file(RELATIVE_PATH PLAYER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/ComparisonStore.h"
-#include "library/DuplicateChecker.h"
-#include "ui/FileTrash.h"
-#include "ui/LibraryService.h"
-#include "ui/StripComparer.h"
+#include "db/ComparisonStore.hpp"
+#include "library/DuplicateChecker.hpp"
+#include "ui/FileTrash.hpp"
+#include "ui/LibraryService.hpp"
+#include "ui/StripComparer.hpp"
 
 #include <QElapsedTimer>
 #include <QHash>

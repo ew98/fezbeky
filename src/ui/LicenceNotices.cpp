@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LicenceNotices.h"
+#include "ui/LicenceNotices.hpp"
 
 #include <QFile>
 

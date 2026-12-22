@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "library/DuplicateChecker.h"
+#include "library/DuplicateChecker.hpp"
 
-#include "library/SourceFile.h"
+#include "library/SourceFile.hpp"
 
 #include <QCryptographicHash>
 

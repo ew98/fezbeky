@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#include "TreeSnapshot.h"
-#include "library/FileIdentifier.h"
-#include "library/FolderScanner.h"
-#include "library/SourceFile.h"
+#include "TreeSnapshot.hpp"
+#include "library/FileIdentifier.hpp"
+#include "library/FolderScanner.hpp"
+#include "library/SourceFile.hpp"
 
 #include <QTemporaryDir>
 #include <QTest>

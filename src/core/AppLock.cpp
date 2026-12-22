@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLock.h"
+#include "core/AppLock.hpp"
 
 #include <fcntl.h>
 #include <sys/file.h>

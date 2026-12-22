@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/VideoItem.h"
+#include "ui/VideoItem.hpp"
 
 #include <QCborArray>
 #include <QPointer>

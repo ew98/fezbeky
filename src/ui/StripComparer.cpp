@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "ui/StripComparer.h"
+#include "ui/StripComparer.hpp"
 
-#include "core/PictureStrip.h"
+#include "core/PictureStrip.hpp"
 
 #include <webp/decode.h>
 

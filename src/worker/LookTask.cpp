@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "worker/LookTask.h"
+#include "worker/LookTask.hpp"
 
-#include "media/MediaProbe.h"
+#include "media/MediaProbe.hpp"
 
 #include <exception>
 

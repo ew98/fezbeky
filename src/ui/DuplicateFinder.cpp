@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "ui/DuplicateFinder.h"
+#include "ui/DuplicateFinder.hpp"
 
-#include "core/LowPriority.h"
-#include "core/PictureStrip.h"
-#include "library/SourceFile.h"
-#include "ui/Duration.h"
+#include "core/LowPriority.hpp"
+#include "core/PictureStrip.hpp"
+#include "library/SourceFile.hpp"
+#include "ui/Duration.hpp"
 
 #include <QDateTime>
 #include <QFile>

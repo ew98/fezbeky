@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "core/PictureStrip.h"
-#include "media/FfmpegLog.h"
+#include "core/PictureStrip.hpp"
+#include "media/FfmpegLog.hpp"
 
 #include <QByteArray>
 #include <QString>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LogFolder.h"
+#include "ui/LogFolder.hpp"
 
-#include "core/AppLog.h"
+#include "core/AppLog.hpp"
 
 #include <QDesktopServices>
 #include <QFile>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "index/WorkerSupervisor.h"
+#include "index/WorkerSupervisor.hpp"
 
 #include <QCoreApplication>
 

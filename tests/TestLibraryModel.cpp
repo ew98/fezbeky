@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include "core/NaturalOrder.h"
-#include "ui/LibraryModel.h"
+#include "core/NaturalOrder.hpp"
+#include "ui/LibraryModel.hpp"
 
 #include <QSignalSpy>
 #include <QTest>

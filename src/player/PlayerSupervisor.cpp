@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "player/PlayerSupervisor.h"
+#include "player/PlayerSupervisor.hpp"
 
 #include <QCborArray>
 

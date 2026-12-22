@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/WindowEdges.h"
+#include "ui/WindowEdges.hpp"
 
 #include <QCursor>
 #include <QMouseEvent>

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "TreeSnapshot.h"
-#include "ui/AppSettings.h"
-#include "ui/LibraryModel.h"
-#include "ui/LibraryService.h"
-#include "ui/PosterProvider.h"
+#include "TreeSnapshot.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/LibraryModel.hpp"
+#include "ui/LibraryService.hpp"
+#include "ui/PosterProvider.hpp"
 
 #include <QProcess>
 #include <QQmlEngine>

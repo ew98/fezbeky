@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "library/DuplicateChecker.h"
-#include "ui/FileTrash.h"
+#include "library/DuplicateChecker.hpp"
+#include "ui/FileTrash.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>

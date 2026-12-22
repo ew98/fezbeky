@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LibraryModel.h"
+#include "ui/LibraryModel.hpp"
 
-#include "ui/Duration.h"
+#include "ui/Duration.hpp"
 
-#include "core/NaturalOrder.h"
+#include "core/NaturalOrder.hpp"
 
 #include <algorithm>
 #include <map>

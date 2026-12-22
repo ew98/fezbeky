@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/Database.h"
+#include "db/Database.hpp"
 
 #include <QByteArray>
 

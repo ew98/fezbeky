@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "library/FolderScanner.h"
+#include "library/FolderScanner.hpp"
 
-#include "library/SourceFile.h"
+#include "library/SourceFile.hpp"
 
 #include <algorithm>
 #include <array>

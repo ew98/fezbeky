@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "FakeTrash.h"
-#include "ui/AppSettings.h"
-#include "ui/LibraryModel.h"
-#include "ui/LibraryService.h"
-#include "ui/VideoTrash.h"
+#include "FakeTrash.hpp"
+#include "ui/AppSettings.hpp"
+#include "ui/LibraryModel.hpp"
+#include "ui/LibraryService.hpp"
+#include "ui/VideoTrash.hpp"
 
 #include <QQmlEngine>
 #include <QQuickItem>

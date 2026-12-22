@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/QuitSignals.h"
+#include "core/QuitSignals.hpp"
 
 #include <QSignalSpy>
 #include <QTest>

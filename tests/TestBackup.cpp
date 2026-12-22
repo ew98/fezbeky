@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLock.h"
-#include "core/PictureStrip.h"
-#include "db/Database.h"
-#include "db/DerivedStore.h"
-#include "db/LibraryStore.h"
+#include "core/AppLock.hpp"
+#include "core/PictureStrip.hpp"
+#include "db/Database.hpp"
+#include "db/DerivedStore.hpp"
+#include "db/LibraryStore.hpp"
 
 #include <QFile>
 #include <QProcess>

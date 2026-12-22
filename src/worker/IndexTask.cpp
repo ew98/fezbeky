@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "worker/IndexTask.h"
+#include "worker/IndexTask.hpp"
 
-#include "core/PictureStrip.h"
-#include "db/DerivedStore.h"
-#include "db/LibraryStore.h"
-#include "media/MediaProbe.h"
+#include "core/PictureStrip.hpp"
+#include "db/DerivedStore.hpp"
+#include "db/LibraryStore.hpp"
+#include "media/MediaProbe.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>

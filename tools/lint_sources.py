@@ -20,13 +20,13 @@ problems = []
 cpp = []
 for folder in ("src", "tests", "tools", "packaging"):
     for path in sorted((root / folder).rglob("*")):
-        if path.suffix not in {".cpp", ".h", ".in", ".qml", ".py", ".sh"} or "linux" in path.parts:
+        if path.suffix not in {".cpp", ".hpp", ".in", ".qml", ".py", ".sh"} or "linux" in path.parts:
             continue
         text = path.read_text()
         name = path.relative_to(root)
         if "SPDX-License-Identifier: MIT" not in "\n".join(text.splitlines()[:3]):
             problems.append(f"{name}: no SPDX line")
-        if path.suffix in {".cpp", ".h"}:
+        if path.suffix in {".cpp", ".hpp"}:
             cpp.append(str(path))
             relative = str(name)
             if relative.startswith(READ_ONLY_CODE):

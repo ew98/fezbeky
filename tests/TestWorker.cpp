@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-#include "TreeSnapshot.h"
-#include "core/PictureStrip.h"
-#include "db/Database.h"
-#include "db/DerivedStore.h"
-#include "db/LibraryStore.h"
-#include "index/WorkerProtocol.h"
-#include "index/WorkerSupervisor.h"
+#include "TreeSnapshot.hpp"
+#include "core/PictureStrip.hpp"
+#include "db/Database.hpp"
+#include "db/DerivedStore.hpp"
+#include "db/LibraryStore.hpp"
+#include "index/WorkerProtocol.hpp"
+#include "index/WorkerSupervisor.hpp"
 
 #include <QFile>
 #include <QProcess>

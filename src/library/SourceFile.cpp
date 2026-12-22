@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "library/SourceFile.h"
+#include "library/SourceFile.hpp"
 
 #include <cerrno>
 #include <dirent.h>

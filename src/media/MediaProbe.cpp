@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include "media/MediaProbe.h"
+#include "media/MediaProbe.hpp"
 
-#include "library/SourceFile.h"
+#include "library/SourceFile.hpp"
 
 extern "C"
 {

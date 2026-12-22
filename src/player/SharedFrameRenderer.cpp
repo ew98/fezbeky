@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "player/FrameRenderer.h"
+#include "player/FrameRenderer.hpp"
 
 #include <QElapsedTimer>
 

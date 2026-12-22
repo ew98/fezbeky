@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/PictureStrip.h"
+#include "core/PictureStrip.hpp"
 
 #include <QDataStream>
 

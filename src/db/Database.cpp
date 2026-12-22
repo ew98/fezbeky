@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "db/Database.h"
+#include "db/Database.hpp"
 
 #include <sqlite3.h>
 

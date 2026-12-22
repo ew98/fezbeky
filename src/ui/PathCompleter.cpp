@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#include "ui/PathCompleter.h"
+#include "ui/PathCompleter.hpp"
 
-#include "core/NaturalOrder.h"
-#include "library/SourceFile.h"
+#include "core/NaturalOrder.hpp"
+#include "library/SourceFile.hpp"
 
 #include <QDir>
 #include <QDirIterator>

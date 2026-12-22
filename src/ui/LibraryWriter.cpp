@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LibraryWriter.h"
+#include "ui/LibraryWriter.hpp"
 
-#include "core/NaturalOrder.h"
-#include "db/DerivedStore.h"
-#include "db/UserDataBackup.h"
-#include "library/SourceFile.h"
+#include "core/NaturalOrder.hpp"
+#include "db/DerivedStore.hpp"
+#include "db/UserDataBackup.hpp"
+#include "library/SourceFile.hpp"
 
 #include <QDateTime>
 #include <QFile>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#include "core/AppLog.h"
-#include "core/CrashHandler.h"
-#include "core/NetworkGuard.h"
-#include "player/PlayerHost.h"
+#include "core/AppLog.hpp"
+#include "core/CrashHandler.hpp"
+#include "core/NetworkGuard.hpp"
+#include "player/PlayerHost.hpp"
 
 #include <QCoreApplication>
 

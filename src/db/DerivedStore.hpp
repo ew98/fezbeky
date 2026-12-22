@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/Database.h"
-#include "media/MediaProbe.h"
+#include "db/Database.hpp"
+#include "media/MediaProbe.hpp"
 
 #include <QHash>
 #include <QSet>

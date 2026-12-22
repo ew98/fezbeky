@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/ComparisonStore.h"
+#include "db/ComparisonStore.hpp"
 
 #include <QByteArray>
 

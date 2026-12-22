@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "core/NetworkGuard.h"
+#include "core/NetworkGuard.hpp"
 
 #include <array>
 #include <cerrno>
