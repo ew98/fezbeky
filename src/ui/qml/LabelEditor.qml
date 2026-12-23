@@ -35,9 +35,11 @@ Dialog {
         newName.forceActiveFocus()
     }
 
+    // The choices come from the model, so they are read again once the model has the change. The
+    // library's labelsChanged comes before the model has it.
     Connections {
-        target: editor.library
-        function onLabelsChanged() {
+        target: editor.model
+        function onLayoutChanged() {
             if (editor.opened)
                 editor.reload()
         }
@@ -87,14 +89,24 @@ Dialog {
                 width: ListView.view.width
                 text: modelData.name
                 tristate: true
-                checkState: modelData.having === 0 ? Qt.Unchecked
-                            : modelData.having === modelData.of ? Qt.Checked : Qt.PartiallyChecked
+                checkState: stateOf(modelData)
                 // A click on a partly applied label applies it to all of them.
                 nextCheckState: function () {
                     return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked
                 }
                 // Not onToggled: a tristate box doesn't send it when nextCheckState changes it.
-                onClicked: editor.library.setLabel(editor.targets, modelData.id, checkState === Qt.Checked)
+                onClicked: {
+                    editor.library.setLabel(editor.targets, modelData.id, checkState === Qt.Checked)
+                    // The click wrote checkState, which ends the binding above. The list can keep
+                    // its rows when the dialog opens for other videos, so without the binding the
+                    // box could go on showing this click instead of what those videos have.
+                    checkState = Qt.binding(() => stateOf(modelData))
+                }
+
+                function stateOf(choice) {
+                    return choice.having === 0 ? Qt.Unchecked
+                         : choice.having === choice.of ? Qt.Checked : Qt.PartiallyChecked
+                }
             }
         }
 

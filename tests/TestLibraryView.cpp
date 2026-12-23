@@ -152,6 +152,60 @@ private:
         QTest::wheelEvent(view_.get(), at, QPoint(0, notches * 120));
     }
 
+    // Every tile the grid shows, with the video it shows.
+    static void collectTiles(QQuickItem* item, QList<QQuickItem*>& found)
+    {
+        if (item->property("video").isValid() && item->property("previewAllowed").isValid())
+        {
+            if (item->isVisible())
+            {
+                found.append(item);
+            }
+            return;
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            collectTiles(child, found);
+        }
+    }
+
+    // Each shown tile's badge has as many categories as its video has in the model's snapshot.
+    QString badgeMismatch(const LibrarySnapshot& snapshot) const
+    {
+        QList<QQuickItem*> tiles;
+        collectTiles(grid_, tiles);
+        QString wrong;
+        for (QQuickItem* tile : tiles)
+        {
+            const QVariantMap video = tile->property("video").toMap();
+            const qint64 id = video.value(QStringLiteral("id")).toLongLong();
+            int expected = 0;
+            for (const TileData& data : snapshot.videos)
+            {
+                if (data.id == id)
+                {
+                    for (const std::int64_t label : data.labelIds)
+                    {
+                        for (const LabelData& known : snapshot.labels)
+                        {
+                            expected +=
+                                known.id == label && known.kind == LabelRecord::Kind::Category;
+                        }
+                    }
+                }
+            }
+            QQuickItem* badge = shown(tile, u"labelsBadge");
+            const int got =
+                badge ? static_cast<int>(badge->property("categories").toList().size()) : 0;
+            if (got != expected)
+            {
+                wrong +=
+                    QStringLiteral("video %1 shows %2, has %3; ").arg(id).arg(got).arg(expected);
+            }
+        }
+        return tiles.isEmpty() ? QStringLiteral("no tiles") : wrong;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -337,6 +391,32 @@ private slots:
         QTRY_VERIFY((badge = shown(grid_, u"labelsBadge")) != nullptr);
         QTRY_COMPARE(badge->property("categories").toList().size(), 0);
         QCOMPARE(badge->property("tags").toList().size(), 2);
+    }
+
+    // Grouped by category, giving one video a second category and then another video one too
+    // updates every tile of both, in every section they are in.
+    void groupedBadgesFollowEachEdit()
+    {
+        auto snapshot = std::make_shared<LibrarySnapshot>(*snapshot_);
+        snapshot->labels.push_back({4, LabelRecord::Kind::Category, QStringLiteral("Family"), 3});
+        snapshot->labels.push_back({5, LabelRecord::Kind::Category, QStringLiteral("Pets"), 0});
+        for (const int i : {5, 6, 7})
+        {
+            snapshot->videos[static_cast<std::size_t>(i - 1)].labelIds = {4};
+        }
+        model_->setSnapshot(snapshot);
+        model_->setGroupBy(QStringLiteral("category"));
+        QTRY_COMPARE(badgeMismatch(*snapshot), QString());
+
+        for (const int i : {5, 6, 7})
+        {
+            auto next = std::make_shared<LibrarySnapshot>(*snapshot);
+            next->videos[static_cast<std::size_t>(i - 1)].labelIds = {4, 5};
+            model_->setSnapshot(next);
+            snapshot = next;
+            QTest::qWait(200);
+            QCOMPARE(badgeMismatch(*snapshot), QString());
+        }
     }
 
     // Right-clicking a tile that isn't selected selects it and opens the menu.

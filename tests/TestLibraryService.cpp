@@ -306,6 +306,161 @@ private slots:
         QTRY_VERIFY(service.labels().isEmpty());
     }
 
+    // As on a real library grouped by category: give one video a second category in the dialog,
+    // then open the dialog for another video. It lists that video's categories, and every badge
+    // matches the library.
+    void theDialogFollowsTheVideoRightClicked()
+    {
+        AppSettings settings(dataPath("settings.ini"));
+        LibraryService service(
+            &settings, {dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")},
+            QStringLiteral(WORKER_PROGRAM));
+        LibraryModel model;
+        connect(&service, &LibraryService::snapshotChanged, &model,
+                [&]
+                {
+                    model.setSnapshot(service.snapshot());
+                });
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allIndexed(service, kClips), 20000);
+
+        QQuickView view;
+        view.engine()->addImageProvider(
+            QStringLiteral("poster"),
+            new PosterProvider(dataPath("thumbnails"), PosterProvider::Kind::Poster));
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(1280, 800);
+        view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
+                                   {QStringLiteral("model"), QVariant::fromValue(&model)},
+                                   {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
+        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/LibraryView.qml")));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+        QList<QQuickItem*> tiles;
+        QTRY_VERIFY((tiles.clear(), collect(view.rootObject(), "Tile", tiles), tiles.size() >= 2));
+        const qint64 first = tiles[0]->property("video").toMap().value("id").toLongLong();
+        const qint64 second = tiles[1]->property("video").toMap().value("id").toLongLong();
+        service.createLabel(1, QStringLiteral("A"), {first, second});
+        service.createLabel(1, QStringLiteral("B"), {});
+        QTRY_COMPARE(service.labels().size(), 2);
+        model.setGroupBy(QStringLiteral("category"));
+
+        const auto labelsOf = [&](qint64 id)
+        {
+            for (const TileData& tile : service.snapshot()->videos)
+            {
+                if (tile.id == id)
+                {
+                    return tile.labelIds.size();
+                }
+            }
+            return qsizetype(-1);
+        };
+        const auto tileOf = [&](qint64 id) -> QQuickItem*
+        {
+            QList<QQuickItem*> now;
+            collect(view.rootObject(), "Tile", now);
+            for (QQuickItem* tile : now)
+            {
+                if (tile->property("video").toMap().value("id").toLongLong() == id)
+                {
+                    return tile;
+                }
+            }
+            return nullptr;
+        };
+        // Every shown tile's badge against the library.
+        const auto badgesWrong = [&]
+        {
+            QString wrong;
+            QList<QQuickItem*> now;
+            collect(view.rootObject(), "Tile", now);
+            for (QQuickItem* tile : now)
+            {
+                const QVariantMap video = tile->property("video").toMap();
+                const qint64 id = video.value("id").toLongLong();
+                const qsizetype shown = video.value("categories").toStringList().size();
+                if (shown != labelsOf(id))
+                {
+                    wrong +=
+                        QStringLiteral("%1 shows %2 of %3; ").arg(id).arg(shown).arg(labelsOf(id));
+                }
+            }
+            return wrong;
+        };
+        QObject* menu = view.rootObject()->findChild<QObject*>(QStringLiteral("tileMenu"));
+        QObject* editor = view.rootObject()->findChild<QObject*>(QStringLiteral("labelEditor"));
+        const auto openCategories = [&](qint64 id)
+        {
+            QQuickItem* tile = nullptr;
+            QTRY_VERIFY((tile = tileOf(id)) != nullptr);
+            click(view, tile, Qt::RightButton);
+            QTRY_VERIFY(menu->property("opened").toBool());
+            QList<QQuickItem*> items;
+            collect(qobject_cast<QQuickItem*>(menu->property("contentItem").value<QObject*>())
+                        ->window()
+                        ->contentItem(),
+                    "MenuItem", items);
+            for (QQuickItem* item : items)
+            {
+                if (item->property("text").toString().startsWith(QStringLiteral("Categories")))
+                {
+                    click(view, item);
+                }
+            }
+            QTRY_VERIFY(editor->property("opened").toBool());
+        };
+        const auto boxStates = [&]
+        {
+            QList<QQuickItem*> boxes;
+            collect(view.contentItem(), "CheckDelegate", boxes);
+            QList<int> states;
+            for (QQuickItem* box : boxes)
+            {
+                states.append(box->property("checkState").toInt());
+            }
+            return states;
+        };
+        const auto closeEditor = [&]
+        {
+            QMetaObject::invokeMethod(editor, "close");
+            QTRY_VERIFY(!editor->property("visible").toBool());
+        };
+
+        QTRY_COMPARE(badgesWrong(), QString());
+        openCategories(first);
+        QCOMPARE(editor->property("targets").toList(), QVariantList{first});
+        QTRY_COMPARE(boxStates(), (QList<int>{Qt::Checked, Qt::Unchecked}));
+        QList<QQuickItem*> boxes;
+        collect(view.contentItem(), "CheckDelegate", boxes);
+        click(view, boxes[1]);
+        // One click ticks it: the dialog shows the change as soon as the library has it.
+        QTRY_COMPARE(labelsOf(first), 2);
+        QCOMPARE(boxStates(), (QList<int>{Qt::Checked, Qt::Checked}));
+        QTest::qWait(300);
+        QCOMPARE(boxStates(), (QList<int>{Qt::Checked, Qt::Checked}));
+        closeEditor();
+        QTRY_COMPARE(badgesWrong(), QString());
+
+        openCategories(second);
+        QCOMPARE(editor->property("targets").toList(), QVariantList{second});
+        // B was clicked for the first video, not for this one.
+        QTRY_COMPARE(boxStates(), (QList<int>{Qt::Checked, Qt::Unchecked}));
+        closeEditor();
+        QCOMPARE(labelsOf(second), 1);
+        QCOMPARE(badgesWrong(), QString());
+
+        // The tests after this one expect no labels.
+        model.setGroupBy(QString());
+        for (const QVariant& label : service.labels())
+        {
+            service.deleteLabel(label.toMap().value(QStringLiteral("id")).toLongLong());
+        }
+        QTRY_VERIFY(service.labels().isEmpty());
+    }
+
     void backUpAndRestoreInTheApp()
     {
         const QStringList before = TreeSnapshot::take(media_.path().toStdString());
