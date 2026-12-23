@@ -115,6 +115,9 @@ signals:
     void stripReady(std::int64_t videoId);
     void backupBusyChanged();
     void backupFinished(bool ok, const QString& message);
+    // The library is about to be replaced: from here on, a video number known before can mean
+    // another video.
+    void restoreStarted();
     void restoreFinished(bool ok, const QString& message);
 
 private:

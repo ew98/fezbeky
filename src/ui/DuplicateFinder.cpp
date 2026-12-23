@@ -52,6 +52,7 @@ DuplicateFinder::DuplicateFinder(LibraryService* library, std::unique_ptr<FileTr
             });
     // Thumbnails and details can arrive after the search.
     connect(library_, &LibraryService::snapshotChanged, this, &DuplicateFinder::publish);
+    connect(library_, &LibraryService::restoreStarted, this, &DuplicateFinder::discard);
     connect(library_, &LibraryService::looked, this,
             [this](std::int64_t job, const std::vector<QByteArray>& pictures)
             {
@@ -228,13 +229,7 @@ void DuplicateFinder::search()
     {
         return;
     }
-    searched_ = false;
-    groups_.clear();
-    sets_.clear();
-    scores_.clear();
-    publish();
-    emit summaryChanged();
-    setMessage({});
+    clearResults();
     cancel_ = false;
     progress_ = 0;
     step_.clear();
@@ -245,6 +240,23 @@ void DuplicateFinder::search()
     // reads the files themselves.
     checkingFolders_ = true;
     library_->checkFolders();
+}
+
+void DuplicateFinder::clearResults()
+{
+    searched_ = false;
+    groups_.clear();
+    sets_.clear();
+    scores_.clear();
+    publish();
+    emit summaryChanged();
+    setMessage({});
+}
+
+void DuplicateFinder::discard()
+{
+    cancel();
+    clearResults();
 }
 
 void DuplicateFinder::cancel()
@@ -502,7 +514,7 @@ void DuplicateFinder::show(const Found& found)
 {
     answer_.reset();
     setState(State::Idle);
-    if (found.files.cancelled)
+    if (found.files.cancelled || cancel_) // it can be stopped after the search itself is done
     {
         setMessage(
             tr("The search was stopped. What it has compared so far is kept for the next one."));

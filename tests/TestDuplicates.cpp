@@ -760,6 +760,63 @@ private slots:
         QCOMPARE(finder_->groups().size(), 2);
     }
 
+    void aRestoreClearsTheResults_data()
+    {
+        QTest::addColumn<int>("when"); // 0 after a search, 1 during one, 2 while moving files
+        QTest::newRow("after a search") << 0;
+        QTest::newRow("during a search") << 1;
+        QTest::newRow("while files are moved") << 2;
+    }
+
+    // In the restored library the same number can mean another video, so nothing found before may
+    // be used on it.
+    void aRestoreClearsTheResults()
+    {
+        QFETCH(int, when);
+        const QString backup = dir_->filePath(QStringLiteral("backup.db"));
+        QSignalSpy backedUp(library_.get(), &LibraryService::backupFinished);
+        library_->backUp(backup, false);
+        QTRY_COMPARE_WITH_TIMEOUT(backedUp.count(), 1, 20000);
+        QVERIFY2(backedUp[0][0].toBool(), qPrintable(backedUp[0][1].toString()));
+        QVERIFY(library_->inspectBackup(backup)[QStringLiteral("ok")].toBool());
+
+        if (when == 1)
+        {
+            finder_->setPaused(true);
+            finder_->search();
+            QTRY_COMPARE(threadsGivingWay(), 1); // past the folders, and comparing
+        }
+        else
+        {
+            search();
+            QCOMPARE(finder_->groups().size(), 2);
+            finder_->setSelected(copiesOf(QStringLiteral("beach.mp4")).last(), true);
+            QCOMPARE(finder_->selected().size(), 1);
+        }
+        if (when == 2)
+        {
+            finder_->moveSelectedToTrash();
+            QCOMPARE(finder_->state(), DuplicateFinder::State::Moving);
+        }
+
+        QSignalSpy restored(library_.get(), &LibraryService::restoreFinished);
+        library_->restoreBackup();
+        QVERIFY(finder_->groups().isEmpty()); // at once, before the library is replaced
+        QVERIFY(finder_->selected().isEmpty());
+        QVERIFY(finder_->summary().isEmpty());
+        finder_->setPaused(false);
+        QTRY_COMPARE_WITH_TIMEOUT(restored.count(), 1, 20000);
+        QVERIFY2(restored[0][0].toBool(), qPrintable(restored[0][1].toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(library_->snapshot()->generation, 1, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(finder_->state(), DuplicateFinder::State::Idle, 20000);
+        QVERIFY(finder_->groups().isEmpty()); // nothing late came in either
+        QVERIFY(finder_->summary().isEmpty());
+
+        search();
+        QCOMPARE(finder_->groups().size(), 2);
+        QCOMPARE(copiesOf(QStringLiteral("beach.mp4")).size(), when == 2 ? 2 : 3);
+    }
+
     void addressesKeepUnusualNames()
     {
         QCOMPARE(FileTrash::uri("/a b/100% #1?\xff.mp4"),

@@ -144,6 +144,9 @@ private:
     std::int64_t stripTime(std::int64_t videoId) const;
 
     void show(const Found& found);
+    // Forgets what was found, and drops what a search still running finds.
+    void discard();
+    void clearResults();
     // Makes the groups from the sets of files and the percentages.
     void regroup();
     void publish();

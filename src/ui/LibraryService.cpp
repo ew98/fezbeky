@@ -802,6 +802,7 @@ void LibraryService::restoreBackup()
         return;
     }
     setBackupBusy(true);
+    emit restoreStarted();
     // Nothing else may touch the library while it is replaced. The library thread finishes what
     // it was asked before, and the indexer starts again once the restored library is open.
     worker_.stop();
