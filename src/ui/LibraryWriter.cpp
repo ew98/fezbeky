@@ -103,6 +103,22 @@ void LibraryWriter::restore(const QString& backup, const QString& settingsFile)
     open();
 }
 
+void LibraryWriter::withStore(const std::function<void(LibraryStore&)>& work)
+{
+    if (!store_)
+    {
+        return;
+    }
+    try
+    {
+        work(*store_);
+    }
+    catch (const DatabaseError& error)
+    {
+        emit failed(QString::fromUtf8(error.what()));
+    }
+}
+
 ScanPlan LibraryWriter::plan(std::int64_t volumeId, const std::filesystem::path& mount,
                              const std::filesystem::path& folder)
 {
@@ -300,7 +316,12 @@ void LibraryWriter::planFolder(const QByteArray& bytes)
             {
                 target = target.parent_path();
             }
-            emit planned({plan(root.volumeId, root.mountPoint, target)}, mounts(), {}, {}, false);
+            withStore(
+                [&](LibraryStore&)
+                {
+                    emit planned({plan(root.volumeId, root.mountPoint, target)}, mounts(), {}, {},
+                                 false);
+                });
             return;
         }
     }
@@ -309,14 +330,11 @@ void LibraryWriter::planFolder(const QByteArray& bytes)
 void LibraryWriter::apply(std::int64_t job, std::int64_t volumeId,
                           const std::vector<ScanEntry>& entries)
 {
-    try
-    {
-        store_->applyScan(volumeId, job, entries);
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.applyScan(volumeId, job, entries);
+        });
 }
 
 void LibraryWriter::finish(std::int64_t job, std::int64_t volumeId, const QByteArray& prefix,
@@ -326,140 +344,111 @@ void LibraryWriter::finish(std::int64_t job, std::int64_t volumeId, const QByteA
     // to look once the new videos are in the library.
     if (!rootMissing && !cancelled)
     {
-        try
-        {
-            store_->finishScan(volumeId, prefix, job);
-        }
-        catch (const DatabaseError& error)
-        {
-            emit failed(QString::fromUtf8(error.what()));
-        }
+        withStore(
+            [&](LibraryStore& store)
+            {
+                store.finishScan(volumeId, prefix, job);
+            });
     }
-    emit scanSaved(job, mounts());
+    QHash<std::int64_t, QByteArray> mounted;
+    withStore(
+        [&](LibraryStore&)
+        {
+            mounted = mounts();
+        });
+    emit scanSaved(job, mounted);
 }
 
 void LibraryWriter::dropMissing()
 {
-    if (!store_)
-    {
-        return;
-    }
-    try
-    {
-        store_->dropMissing();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.dropMissing();
+        });
 }
 
 void LibraryWriter::forgetRemoved(const QList<std::int64_t>& videoIds)
 {
-    if (!store_)
-    {
-        return;
-    }
-    try
-    {
-        const QHash<std::int64_t, QByteArray> mountOf = mounts();
-        store_->forgetRemoved(
-            videoIds,
-            [&mountOf](std::int64_t volumeId, const QByteArray& relPath)
-            {
-                return mountOf.contains(volumeId) &&
-                       SourceFile::isGone(
-                           std::filesystem::path(mountOf.value(volumeId).toStdString()) /
-                           relPath.toStdString());
-            });
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            const QHash<std::int64_t, QByteArray> mountOf = mounts();
+            store.forgetRemoved(
+                videoIds,
+                [&mountOf](std::int64_t volumeId, const QByteArray& relPath)
+                {
+                    return mountOf.contains(volumeId) &&
+                           SourceFile::isGone(
+                               std::filesystem::path(mountOf.value(volumeId).toStdString()) /
+                               relPath.toStdString());
+                });
+            snapshot();
+        });
 }
 
 void LibraryWriter::setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on)
 {
-    try
-    {
-        store_->setLabel(videoIds, labelId, on);
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.setLabel(videoIds, labelId, on);
+            snapshot();
+        });
 }
 
 void LibraryWriter::createLabel(int kind, const QString& name, const QList<std::int64_t>& videoIds)
 {
-    try
-    {
-        const std::int64_t id = store_->createLabel(static_cast<LabelRecord::Kind>(kind), name);
-        if (!videoIds.isEmpty())
+    withStore(
+        [&](LibraryStore& store)
         {
-            store_->setLabel(videoIds, id, true);
-        }
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+            const std::int64_t id = store.createLabel(static_cast<LabelRecord::Kind>(kind), name);
+            if (!videoIds.isEmpty())
+            {
+                store.setLabel(videoIds, id, true);
+            }
+            snapshot();
+        });
 }
 
 void LibraryWriter::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
 {
-    try
-    {
-        store_->addLabelsOf(fromVideo, toVideo);
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.addLabelsOf(fromVideo, toVideo);
+            snapshot();
+        });
 }
 
 void LibraryWriter::renameLabel(std::int64_t labelId, const QString& name)
 {
-    try
-    {
-        store_->renameLabel(labelId, name);
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.renameLabel(labelId, name);
+            snapshot();
+        });
 }
 
 void LibraryWriter::deleteLabel(std::int64_t labelId)
 {
-    try
-    {
-        store_->deleteLabel(labelId);
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.deleteLabel(labelId);
+            snapshot();
+        });
 }
 
 void LibraryWriter::savePosition(std::int64_t videoId, std::int64_t positionMs)
 {
-    try
-    {
-        store_->savePosition(videoId, positionMs);
-        snapshot();
-    }
-    catch (const DatabaseError& error)
-    {
-        emit failed(QString::fromUtf8(error.what()));
-    }
+    withStore(
+        [&](LibraryStore& store)
+        {
+            store.savePosition(videoId, positionMs);
+            snapshot();
+        });
 }
 
 void LibraryWriter::snapshot()

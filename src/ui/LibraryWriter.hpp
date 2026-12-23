@@ -10,6 +10,7 @@
 #include <QStringList>
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -118,6 +119,8 @@ signals:
     void failed(const QString& error);
 
 private:
+    // Does work on the library, if it is open; a database error is reported with failed.
+    void withStore(const std::function<void(LibraryStore&)>& work);
     ScanPlan plan(std::int64_t volumeId, const std::filesystem::path& mount,
                   const std::filesystem::path& folder);
     QHash<std::int64_t, QByteArray> mounts();

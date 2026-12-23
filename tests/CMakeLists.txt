@@ -28,6 +28,7 @@ add_test(NAME SourceLint COMMAND python3 "${PROJECT_SOURCE_DIR}/tools/lint_sourc
 fezbeky_test(TestLibraryStore fezbeky_library)
 fezbeky_test(TestFolderScanner fezbeky_library)
 fezbeky_test(TestVolumeResolver fezbeky_library)
+fezbeky_test(TestLibraryWriter fezbeky_worker_client)
 fezbeky_test(TestWorker fezbeky_worker_client)
 target_compile_definitions(TestWorker PRIVATE WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestWorker fezbeky-worker)
