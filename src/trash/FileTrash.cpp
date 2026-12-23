@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/FileTrash.hpp"
+#include "trash/FileTrash.hpp"
 
 #include <QDBusConnection>
 #include <QDBusMessage>

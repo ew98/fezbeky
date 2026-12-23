@@ -2,7 +2,7 @@
 #pragma once
 
 #include "library/DuplicateChecker.hpp"
-#include "ui/FileTrash.hpp"
+#include "trash/FileTrash.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>

@@ -4,7 +4,7 @@
 #include "catalog/LibraryService.hpp"
 #include "db/ComparisonStore.hpp"
 #include "library/DuplicateChecker.hpp"
-#include "ui/FileTrash.hpp"
+#include "trash/FileTrash.hpp"
 #include "ui/StripComparer.hpp"
 
 #include <QElapsedTimer>

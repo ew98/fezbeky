@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ui/FileTrash.hpp"
+#include "trash/FileTrash.hpp"
 
 #include <filesystem>
 #include <string>

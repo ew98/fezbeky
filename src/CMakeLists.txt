@@ -76,6 +76,11 @@ add_library(fezbeky_catalog STATIC
 target_link_libraries(fezbeky_catalog PUBLIC fezbeky_worker_client)
 qt_extract_metatypes(fezbeky_catalog)
 
+# Has the desktop's file manager move files to the Trash.
+add_library(fezbeky_trash STATIC
+    trash/FileTrash.cpp trash/FileTrash.hpp)
+target_link_libraries(fezbeky_trash PUBLIC fezbeky_library)
+
 # The UI's side of the player. It must not link libmpv.
 add_library(fezbeky_player_client STATIC
     player/PlayerSupervisor.cpp player/PlayerSupervisor.hpp player/VideoBuffer.hpp)
@@ -106,7 +111,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
         ui/StripComparer.cpp ui/StripComparer.hpp
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp
-        ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/FileTrash.cpp ui/FileTrash.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
+        ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
         ui/CommandLine.cpp ui/CommandLine.hpp ui/LogFolder.cpp ui/LogFolder.hpp
         ui/LicenceNotices.cpp ui/LicenceNotices.hpp ui/PathCompleter.cpp ui/PathCompleter.hpp)
 target_include_directories(fezbeky PRIVATE ui)
@@ -122,7 +127,7 @@ file(RELATIVE_PATH WORKER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/${PROJECT_NAME}/fezbeky-worker")
 target_compile_definitions(fezbeky PRIVATE PLAYER_PATH="${PLAYER_PATH}" WORKER_PATH="${WORKER_PATH}")
 add_dependencies(fezbeky fezbeky-worker)
-target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog
+target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog fezbeky_trash
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
 
 install(TARGETS fezbeky RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
