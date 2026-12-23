@@ -519,10 +519,10 @@ void LibraryWriter::snapshot()
             {
                 tile.state = LocationState::Offline;
             }
-            const VideoProperties media = info.value(video.id);
-            tile.durationMs = media.durationMs;
-            tile.width = media.width;
-            tile.height = media.height;
+            const VideoProperties properties = info.value(video.id);
+            tile.durationMs = properties.durationMs;
+            tile.width = properties.width;
+            tile.height = properties.height;
             tile.hasPoster =
                 SourceFile::stat(paths_.thumbnails / (std::to_string(video.id) + ".webp"))
                     .has_value();

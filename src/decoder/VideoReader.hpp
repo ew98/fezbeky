@@ -22,14 +22,14 @@ namespace fezbeky
 // Opens a video through FFmpeg using only a read-only file descriptor from SourceFile. FFmpeg is
 // not allowed to open any other file or URL, so playlists and references inside a video are
 // ignored.
-class MediaFile
+class VideoReader
 {
 public:
     // Throws std::runtime_error with a readable reason.
-    explicit MediaFile(const std::filesystem::path& path);
-    ~MediaFile();
-    MediaFile(const MediaFile&) = delete;
-    MediaFile& operator=(const MediaFile&) = delete;
+    explicit VideoReader(const std::filesystem::path& path);
+    ~VideoReader();
+    VideoReader(const VideoReader&) = delete;
+    VideoReader& operator=(const VideoReader&) = delete;
 
     VideoProperties properties() const;
     // A poster frame as a WebP image, its longest side at most maxSide pixels. Empty if the file

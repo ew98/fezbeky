@@ -42,7 +42,7 @@ add_library(fezbeky_library STATIC
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
 # Code that decodes untrusted video files. Only the worker links it.
-add_library(fezbeky_decoder STATIC decoder/MediaProbe.cpp decoder/MediaProbe.hpp
+add_library(fezbeky_decoder STATIC decoder/VideoReader.cpp decoder/VideoReader.hpp
     decoder/FfmpegLog.cpp decoder/FfmpegLog.hpp)
 target_link_libraries(fezbeky_decoder PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
 

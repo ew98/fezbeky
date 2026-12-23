@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "decoder/MediaProbe.hpp"
+#include "decoder/VideoReader.hpp"
 
 #include "library/SourceFile.hpp"
 
@@ -277,7 +277,7 @@ private:
 
 } // namespace
 
-struct MediaFile::Input
+struct VideoReader::Input
 {
     UniqueFd fd;
     std::int64_t size = 0;
@@ -340,7 +340,7 @@ struct MediaFile::Input
     }
 };
 
-MediaFile::MediaFile(const std::filesystem::path& path)
+VideoReader::VideoReader(const std::filesystem::path& path)
     : log_(path), input_(std::make_unique<Input>())
 {
     input_->fd = SourceFile::openForReading(path);
@@ -380,9 +380,9 @@ MediaFile::MediaFile(const std::filesystem::path& path)
     }
 }
 
-MediaFile::~MediaFile() = default;
+VideoReader::~VideoReader() = default;
 
-VideoProperties MediaFile::properties() const
+VideoProperties VideoReader::properties() const
 {
     const AVFormatContext* format = input_->format;
     VideoProperties info;
@@ -420,7 +420,7 @@ VideoProperties MediaFile::properties() const
     return info;
 }
 
-QByteArray MediaFile::poster(int maxSide)
+QByteArray VideoReader::poster(int maxSide)
 {
     using Clock = std::chrono::steady_clock;
     Decoder decoder(input_->format);
@@ -465,8 +465,9 @@ QByteArray MediaFile::poster(int maxSide)
     return best.rgba.empty() ? QByteArray() : best.webp(80.0f);
 }
 
-std::vector<QByteArray> MediaFile::picturesAt(int maxSide, const std::vector<std::int64_t>& timesMs,
-                                              const std::function<bool()>& keepGoing)
+std::vector<QByteArray> VideoReader::picturesAt(int maxSide,
+                                                const std::vector<std::int64_t>& timesMs,
+                                                const std::function<bool()>& keepGoing)
 {
     using Clock = std::chrono::steady_clock;
     std::vector<QByteArray> pictures(timesMs.size());
@@ -509,7 +510,7 @@ std::vector<QByteArray> MediaFile::picturesAt(int maxSide, const std::vector<std
 }
 
 std::optional<std::vector<PictureStrip::Picture>>
-MediaFile::strip(int maxSide, const std::function<bool()>& keepGoing)
+VideoReader::strip(int maxSide, const std::function<bool()>& keepGoing)
 {
     using Clock = std::chrono::steady_clock;
     std::vector<PictureStrip::Picture> pictures;

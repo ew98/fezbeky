@@ -85,13 +85,13 @@ target_compile_definitions(TestPlayerView PRIVATE QML_FOLDER="${PROJECT_SOURCE_D
 add_dependencies(TestPlayerView fezbeky-player)
 fezbeky_test(TestStripComparer fezbeky_decoder WebP::webp)
 target_sources(TestStripComparer PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp")
-fezbeky_test(TestMediaProbe fezbeky_decoder)
+fezbeky_test(TestVideoReader fezbeky_decoder)
 # Qt's crash reporter can hang on a damaged heap, so a crash would only show as a timeout.
-set_tests_properties(TestMediaProbe PROPERTIES TIMEOUT 180)
+set_tests_properties(TestVideoReader PROPERTIES TIMEOUT 180)
 # glibc's heap checker, where it is available, catches writes past the end of a buffer.
 find_library(MALLOC_DEBUG NAMES libc_malloc_debug.so.0)
 if(MALLOC_DEBUG)
-    set_tests_properties(TestMediaProbe PROPERTIES ENVIRONMENT
+    set_tests_properties(TestVideoReader PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LD_PRELOAD=${MALLOC_DEBUG};GLIBC_TUNABLES=glibc.malloc.check=3;QTEST_DISABLE_STACK_DUMP=1")
 endif()
 # The app reports the version in the VERSION file, with the commit it was built from if there is one.

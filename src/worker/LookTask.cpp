@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "worker/LookTask.hpp"
 
-#include "decoder/MediaProbe.hpp"
+#include "decoder/VideoReader.hpp"
 
 #include <exception>
 
@@ -21,11 +21,11 @@ void LookTask::run(std::int64_t job, const std::filesystem::path& file,
     {
         try
         {
-            pictures = MediaFile(file).picturesAt(kSide, timesMs,
-                                                  [this, job]
-                                                  {
-                                                      return wanted_ == job;
-                                                  });
+            pictures = VideoReader(file).picturesAt(kSide, timesMs,
+                                                    [this, job]
+                                                    {
+                                                        return wanted_ == job;
+                                                    });
         }
         catch (const std::exception& error)
         {

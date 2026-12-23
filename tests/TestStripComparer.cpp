@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/PictureStrip.hpp"
-#include "decoder/MediaProbe.hpp"
+#include "decoder/VideoReader.hpp"
 #include "ui/StripComparer.hpp"
 
 #include <QBuffer>
@@ -77,13 +77,13 @@ private:
 
     static std::optional<StripComparer::Video> read(const QString& file)
     {
-        MediaFile media(file.toStdString());
-        const std::int64_t length = media.properties().durationMs;
-        const auto pictures = media.strip(192,
-                                          []
-                                          {
-                                              return true;
-                                          });
+        VideoReader reader(file.toStdString());
+        const std::int64_t length = reader.properties().durationMs;
+        const auto pictures = reader.strip(192,
+                                           []
+                                           {
+                                               return true;
+                                           });
         QByteArray bytes = PictureStrip::pack(*pictures);
         QBuffer strip(&bytes);
         strip.open(QIODevice::ReadOnly);
@@ -104,7 +104,7 @@ private:
             return -1;
         }
         const bool longer = StripComparer::isLonger(*first, *second);
-        MediaFile whole((longer ? a : b).toStdString());
+        VideoReader whole((longer ? a : b).toStdString());
         looked_ = 0;
         return StripComparer::percent(longer ? *second : *first, longer ? *first : *second,
                                       [&](const std::vector<std::int64_t>& times)

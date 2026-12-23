@@ -4,7 +4,7 @@
 #include "core/PictureStrip.hpp"
 #include "db/DerivedStore.hpp"
 #include "db/LibraryStore.hpp"
-#include "decoder/MediaProbe.hpp"
+#include "decoder/VideoReader.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -143,15 +143,15 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
             }
             try
             {
-                MediaFile media(file);
+                VideoReader reader(file);
                 if (needInfo)
                 {
-                    derived.saveVideoProperties(video.videoId, media.properties());
+                    derived.saveVideoProperties(video.videoId, reader.properties());
                     derived.finishStage(video.videoId, Stages::kMetadata, true, {});
                 }
                 if (needPoster)
                 {
-                    const QByteArray image = media.poster(kPosterSide);
+                    const QByteArray image = reader.poster(kPosterSide);
                     if (image.isEmpty())
                     {
                         ok = false;
@@ -239,19 +239,19 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
         QString error;
         try
         {
-            MediaFile media(file);
+            VideoReader reader(file);
             QElapsedTimer sinceReport;
             sinceReport.start();
-            const auto pictures = media.strip(kStripSide,
-                                              [&]
-                                              {
-                                                  if (sinceReport.elapsed() > 5000)
-                                                  {
-                                                      sinceReport.restart();
-                                                      emit stripping(id, name, left);
-                                                  }
-                                                  return !cancel_;
-                                              });
+            const auto pictures = reader.strip(kStripSide,
+                                               [&]
+                                               {
+                                                   if (sinceReport.elapsed() > 5000)
+                                                   {
+                                                       sinceReport.restart();
+                                                       emit stripping(id, name, left);
+                                                   }
+                                                   return !cancel_;
+                                               });
             if (!pictures)
             {
                 derived.postponeStage(id, Stages::kStrip);

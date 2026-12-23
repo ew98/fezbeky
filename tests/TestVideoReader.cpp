@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "decoder/MediaProbe.hpp"
+#include "decoder/VideoReader.hpp"
 
 #include <QBuffer>
 #include <QFile>
@@ -10,7 +10,7 @@
 using namespace fezbeky;
 
 // Posters from videos that play fine but are awkward to take a picture from.
-class TestMediaProbe : public QObject
+class TestVideoReader : public QObject
 {
     Q_OBJECT
 
@@ -28,7 +28,7 @@ private:
 
     static bool hasPoster(const QString& file)
     {
-        return MediaFile(file.toStdString()).poster(480).startsWith("RIFF");
+        return VideoReader(file.toStdString()).poster(480).startsWith("RIFF");
     }
 
 private slots:
@@ -104,12 +104,12 @@ private slots:
                         options)
                            .split(u' '));
         QVERIFY(!file.isEmpty());
-        MediaFile media(file.toStdString());
-        const auto pictures = media.strip(192,
-                                          []
-                                          {
-                                              return true;
-                                          });
+        VideoReader reader(file.toStdString());
+        const auto pictures = reader.strip(192,
+                                           []
+                                           {
+                                               return true;
+                                           });
         QVERIFY(pictures.has_value());
         QVERIFY2(pictures->size() >= 9, qPrintable(QString::number(pictures->size())));
         std::int64_t last = -1;
@@ -124,7 +124,7 @@ private slots:
         QVERIFY(last >= 50000 && last < 60000);
 
         int asked = 0;
-        QVERIFY(!media
+        QVERIFY(!reader
                      .strip(192,
                             [&]
                             {
@@ -161,17 +161,17 @@ private slots:
                 messages.append(text);
             });
         {
-            MediaFile media(file.toStdString());
+            VideoReader reader(file.toStdString());
             std::vector<std::int64_t> times;
             for (std::int64_t ms = 0; ms < 15000; ms += 500)
             {
                 times.push_back(ms);
             }
-            media.picturesAt(160, times,
-                             []
-                             {
-                                 return true;
-                             });
+            reader.picturesAt(160, times,
+                              []
+                              {
+                                  return true;
+                              });
         }
         qInstallMessageHandler(before);
         QVERIFY2(messages.size() == FfmpegLog::kKept + 1, qPrintable(messages.join(u'\n')));
@@ -215,5 +215,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestMediaProbe)
-#include "TestMediaProbe.moc"
+QTEST_GUILESS_MAIN(TestVideoReader)
+#include "TestVideoReader.moc"
