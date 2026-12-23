@@ -101,9 +101,9 @@ QList<int> DuplicateFinder::selected() const
 QString DuplicateFinder::selectedSize() const
 {
     std::int64_t bytes = 0;
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             bytes += selected_.contains(item.id) ? item.file.size : 0;
         }
@@ -123,10 +123,10 @@ QString DuplicateFinder::summary() const
     }
     int extra = 0;
     std::int64_t bytes = 0;
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        extra += static_cast<int>(group.items.size()) - 1;
-        bytes += savedBy(group);
+        extra += static_cast<int>(group.files.size()) - 1;
+        bytes += group.extraBytes();
     }
     const QString videos = groups_.size() == 1
                                ? tr("1 video has duplicates")
@@ -135,24 +135,9 @@ QString DuplicateFinder::summary() const
                       : tr("%1: %2 extra files, %3").arg(videos).arg(extra).arg(sizeText(bytes));
 }
 
-std::int64_t DuplicateFinder::savedBy(const Group& group)
-{
-    std::int64_t bytes = 0;
-    for (std::size_t i = 1; i < group.items.size(); ++i)
-    {
-        bytes += group.items[i].file.size;
-    }
-    return bytes;
-}
-
 QString DuplicateFinder::sizeText(std::int64_t bytes)
 {
     return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
-}
-
-DuplicateFinder::Pair DuplicateFinder::pair(std::int64_t a, std::int64_t b)
-{
-    return {std::min(a, b), std::max(a, b)};
 }
 
 QString DuplicateFinder::step() const
@@ -235,7 +220,7 @@ void DuplicateFinder::clearResults()
     searched_ = false;
     groups_.clear();
     sets_.clear();
-    scores_.clear();
+    percentages_ = {};
     publish();
     emit summaryChanged();
     setMessage({});
@@ -451,7 +436,7 @@ void DuplicateFinder::compare(Found& found, const QHash<std::int64_t, std::int64
             }
             if (known->second >= kLeastAlike || known->second < 0)
             {
-                found.alike[pair(part.id, whole.id)] = known->second;
+                found.alike.set(part.id, whole.id, known->second);
             }
         }
     }
@@ -509,15 +494,15 @@ void DuplicateFinder::show(const Found& found)
         return;
     }
     searched_ = true;
-    scores_ = found.alike;
+    percentages_ = found.alike;
     for (const auto* list : {&found.files.groups, &found.files.singles})
     {
         for (const DuplicateChecker::Group& group : *list)
         {
-            std::vector<Item> set;
+            DuplicateGrouping::Set set;
             for (const DuplicateChecker::Copy& copy : group.copies)
             {
-                set.push_back(Item{nextId_++, group.videoId, sets_.size(), copy});
+                set.push_back(DuplicateFile{nextId_++, group.videoId, sets_.size(), copy});
             }
             sets_.push_back(std::move(set));
         }
@@ -554,111 +539,15 @@ void DuplicateFinder::show(const Found& found)
 
 void DuplicateFinder::regroup()
 {
-    struct Facts
-    {
-        std::int64_t durationMs = 0;
-        std::int64_t pixels = 0;
-    };
-    QHash<std::int64_t, Facts> facts;
+    QHash<std::int64_t, DuplicateGrouping::VideoFacts> facts;
     if (const auto snapshot = library_->snapshot())
     {
         for (const TileData& tile : snapshot->videos)
         {
-            facts.insert(tile.id, Facts{tile.durationMs, std::int64_t{tile.width} * tile.height});
+            facts.insert(tile.id, {tile.durationMs, std::int64_t{tile.width} * tile.height});
         }
     }
-    // Every group is built around its longest video, so that each percentage is against the same
-    // one, and shorter versions come with the one they are part of.
-    std::vector<const std::vector<Item>*> order;
-    for (const std::vector<Item>& set : sets_)
-    {
-        if (!set.empty())
-        {
-            order.push_back(&set);
-        }
-    }
-    std::stable_sort(order.begin(), order.end(),
-                     [&facts](const auto* a, const auto* b)
-                     {
-                         return facts.value(a->front().videoId).durationMs >
-                                facts.value(b->front().videoId).durationMs;
-                     });
-    groups_.clear();
-    std::vector<bool> taken(order.size(), false);
-    std::vector<std::vector<const std::vector<Item>*>> found(order.size());
-    for (std::size_t i = 0; i < order.size(); ++i)
-    {
-        if (taken[i])
-        {
-            continue;
-        }
-        std::vector<const std::vector<Item>*>& members = found[i];
-        members.push_back(order[i]);
-        for (std::size_t j = i + 1; j < order.size() && alike_ < 100; ++j)
-        {
-            const auto score =
-                scores_.find(pair(order[i]->front().videoId, order[j]->front().videoId));
-            if (!taken[j] && score != scores_.end() && score->second >= alike_)
-            {
-                taken[j] = true;
-                members.push_back(order[j]);
-            }
-        }
-    }
-    // Then those that look alike but can't be told apart, for the user to judge. They come after
-    // the others, so that they don't take a video from the group it surely belongs to.
-    for (std::size_t i = 0; i < order.size(); ++i)
-    {
-        if (found[i].empty())
-        {
-            continue;
-        }
-        std::vector<const std::vector<Item>*>& members = found[i];
-        std::vector<const std::vector<Item>*> unsure;
-        for (std::size_t j = i + 1; j < order.size() && alike_ < 100; ++j)
-        {
-            const auto score =
-                scores_.find(pair(order[i]->front().videoId, order[j]->front().videoId));
-            if (!found[j].empty() && score != scores_.end() && score->second < 0)
-            {
-                unsure.insert(unsure.end(), found[j].begin(), found[j].end());
-                found[j].clear();
-            }
-        }
-        // First the one most likely worth keeping: of the full-length ones, the sharpest, then the
-        // largest.
-        const std::int64_t full = facts.value(order[i]->front().videoId).durationMs * 95 / 100;
-        const auto worth = [&](const std::vector<Item>* set)
-        {
-            const Facts fact = facts.value(set->front().videoId);
-            return std::tuple(fact.durationMs >= full, fact.pixels, set->front().file.size);
-        };
-        std::stable_sort(members.begin(), members.end(),
-                         [&worth](const auto* a, const auto* b)
-                         {
-                             return worth(a) > worth(b);
-                         });
-        members.insert(members.end(), unsure.begin(), unsure.end());
-        Group group;
-        for (const std::vector<Item>* set : unsure)
-        {
-            group.unsure.insert(set->front().set);
-        }
-        for (const std::vector<Item>* set : members)
-        {
-            group.items.insert(group.items.end(), set->begin(), set->end());
-        }
-        if (group.items.size() > 1)
-        {
-            groups_.push_back(std::move(group));
-        }
-    }
-    // What frees the most space first.
-    std::stable_sort(groups_.begin(), groups_.end(),
-                     [](const Group& a, const Group& b)
-                     {
-                         return savedBy(a) > savedBy(b);
-                     });
+    groups_ = DuplicateGrouping::group(sets_, percentages_, facts, alike_);
     publish();
     emit summaryChanged();
 }
@@ -676,12 +565,12 @@ void DuplicateFinder::publish()
     }
     QVariantList shown;
     QSet<int> ids;
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
         QVariantList copies;
         QSet<std::size_t> sets;
-        const Item& first = group.items.front();
-        for (const Item& item : group.items)
+        const DuplicateFile& first = group.files.front();
+        for (const DuplicateFile& item : group.files)
         {
             ids.insert(item.id);
             const std::filesystem::path& path = item.file.path;
@@ -705,13 +594,12 @@ void DuplicateFinder::publish()
             }
             else
             {
-                const auto score = scores_.find(pair(first.videoId, item.videoId));
+                const std::optional<int> percent = percentages_.of(first.videoId, item.videoId);
                 // 100% would read as identical.
-                match =
-                    group.unsure.contains(item.set) || (score != scores_.end() && score->second < 0)
-                        ? tr("Might be alike")
-                    : score != scores_.end() ? tr("%1% alike").arg(std::min(score->second, 99))
-                                             : tr("Under %1% alike").arg(kLeastAlike);
+                match = group.unsure.contains(item.set) || percent.value_or(0) < 0
+                            ? tr("Might be alike")
+                        : percent ? tr("%1% alike").arg(std::min(*percent, 99))
+                                  : tr("Under %1% alike").arg(kLeastAlike);
             }
             copies.append(QVariantMap{
                 {QStringLiteral("id"), item.id},
@@ -746,8 +634,8 @@ void DuplicateFinder::publish()
 
 int DuplicateFinder::keptIn(std::size_t group) const
 {
-    return static_cast<int>(std::count_if(groups_[group].items.begin(), groups_[group].items.end(),
-                                          [this](const Item& item)
+    return static_cast<int>(std::count_if(groups_[group].files.begin(), groups_[group].files.end(),
+                                          [this](const DuplicateFile& item)
                                           {
                                               return !selected_.contains(item.id);
                                           }));
@@ -761,7 +649,7 @@ void DuplicateFinder::setSelected(int copyId, bool on)
     }
     for (std::size_t i = 0; i < groups_.size(); ++i)
     {
-        for (const Item& item : groups_[i].items)
+        for (const DuplicateFile& item : groups_[i].files)
         {
             if (item.id != copyId)
             {
@@ -788,10 +676,10 @@ void DuplicateFinder::selectExtras()
         return;
     }
     selected_.clear();
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
         QSet<std::size_t> sets;
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             if (sets.contains(item.set))
             {
@@ -815,17 +703,17 @@ void DuplicateFinder::clearSelection()
 int DuplicateFinder::selectedAlike() const
 {
     int count = 0;
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
         QSet<std::size_t> staying;
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             if (!selected_.contains(item.id))
             {
                 staying.insert(item.set);
             }
         }
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             count += selected_.contains(item.id) && !staying.contains(item.set) ? 1 : 0;
         }
@@ -836,9 +724,9 @@ int DuplicateFinder::selectedAlike() const
 QStringList DuplicateFinder::selectedPaths() const
 {
     QStringList paths;
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             if (selected_.contains(item.id))
             {
@@ -857,10 +745,10 @@ void DuplicateFinder::moveSelectedToTrash()
     }
     std::vector<std::filesystem::path> files;
     moving_.clear();
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        const bool chosen = std::any_of(group.items.begin(), group.items.end(),
-                                        [this](const Item& item)
+        const bool chosen = std::any_of(group.files.begin(), group.files.end(),
+                                        [this](const DuplicateFile& item)
                                         {
                                             return selected_.contains(item.id);
                                         });
@@ -869,13 +757,13 @@ void DuplicateFinder::moveSelectedToTrash()
             continue;
         }
         // Looked at again now: files can change between the search and the confirmation.
-        const bool oneStays = std::any_of(group.items.begin(), group.items.end(),
-                                          [this](const Item& item)
+        const bool oneStays = std::any_of(group.files.begin(), group.files.end(),
+                                          [this](const DuplicateFile& item)
                                           {
                                               return !selected_.contains(item.id) &&
                                                      DuplicateChecker::isUnchanged(item.file);
                                           });
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             if (!selected_.contains(item.id))
             {
@@ -899,9 +787,9 @@ void DuplicateFinder::moveSelectedToTrash()
 
 void DuplicateFinder::play(int copyId)
 {
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             if (item.id != copyId)
             {
@@ -926,7 +814,7 @@ void DuplicateFinder::moved(const std::vector<std::filesystem::path>& files, int
     const std::set<std::filesystem::path> paths(files.begin(), files.end());
     QSet<int> gone;
     std::int64_t bytes = 0;
-    for (const Item& item : moving_)
+    for (const DuplicateFile& item : moving_)
     {
         if (paths.contains(item.file.path))
         {
@@ -935,22 +823,22 @@ void DuplicateFinder::moved(const std::vector<std::filesystem::path>& files, int
         }
     }
     moving_.clear();
-    for (const Group& group : groups_)
+    for (const DuplicateGroup& group : groups_)
     {
-        const auto kept = std::find_if(group.items.begin(), group.items.end(),
-                                       [&gone](const Item& item)
+        const auto kept = std::find_if(group.files.begin(), group.files.end(),
+                                       [&gone](const DuplicateFile& item)
                                        {
                                            return !gone.contains(item.id);
                                        });
-        for (const Item& item : group.items)
+        for (const DuplicateFile& item : group.files)
         {
             const bool fileLeft =
-                std::any_of(group.items.begin(), group.items.end(),
-                            [&](const Item& other)
+                std::any_of(group.files.begin(), group.files.end(),
+                            [&](const DuplicateFile& other)
                             {
                                 return other.videoId == item.videoId && !gone.contains(other.id);
                             });
-            if (!fileLeft && kept != group.items.end())
+            if (!fileLeft && kept != group.files.end())
             {
                 // The last file of this version: its tags and categories go to the one that stays.
                 library_->addLabelsOf(item.videoId, kept->videoId);
@@ -959,9 +847,9 @@ void DuplicateFinder::moved(const std::vector<std::filesystem::path>& files, int
     }
     // Out of the library at once, rather than after the next scan.
     QList<std::int64_t> removed;
-    for (const std::vector<Item>& set : sets_)
+    for (const DuplicateGrouping::Set& set : sets_)
     {
-        for (const Item& item : set)
+        for (const DuplicateFile& item : set)
         {
             if (gone.contains(item.id))
             {
@@ -970,10 +858,10 @@ void DuplicateFinder::moved(const std::vector<std::filesystem::path>& files, int
         }
     }
     library_->forgetRemoved(removed);
-    for (std::vector<Item>& set : sets_)
+    for (DuplicateGrouping::Set& set : sets_)
     {
         std::erase_if(set,
-                      [&gone](const Item& item)
+                      [&gone](const DuplicateFile& item)
                       {
                           return gone.contains(item.id);
                       });

@@ -78,6 +78,7 @@ qt_extract_metatypes(fezbeky_catalog)
 
 # Finds copies and other versions of videos.
 add_library(fezbeky_duplicates STATIC
+    duplicates/DuplicateGrouping.cpp duplicates/DuplicateGrouping.hpp
     duplicates/StripComparer.cpp duplicates/StripComparer.hpp)
 target_link_libraries(fezbeky_duplicates PUBLIC fezbeky_library WebP::webp)
 

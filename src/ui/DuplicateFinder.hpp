@@ -3,6 +3,7 @@
 
 #include "catalog/LibraryService.hpp"
 #include "db/ComparisonStore.hpp"
+#include "duplicates/DuplicateGrouping.hpp"
 #include "duplicates/StripComparer.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "trash/FileTrash.hpp"
@@ -112,24 +113,11 @@ signals:
     void playRequested(const std::filesystem::path& file, std::int64_t videoId);
 
 private:
-    struct Item
-    {
-        int id = 0;
-        std::int64_t videoId = 0;
-        std::size_t set = 0; // files in the same set are identical
-        DuplicateChecker::Copy file;
-    };
-    struct Group
-    {
-        std::vector<Item> items;
-        QSet<std::size_t> unsure; // sets that only might belong here
-    };
-    using Pair = std::pair<std::int64_t, std::int64_t>; // video ids, the lower one first
     struct Found
     {
         DuplicateChecker::Result files;
         // Percent, from kLeastAlike. Below 0 if it can't be told, see StripComparer::percent.
-        std::map<Pair, int> alike;
+        DuplicateGrouping::Percentages alike;
         int notCompared = 0; // videos without usable pictures
         bool lookFailed = false;
     };
@@ -155,8 +143,6 @@ private:
     // The number of files in a group that aren't selected.
     int keptIn(std::size_t group) const;
     void moved(const std::vector<std::filesystem::path>& files, int stillThere);
-    static Pair pair(std::int64_t a, std::int64_t b);
-    static std::int64_t savedBy(const Group& group);
     static QString sizeText(std::int64_t bytes);
 
     LibraryService* library_;
@@ -181,15 +167,15 @@ private:
     QString step_;
     int alike_ = 80;
     bool searched_ = false;
-    bool checkingFolders_ = false;        // waiting for the library to rescan, before comparing
-    std::vector<std::vector<Item>> sets_; // identical files; most have just one
-    std::map<Pair, int> scores_;
-    std::vector<Group> groups_;
+    bool checkingFolders_ = false; // waiting for the library to rescan, before comparing
+    std::vector<DuplicateGrouping::Set> sets_; // identical files; most have just one
+    DuplicateGrouping::Percentages percentages_;
+    std::vector<DuplicateGroup> groups_;
     QVariantList shown_;
     QSet<int> selected_;
     QString message_;
     int nextId_ = 1;
-    std::vector<Item> moving_;
+    std::vector<DuplicateFile> moving_;
 };
 
 } // namespace fezbeky
