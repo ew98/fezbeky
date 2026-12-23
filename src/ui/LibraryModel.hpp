@@ -21,12 +21,12 @@ class LibraryModel : public QAbstractListModel
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the app")
-    Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY layoutChanged)
-    Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY layoutChanged)
-    Q_PROPERTY(qint64 filterLabel READ filterLabel WRITE setFilterLabel NOTIFY layoutChanged)
-    Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY layoutChanged)
-    Q_PROPERTY(int videoCount READ videoCount NOTIFY layoutChanged)
-    Q_PROPERTY(int totalCount READ totalCount NOTIFY layoutChanged)
+    Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY rowsRebuilt)
+    Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY rowsRebuilt)
+    Q_PROPERTY(qint64 filterLabel READ filterLabel WRITE setFilterLabel NOTIFY rowsRebuilt)
+    Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY rowsRebuilt)
+    Q_PROPERTY(int videoCount READ videoCount NOTIFY rowsRebuilt)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY rowsRebuilt)
     // Labels whose videos are left out everywhere, except while browsing that label itself.
     Q_PROPERTY(QVariantList hiddenLabels READ hiddenLabels NOTIFY hiddenLabelsChanged)
     // How many videos hiding leaves out of the current view, before the search box applies.
@@ -86,7 +86,9 @@ public:
     Q_INVOKABLE QString titleOf(qint64 videoId) const;
 
 signals:
-    void layoutChanged();
+    // The rows were worked out again: new library data, or another grouping, filter, search,
+    // number of columns or choice of hidden labels.
+    void rowsRebuilt();
     void currentChanged();
     void selectionChanged();
     void hiddenLabelsChanged();

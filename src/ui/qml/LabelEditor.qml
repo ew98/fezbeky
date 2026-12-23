@@ -39,7 +39,7 @@ Dialog {
     // library's labelsChanged comes before the model has it.
     Connections {
         target: editor.model
-        function onLayoutChanged() {
+        function onRowsRebuilt() {
             if (editor.opened)
                 editor.reload()
         }

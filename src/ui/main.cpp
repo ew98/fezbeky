@@ -227,7 +227,7 @@ int main(int argc, char* argv[])
         }
         if (screen == u"player")
         {
-            QObject::connect(&library, &LibraryService::snapshotChanged, &model,
+            QObject::connect(&model, &LibraryModel::rowsRebuilt, &model,
                              [&model]
                              {
                                  if (model.currentId() == 0)

@@ -508,7 +508,7 @@ void LibraryModel::commit(std::vector<Row> rows, std::vector<std::pair<int, int>
         }
         endResetModel();
     }
-    emit layoutChanged();
+    emit rowsRebuilt();
     emit currentChanged();
     emit selectionChanged();
 }
