@@ -13,6 +13,7 @@ add_library(fezbeky_core STATIC
     core/AppPaths.cpp core/AppPaths.hpp
     core/AppLog.cpp core/AppLog.hpp
     core/CrashHandler.cpp core/CrashHandler.hpp
+    core/ScanEntry.hpp
     core/SessionMark.hpp
     core/AppLock.cpp core/AppLock.hpp
     core/LabelKind.hpp

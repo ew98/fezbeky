@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "db/LibraryStore.hpp"
+#include "core/ScanEntry.hpp"
 
 #include <QCborArray>
 #include <QCborMap>

@@ -2,8 +2,8 @@
 #include "worker/IndexTask.hpp"
 
 #include "core/PictureStrip.hpp"
+#include "db/Database.hpp"
 #include "db/DerivedStore.hpp"
-#include "db/LibraryStore.hpp"
 #include "decoder/VideoReader.hpp"
 
 #include <QElapsedTimer>

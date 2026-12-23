@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "worker/ScanTask.hpp"
 
+#include "db/Database.hpp"
 #include "library/FileIdentifier.hpp"
 #include "library/FolderScanner.hpp"
 #include "library/SourceFile.hpp"
