@@ -354,6 +354,75 @@ private slots:
         QVERIFY(!chosen[0][0].toBool());
     }
 
+    void failingCardHandsOverToTheProcessor_data()
+    {
+        QTest::addColumn<QByteArray>("node");
+        QTest::addColumn<bool>("playing"); // fails when the window changes size, not at the start
+        const QDir dri(QStringLiteral("/dev/dri"));
+        for (const QString& name : dri.entryList({QStringLiteral("renderD*")}, QDir::System))
+        {
+            QTest::newRow(qPrintable(name + u" at the start"))
+                << dri.filePath(name).toLocal8Bit() << false;
+            QTest::newRow(qPrintable(name + u" while playing"))
+                << dri.filePath(name).toLocal8Bit() << true;
+        }
+        if (dri.entryList({QStringLiteral("renderD*")}, QDir::System).isEmpty())
+        {
+            QTest::newRow("none") << QByteArray() << false;
+        }
+    }
+
+    // The card can be opened, but its pictures can't be shared with the window.
+    void failingCardHandsOverToTheProcessor()
+    {
+        QFETCH(QByteArray, node);
+        QFETCH(bool, playing);
+        if (node.isEmpty())
+        {
+            QSKIP("no graphics device");
+        }
+        qputenv("FEZBEKY_CARD_FAILS_AT", playing ? "2" : "1");
+        const auto restore = qScopeGuard(
+            []
+            {
+                qunsetenv("FEZBEKY_CARD_FAILS_AT");
+            });
+        player_->setRenderNode(node);
+        QSignalSpy chosen(player_.get(), &PlayerSupervisor::rendererChosen);
+        QSignalSpy failed(player_.get(), &PlayerSupervisor::failed);
+        QSignalSpy buffers(player_.get(), &PlayerSupervisor::bufferAdded);
+        QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
+        play(clip_);
+        QTRY_VERIFY(chosen.count() >= 1);
+        if (!chosen[0][0].toBool())
+        {
+            QSKIP(qPrintable(chosen[0][1].toString()));
+        }
+        if (playing)
+        {
+            QTRY_VERIFY(frames.count() > 10);
+            QCOMPARE(chosen.count(), 1);
+            player_->setVideoSize({200, 200});
+        }
+        QTRY_COMPARE(chosen.count(), 2);
+        QVERIFY(!chosen[1][0].toBool());
+        frames.clear();
+        QTRY_VERIFY(frames.count() > 20);
+        QVERIFY(buffers.last()[0].value<std::shared_ptr<VideoBuffer>>()->description.contains(
+            QStringLiteral("stride")));
+        QCOMPARE(failed.count(), 0);
+
+        // The next video doesn't try the card again.
+        player_->stop();
+        chosen.clear();
+        frames.clear();
+        play(clip_);
+        QTRY_VERIFY(frames.count() > 5);
+        QCOMPARE(chosen.count(), 1);
+        QVERIFY(!chosen[0][0].toBool());
+        QCOMPARE(failed.count(), 0);
+    }
+
     void decodesOnTheCard_data()
     {
         QTest::addColumn<QByteArray>("node");

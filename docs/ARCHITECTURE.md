@@ -58,8 +58,10 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - On the CPU path mpv leaves the black bars transparent, so the player makes them solid. Otherwise the desktop shows through, which flickered.
     - **Slow graphics cards.** If drawing takes more than 90% of the time between two frames, averaged over 25 frames of steady playback (`DrawingPace`), the player switches to the CPU path in the middle of the video and logs why. A GT 1030 with the nouveau driver needed 83 ms for a 720p frame and showed 12 of 25 frames per second.
       - The video track is turned off while mpv's renderer is replaced, and back on after. The sound plays on and the window keeps the last picture.
+      - The same switch happens if the card can be opened but then can't share its pictures with the window.
       - Later videos start on the CPU path, until the app is closed. Nothing is saved, so a new driver or card gets its chance at the next start.
       - `FEZBEKY_SLOW_CARD_MS=80` makes any card seem that slow, for tests.
+      - `FEZBEKY_CARD_FAILS_AT=1` makes any card seem unable to share its first set of buffers, for tests.
     - When playback stops, the log reports the video's frame rate and the rate shown, the drawing times and mpv's dropped frames. `PlaybackStats` counts only steady playback at normal speed, from 1 second after a pause or jump. It separates preparing a frame, waiting for the graphics card (with the time the card itself measured, if it can) and waiting for the window to hand back a buffer.
     - If the graphics card refuses to decode a video, mpv's warnings stay in the log, followed by a line that says the processor does it instead.
     - **Decoding and drawing open the graphics device separately.** The kernel numbers a card's memory per open file. With one file for both, Mesa's and Intel's drivers interfered: decoding failed after about ten pictures, and the player sometimes crashed.

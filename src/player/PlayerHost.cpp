@@ -213,15 +213,14 @@ void PlayerHost::watchRenderer()
         this);
 }
 
-void PlayerHost::switchToProcessor()
+void PlayerHost::switchToProcessor(const QString& reason)
 {
     if (!gpu_)
     {
         return;
     }
-    qInfo().noquote() << "The graphics card is too slow for this video, so the processor prepares "
-                         "the pictures from now on. Until now:"
-                      << stats_.text(videoRate_);
+    qInfo().noquote() << "The processor prepares the pictures from now on:" << reason
+                      << "- until now:" << stats_.text(videoRate_);
     // The video track has to be off while the renderer is replaced, or mpv ends a file without
     // sound. Not waiting for that here: mpv may need this thread for it, which freeing the
     // renderer allows for. The sound plays on meanwhile, and the window keeps the last picture
@@ -240,10 +239,9 @@ void PlayerHost::switchToProcessor()
     updateStats();
     watchRenderer();
     mpv_set_property_string(mpv_.get(), "vid", video.constData());
-    send(QStringLiteral("renderer"),
-         {{QStringLiteral("gpu"), false},
-          {QStringLiteral("tooSlow"), true},
-          {QStringLiteral("reason"), QStringLiteral("the graphics card is too slow")}});
+    send(QStringLiteral("renderer"), {{QStringLiteral("gpu"), false},
+                                      {QStringLiteral("cardUnusable"), true},
+                                      {QStringLiteral("reason"), reason}});
     size_ = QSize();
     applySize();
 }
@@ -301,12 +299,29 @@ void PlayerHost::applySize()
     {
         return;
     }
+    std::vector<FrameRenderer::BufferInfo> buffers;
+    try
+    {
+        if (gpu_ && ++bufferSets_ == failingBuffers_)
+        {
+            throw std::runtime_error("the graphics card fails for a test");
+        }
+        buffers = renderer_->resize(size);
+    }
+    catch (const std::exception& error)
+    {
+        if (!gpu_)
+        {
+            throw; // nothing left to try
+        }
+        switchToProcessor(QString::fromLocal8Bit(error.what())); // which comes back here
+        return;
+    }
     size_ = size;
     ++generation_;
     busy_.fill(false);
     blockedSince_ = -1;
     stats_.disturb(clock_.nsecsElapsed());
-    std::vector<FrameRenderer::BufferInfo> buffers = renderer_->resize(size);
     for (size_t i = 0; i < buffers.size(); ++i)
     {
         QCborMap message = buffers[i].description;
@@ -353,7 +368,13 @@ void PlayerHost::renderIfReady()
     }
     else if (gpu_ && pace_.tooSlow(drawing.prepareNs + drawing.finishNs, videoRate_))
     {
-        QMetaObject::invokeMethod(this, &PlayerHost::switchToProcessor, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            this,
+            [this]
+            {
+                switchToProcessor(QStringLiteral("the graphics card is too slow"));
+            },
+            Qt::QueuedConnection);
     }
     drawn_ = true;
     *free = true;

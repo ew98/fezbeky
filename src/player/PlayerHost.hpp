@@ -43,8 +43,9 @@ private:
     void startRenderer(const QCborMap& message);
     // Lets mpv tell when renderer_ has a frame to draw.
     void watchRenderer();
-    // The graphics card is too slow, so the processor prepares the pictures from now on.
-    void switchToProcessor();
+    // The graphics card can't do it, so the processor prepares the pictures from now on. reason:
+    // for the log.
+    void switchToProcessor(const QString& reason);
     // The new renderer has its first frame.
     void finishSwitch();
     bool reachedEnd() const;
@@ -93,6 +94,9 @@ private:
     DrawingPace pace_;
     // For tests: makes the graphics card seem to need this much longer for every frame.
     const int slowCardMs_ = qEnvironmentVariableIntValue("FEZBEKY_SLOW_CARD_MS");
+    // For tests: which set of buffers the graphics card seems unable to share, counted from 1.
+    const int failingBuffers_ = qEnvironmentVariableIntValue("FEZBEKY_CARD_FAILS_AT");
+    int bufferSets_ = 0;
     QTimer decodingTimer_;
     bool decodingExplained_ = false;
     QTimer statsTimer_;

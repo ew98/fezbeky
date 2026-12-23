@@ -25,7 +25,7 @@ void PlayerSupervisor::setRenderNode(const QByteArray& node)
     if (renderNode_ != node)
     {
         renderNode_ = node;
-        cardTooSlow_ = false;
+        cardUnusable_ = false;
         stop();
     }
 }
@@ -131,7 +131,7 @@ bool PlayerSupervisor::ensureRunning()
     sincePong_.start();
     watchdog_.start();
     channel_->send({{QStringLiteral("type"), QStringLiteral("start")},
-                    {QStringLiteral("renderNode"), cardTooSlow_ ? QByteArray() : renderNode_}});
+                    {QStringLiteral("renderNode"), cardUnusable_ ? QByteArray() : renderNode_}});
     setVideoSize(videoSize_);
     return true;
 }
@@ -164,7 +164,7 @@ void PlayerSupervisor::handle(const QCborMap& message,
     }
     else if (type == QLatin1String("renderer"))
     {
-        cardTooSlow_ = cardTooSlow_ || message[QStringLiteral("tooSlow")].toBool();
+        cardUnusable_ = cardUnusable_ || message[QStringLiteral("cardUnusable")].toBool();
         emit rendererChosen(message[QStringLiteral("gpu")].toBool(),
                             message[QStringLiteral("reason")].toString());
     }
