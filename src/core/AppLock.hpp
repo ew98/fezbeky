@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/UniqueFd.hpp"
+
 #include <filesystem>
 
 namespace fezbeky
@@ -13,14 +15,13 @@ class AppLock
 {
 public:
     explicit AppLock(const std::filesystem::path& file);
-    ~AppLock();
     AppLock(const AppLock&) = delete;
     AppLock& operator=(const AppLock&) = delete;
 
     bool isHeld() const;
 
 private:
-    int fd_ = -1;
+    UniqueFd fd_; // closing it releases the lock
     bool held_ = false;
 };
 

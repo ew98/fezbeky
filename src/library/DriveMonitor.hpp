@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/UniqueFd.hpp"
+
 #include <QObject>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -18,14 +20,13 @@ class DriveMonitor : public QObject
 
 public:
     explicit DriveMonitor(QObject* parent = nullptr);
-    ~DriveMonitor() override;
 
 signals:
     // Sent once things have been quiet for a second.
     void mountsChanged();
 
 private:
-    int fd_ = -1;
+    UniqueFd fd_; // before notifier_, which must stop watching it before it is closed
     std::unique_ptr<QSocketNotifier> notifier_;
     QTimer settle_;
 };

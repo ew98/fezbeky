@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ipc/UniqueFd.hpp"
+#include "core/UniqueFd.hpp"
 
 #include <QCborMap>
 #include <QObject>

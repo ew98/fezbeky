@@ -20,8 +20,9 @@ add_library(fezbeky_core STATIC
     core/NetworkGuard.cpp core/NetworkGuard.hpp
     core/PictureStrip.cpp core/PictureStrip.hpp
     core/QuitSignals.cpp core/QuitSignals.hpp
+    core/UniqueFd.hpp
     core/VideoProperties.hpp
-    ipc/MessageChannel.cpp ipc/MessageChannel.hpp ipc/UniqueFd.hpp)
+    ipc/MessageChannel.cpp ipc/MessageChannel.hpp)
 target_include_directories(fezbeky_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(fezbeky_core PUBLIC Qt6::Core)
 
