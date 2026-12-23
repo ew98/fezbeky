@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "catalog/LibraryWriter.hpp"
 #include "core/AppSettings.hpp"
 #include "index/WorkerSupervisor.hpp"
 #include "library/DriveMonitor.hpp"
-#include "ui/LibraryWriter.hpp"
 
 #include <QObject>
 #include <QTemporaryFile>
@@ -13,7 +13,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
-#include <QtQml/qqmlregistration.h>
 
 #include <memory>
 
@@ -26,8 +25,6 @@ namespace fezbeky
 class LibraryService : public QObject
 {
     Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("Provided by the app")
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(QStringList unreachable READ unreachable NOTIFY unreachableChanged)

@@ -65,9 +65,16 @@ set_target_properties(fezbeky-worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
 
 add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.hpp
-    index/WorkerProtocol.hpp ui/LibraryWriter.cpp ui/LibraryWriter.hpp
-    ui/LibrarySnapshot.hpp)
+    index/WorkerProtocol.hpp)
 target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library)
+
+# The app's record of the videos and their tags, kept in step with the video folders.
+add_library(fezbeky_catalog STATIC
+    catalog/LibraryService.cpp catalog/LibraryService.hpp
+    catalog/LibraryWriter.cpp catalog/LibraryWriter.hpp
+    catalog/LibrarySnapshot.hpp)
+target_link_libraries(fezbeky_catalog PUBLIC fezbeky_worker_client)
+qt_extract_metatypes(fezbeky_catalog)
 
 # The UI's side of the player. It must not link libmpv.
 add_library(fezbeky_player_client STATIC
@@ -95,7 +102,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
         ui/qml/icons/strip.svg ui/qml/icons/category.svg ui/qml/icons/tag.svg
     SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/VideoItem.cpp ui/VideoItem.hpp
-        ui/QmlTypes.hpp ui/LibraryService.cpp ui/LibraryService.hpp
+        ui/QmlTypes.hpp
         ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
         ui/StripComparer.cpp ui/StripComparer.hpp
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp
@@ -115,7 +122,7 @@ file(RELATIVE_PATH WORKER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/${PROJECT_NAME}/fezbeky-worker")
 target_compile_definitions(fezbeky PRIVATE PLAYER_PATH="${PLAYER_PATH}" WORKER_PATH="${WORKER_PATH}")
 add_dependencies(fezbeky fezbeky-worker)
-target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_worker_client
+target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
 
 install(TARGETS fezbeky RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

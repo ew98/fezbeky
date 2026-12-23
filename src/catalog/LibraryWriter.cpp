@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LibraryWriter.hpp"
+#include "catalog/LibraryWriter.hpp"
 
 #include "core/NaturalOrder.hpp"
 #include "db/DerivedStore.hpp"

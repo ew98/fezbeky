@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
-#include "ui/LibraryService.hpp"
 #include "ui/LicenceNotices.hpp"
 #include "ui/LogFolder.hpp"
 #include "ui/PathCompleter.hpp"

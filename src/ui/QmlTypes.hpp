@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
 
 #include <QtQml/qqmlregistration.h>
@@ -15,6 +16,14 @@ struct AppSettingsForQml
     Q_GADGET
     QML_FOREIGN(fezbeky::AppSettings)
     QML_NAMED_ELEMENT(AppSettings)
+    QML_UNCREATABLE("Provided by the app")
+};
+
+struct LibraryServiceForQml
+{
+    Q_GADGET
+    QML_FOREIGN(fezbeky::LibraryService)
+    QML_NAMED_ELEMENT(LibraryService)
     QML_UNCREATABLE("Provided by the app")
 };
 

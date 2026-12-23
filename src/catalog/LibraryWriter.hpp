@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "catalog/LibrarySnapshot.hpp"
 #include "db/LibraryStore.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "library/VolumeResolver.hpp"
-#include "ui/LibrarySnapshot.hpp"
 
 #include <QHash>
 #include <QObject>

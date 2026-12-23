@@ -172,9 +172,10 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
 - `decoder/`: `VideoReader` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 22).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
+- `catalog/`: the app's record of the videos and their tags. `LibraryService` keeps it in step with the video folders, `LibraryWriter` owns `library.db` on a thread of its own, and `LibrarySnapshot` is what the library held at one moment, for the screens.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
-- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `LibrarySnapshot` (what the library held at one moment, for the screens), `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `VideoTrash`, `LogFolder`, `CommandLine`, and `QmlTypes.hpp`, which names classes from the other folders for QML. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `VideoTrash`, `LogFolder`, `CommandLine`, and `QmlTypes.hpp`, which names classes from the other folders for QML. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
 
 ## Database: three SQLite files in WAL mode
 

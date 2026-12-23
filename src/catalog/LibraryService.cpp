@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/LibraryService.hpp"
+#include "catalog/LibraryService.hpp"
 
 #include "core/PictureStrip.hpp"
 #include "db/UserDataBackup.hpp"

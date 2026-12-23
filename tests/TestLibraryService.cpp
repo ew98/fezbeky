@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "TreeSnapshot.hpp"
+#include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
 #include "ui/LibraryModel.hpp"
-#include "ui/LibraryService.hpp"
 #include "ui/PosterProvider.hpp"
 
 #include <QProcess>

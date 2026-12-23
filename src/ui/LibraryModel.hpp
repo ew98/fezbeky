@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
-#include "ui/LibrarySnapshot.hpp"
+#include "catalog/LibrarySnapshot.hpp"
 
 #include <QAbstractListModel>
 #include <QSet>

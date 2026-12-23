@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "catalog/LibraryService.hpp"
 #include "core/AppInfo.hpp"
 #include "core/AppLock.hpp"
 #include "core/AppLog.hpp"
@@ -13,7 +14,6 @@
 #include "ui/CursorTheme.hpp"
 #include "ui/DuplicateFinder.hpp"
 #include "ui/LibraryModel.hpp"
-#include "ui/LibraryService.hpp"
 #include "ui/LicenceNotices.hpp"
 #include "ui/LogFolder.hpp"
 #include "ui/PlayerController.hpp"
