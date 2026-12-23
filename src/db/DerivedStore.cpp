@@ -9,7 +9,7 @@ namespace fezbeky
 namespace
 {
 
-const char* const kSchemaV1 = R"sql(
+const char* const kSchema = R"sql(
 CREATE TABLE stage_run (
     video_id INTEGER NOT NULL,
     stage TEXT NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE stage_run (
     source_mtime INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (video_id, stage)
 );
-CREATE TABLE media_info (
+CREATE TABLE video_properties (
     video_id INTEGER PRIMARY KEY,
     duration_ms INTEGER NOT NULL,
     width INTEGER NOT NULL,
@@ -53,7 +53,12 @@ DerivedStore::DerivedStore(const std::filesystem::path& file, Mode mode)
         return;
     }
     db_.emplace(file, Database::Mode::ReadWrite);
-    const int version = db_->userVersion();
+    int version = db_->userVersion();
+    if (version == 1)
+    {
+        renamePropertiesTable();
+        version = kSchemaVersion;
+    }
     const std::string setRevision = "PRAGMA application_id = " + std::to_string(kIndexerRevision);
     if (version == kSchemaVersion)
     {
@@ -72,12 +77,23 @@ DerivedStore::DerivedStore(const std::filesystem::path& file, Mode mode)
         }
         return;
     }
-    // Derived data is rebuilt rather than migrated.
+    // Made by another version of the app, or new. Derived data can be made again.
     Transaction transaction(*db_);
-    db_->exec("DROP TABLE IF EXISTS stage_run; DROP TABLE IF EXISTS media_info;");
-    db_->exec(kSchemaV1);
+    db_->exec("DROP TABLE IF EXISTS stage_run; DROP TABLE IF EXISTS media_info; "
+              "DROP TABLE IF EXISTS video_properties;");
+    db_->exec(kSchema);
     db_->setUserVersion(kSchemaVersion);
     db_->exec(setRevision.c_str());
+    transaction.commit();
+}
+
+void DerivedStore::renamePropertiesTable()
+{
+    Transaction transaction(*db_);
+    // One is left over if an older version of the app was used again after this one.
+    db_->exec("DROP TABLE IF EXISTS video_properties; "
+              "ALTER TABLE media_info RENAME TO video_properties");
+    db_->setUserVersion(2);
     transaction.commit();
 }
 
@@ -150,8 +166,8 @@ void DerivedStore::keepOnly(const QSet<std::int64_t>& videoIds)
 {
     std::vector<std::int64_t> gone;
     {
-        Statement known =
-            db_->prepare("SELECT video_id FROM stage_run UNION SELECT video_id FROM media_info");
+        Statement known = db_->prepare(
+            "SELECT video_id FROM stage_run UNION SELECT video_id FROM video_properties");
         while (known.step())
         {
             if (!videoIds.contains(known.integer(0)))
@@ -166,7 +182,7 @@ void DerivedStore::keepOnly(const QSet<std::int64_t>& videoIds)
     }
     Transaction transaction(*db_);
     for (const char* sql : {"DELETE FROM stage_run WHERE video_id = ?1",
-                            "DELETE FROM media_info WHERE video_id = ?1"})
+                            "DELETE FROM video_properties WHERE video_id = ?1"})
     {
         for (const std::int64_t id : gone)
         {
@@ -179,10 +195,10 @@ void DerivedStore::keepOnly(const QSet<std::int64_t>& videoIds)
 
 void DerivedStore::saveVideoProperties(std::int64_t videoId, const VideoProperties& info)
 {
-    Statement save = db_->prepare(
-        "INSERT OR REPLACE INTO media_info (video_id, duration_ms, width, height, video_codec, "
-        "audio_codec, container, bit_rate, title, creation_time) "
-        "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)");
+    Statement save = db_->prepare("INSERT OR REPLACE INTO video_properties (video_id, duration_ms, "
+                                  "width, height, video_codec, "
+                                  "audio_codec, container, bit_rate, title, creation_time) "
+                                  "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)");
     save.bind(1, videoId).bind(2, info.durationMs).bind(3, info.width).bind(4, info.height);
     save.bind(5, info.videoCodec).bind(6, info.audioCodec).bind(7, info.container);
     save.bind(8, info.bitRate).bind(9, info.title).bind(10, info.creationTime);
@@ -198,7 +214,7 @@ QHash<std::int64_t, VideoProperties> DerivedStore::videoProperties()
     }
     Statement query = db_->prepare(
         "SELECT video_id, duration_ms, width, height, video_codec, audio_codec, container, "
-        "bit_rate, title, creation_time FROM media_info");
+        "bit_rate, title, creation_time FROM video_properties");
     while (query.step())
     {
         VideoProperties info;

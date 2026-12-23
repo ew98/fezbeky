@@ -21,7 +21,7 @@ namespace fezbeky
 class DerivedStore
 {
 public:
-    static constexpr int kSchemaVersion = 1;
+    static constexpr int kSchemaVersion = 2;
     static constexpr int kMaxCrashes = 3;
     // Raise this when the indexer learns to read files it used to fail or crash on: everything
     // that didn't work is then tried again. Kept in the file as SQLite's application_id.
@@ -60,6 +60,9 @@ public:
     QHash<std::int64_t, VideoProperties> videoProperties();
 
 private:
+    // Version 1 called the table media_info. Renaming it keeps everything already indexed.
+    void renamePropertiesTable();
+
     std::optional<Database> db_;
 };
 

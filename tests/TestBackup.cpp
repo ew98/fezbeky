@@ -213,6 +213,23 @@ private slots:
         QCOMPARE(extra.integer(0), 0);
     }
 
+    // After an update, a backup can be made before the worker has renamed the table.
+    void backsUpDerivedDataOfVersion1()
+    {
+        {
+            Database derived(old_.data() / "derived.db", Database::Mode::ReadWrite);
+            derived.exec("ALTER TABLE video_properties RENAME TO media_info");
+            derived.setUserVersion(1);
+        }
+        const Run full = fezbeky(old_, {QStringLiteral("--backup"), QStringLiteral("-")});
+        QVERIFY2(full.code == 0, qPrintable(full.messages));
+        Machine fresh;
+        QCOMPARE(fezbeky(fresh, {QStringLiteral("--restore"), QStringLiteral("-")}, full.out).code,
+                 0);
+        DerivedStore derived(fresh.data() / "derived.db", DerivedStore::Mode::Reader);
+        QCOMPARE(derived.videoProperties().value(taggedVideo_).durationMs, 61000);
+    }
+
     void keepsWhatItReplaces()
     {
         Machine machine;

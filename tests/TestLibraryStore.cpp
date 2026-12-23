@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "db/DerivedStore.hpp"
 #include "db/LibraryStore.hpp"
 
 #include <QTemporaryDir>
@@ -392,6 +393,47 @@ private slots:
         }
         QCOMPARE(store.videoLabels().value(tagged).size(), 1);
         QCOMPARE(store.roots().size(), 1u);
+    }
+
+    // Version 1 of derived.db called the table media_info. Nothing may have to be indexed again.
+    void derivedDataSurvivesTheRenamedTable()
+    {
+        const std::filesystem::path file =
+            dir_.filePath(QStringLiteral("derived-v1.db")).toStdString();
+        {
+            DerivedStore store(file, DerivedStore::Mode::Writer);
+            VideoProperties properties;
+            properties.durationMs = 61000;
+            properties.title = QStringLiteral("Beach");
+            store.saveVideoProperties(7, properties);
+            store.startStage(7, QStringLiteral("poster"), 5);
+            store.finishStage(7, QStringLiteral("poster"), true, {});
+        }
+        const auto toVersion1 = [&file](const char* sql)
+        {
+            Database db(file, Database::Mode::ReadWrite);
+            db.exec(sql);
+            db.setUserVersion(1);
+        };
+        const auto check = [&file]
+        {
+            // Until the worker has opened it, the window finds nothing, and doesn't fail.
+            QVERIFY(DerivedStore(file, DerivedStore::Mode::Reader).videoProperties().isEmpty());
+            {
+                DerivedStore store(file, DerivedStore::Mode::Writer);
+            }
+            DerivedStore store(file, DerivedStore::Mode::Reader);
+            QCOMPARE(store.videoProperties().size(), 1);
+            QCOMPARE(store.videoProperties().value(7).durationMs, 61000);
+            QCOMPARE(store.videoProperties().value(7).title, QStringLiteral("Beach"));
+            QCOMPARE(store.stage(7, QStringLiteral("poster"))->state, QStringLiteral("done"));
+        };
+        toVersion1("ALTER TABLE video_properties RENAME TO media_info");
+        check();
+        // Again, with a table left over from using this version, an older one, and this one.
+        toVersion1("ALTER TABLE video_properties RENAME TO media_info;"
+                   "CREATE TABLE video_properties (video_id INTEGER PRIMARY KEY)");
+        check();
     }
 };
 

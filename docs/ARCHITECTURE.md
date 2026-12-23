@@ -191,13 +191,13 @@ Each file has exactly one writing process. The worker reports the files it finds
 
 **`derived.db` (written by the worker; can always be rebuilt)**
 - `stage_run(video_id, stage, state, attempts, crashes, error, source_mtime)`
-- `media_info(video_id, duration_ms, width, height, video_codec, audio_codec, container, bit_rate, title, creation_time)`
+- `video_properties(video_id, duration_ms, width, height, video_codec, audio_codec, container, bit_rate, title, creation_time)`
 
 **`comparisons.db` (written by the search for duplicates in the UI process; can always be rebuilt)**
 - `file_digest(path, size, mtime_ns, digest)`
 - `compared(part_id, part_strip, whole_id, whole_strip, revision, percent)`; `revision` is `StripComparer::kRevision`.
 
-**Schema changes:** a `library.db` from a newer version is refused, not altered. `derived.db` is rebuilt instead of migrated. The schema hasn't changed yet; the first migration must back up `library.db` before it starts.
+**Schema changes:** a `library.db` from a newer version is refused, not altered. `derived.db` is rebuilt instead of migrated, except from version 1, whose table `media_info` is renamed to `video_properties` so that nothing is indexed again. Backup files still call their copy `backup_media_info`. The schema of `library.db` hasn't changed yet; its first migration must back it up before it starts.
 
 ## Indexing (per video, per stage)
 

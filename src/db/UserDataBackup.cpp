@@ -22,7 +22,8 @@ namespace fezbeky
 namespace
 {
 
-// Tables that only exist in a backup file, never in library.db.
+// Tables that only exist in a backup file, never in library.db. Their names are part of the backup
+// format: backup_media_info holds what derived.db calls video_properties.
 const char* const kExtraTables[] = {"backup_info", "backup_media_info", "backup_stage_run",
                                     "backup_thumbnail", "backup_strip"};
 
@@ -139,8 +140,13 @@ UserDataBackup::Summary UserDataBackup::create(const std::filesystem::path& out,
         {
             backup.exec(
                 ("ATTACH DATABASE " + Files::quoted(paths_.derivedDb) + " AS derived").c_str());
-            backup.exec("CREATE TABLE backup_media_info AS SELECT * FROM derived.media_info;"
-                        "CREATE TABLE backup_stage_run AS SELECT * FROM derived.stage_run");
+            // The worker may not have opened the file since the app was updated.
+            const bool before2 = Info::count(backup, "PRAGMA derived.user_version") < 2;
+            backup.exec(before2
+                            ? "CREATE TABLE backup_media_info AS SELECT * FROM derived.media_info"
+                            : "CREATE TABLE backup_media_info AS "
+                              "SELECT * FROM derived.video_properties");
+            backup.exec("CREATE TABLE backup_stage_run AS SELECT * FROM derived.stage_run");
             backup.exec(
                 "CREATE TABLE backup_thumbnail (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL);"
                 "CREATE TABLE backup_strip (video_id INTEGER PRIMARY KEY, data BLOB NOT NULL)");
@@ -352,7 +358,7 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
             }
             Database derived(paths_.derivedDb, Database::Mode::ReadWrite);
             derived.exec(("ATTACH DATABASE " + Files::quoted(backup) + " AS backup").c_str());
-            derived.exec("INSERT INTO media_info SELECT * FROM backup.backup_media_info;"
+            derived.exec("INSERT INTO video_properties SELECT * FROM backup.backup_media_info;"
                          "INSERT INTO stage_run SELECT * FROM backup.backup_stage_run;"
                          "UPDATE stage_run SET state = 'pending', attempts = 0, crashes = 0 WHERE "
                          "state != 'done'");
