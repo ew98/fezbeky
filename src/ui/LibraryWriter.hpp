@@ -4,6 +4,7 @@
 #include "db/LibraryStore.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "library/VolumeResolver.hpp"
+#include "ui/LibrarySnapshot.hpp"
 
 #include <QHash>
 #include <QObject>
@@ -24,39 +25,6 @@ struct ScanPlan
     std::int64_t volumeId = 0;
     std::filesystem::path mountPoint;
     std::filesystem::path folder;
-};
-
-struct TileData
-{
-    std::int64_t id = 0;
-    QString title;
-    QString folder;             // for display and grouping
-    std::filesystem::path path; // empty unless state is Present
-    LocationState state = LocationState::Present;
-    std::int64_t durationMs = 0;
-    int width = 0;
-    int height = 0;
-    bool hasPoster = false;
-    std::int64_t addedAt = 0;
-    std::int64_t positionMs = 0;
-    QList<std::int64_t> labelIds;
-};
-
-struct LabelData
-{
-    std::int64_t id = 0;
-    LabelRecord::Kind kind = LabelRecord::Kind::Tag;
-    QString name;
-    int count = 0;
-};
-
-struct LibrarySnapshot
-{
-    // Changes when the library is replaced by a restore, after which a video number can mean
-    // another video, so the window mustn't reuse posters it loaded before.
-    int generation = 0;
-    std::vector<TileData> videos;
-    std::vector<LabelData> labels;
 };
 
 // Owns library.db and runs on the UI process's library thread, so the window never waits for

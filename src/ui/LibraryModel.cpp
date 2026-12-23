@@ -293,18 +293,17 @@ void LibraryModel::rebuild()
         return;
     }
     const auto& videos = snapshot_->videos;
-    const LabelRecord::Kind groupKind =
-        groupBy_ == u"category" ? LabelRecord::Kind::Category : LabelRecord::Kind::Tag;
+    const LabelKind groupKind = groupBy_ == u"category" ? LabelKind::Category : LabelKind::Tag;
     const bool browsingHidden = hidden_.contains(filterLabel_);
     QSet<std::int64_t> categories;
     std::vector<const LabelData*> groupLabels;
     for (const LabelData& label : snapshot_->labels)
     {
-        if (label.kind == LabelRecord::Kind::Tag)
+        if (label.kind == LabelKind::Tag)
         {
             names.tags.insert(label.id, label.name);
         }
-        if (label.kind == LabelRecord::Kind::Category)
+        if (label.kind == LabelKind::Category)
         {
             names.categories.insert(label.id, label.name);
             categories.insert(label.id);

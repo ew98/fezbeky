@@ -402,7 +402,7 @@ void LibraryWriter::createLabel(int kind, const QString& name, const QList<std::
     withStore(
         [&](LibraryStore& store)
         {
-            const std::int64_t id = store.createLabel(static_cast<LabelRecord::Kind>(kind), name);
+            const std::int64_t id = store.createLabel(static_cast<LabelKind>(kind), name);
             if (!videoIds.isEmpty())
             {
                 store.setLabel(videoIds, id, true);

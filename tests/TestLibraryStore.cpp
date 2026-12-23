@@ -47,7 +47,7 @@ private:
 
     std::int64_t tag(const char* name)
     {
-        return store_->createLabel(LabelRecord::Kind::Tag, QString::fromUtf8(name));
+        return store_->createLabel(LabelKind::Tag, QString::fromUtf8(name));
     }
 
     QList<std::int64_t> labelsOf(std::int64_t video)
@@ -317,8 +317,7 @@ private slots:
     void labelNamesIgnoreCase()
     {
         QCOMPARE(tag("Beach"), tag("bEACH"));
-        QVERIFY(store_->createLabel(LabelRecord::Kind::Category, QStringLiteral("beach")) !=
-                tag("beach"));
+        QVERIFY(store_->createLabel(LabelKind::Category, QStringLiteral("beach")) != tag("beach"));
     }
 
     void labelCountsOnlyVideosWithAPlace()
@@ -372,8 +371,7 @@ private slots:
                          ScanEntry{"ed/Videos/b.mp4", 20, 1, "B", false}});
         store.finishScan(oldDisk, "ed/Videos", scan);
         const std::int64_t tagged = store.videos().front().id;
-        store.setLabel({tagged}, store.createLabel(LabelRecord::Kind::Tag, QStringLiteral("t")),
-                       true);
+        store.setLabel({tagged}, store.createLabel(LabelKind::Tag, QStringLiteral("t")), true);
 
         const std::int64_t newDisk =
             store.volumeId(QStringLiteral("uuid:new"), QStringLiteral("new"));

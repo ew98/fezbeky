@@ -15,6 +15,8 @@ add_library(fezbeky_core STATIC
     core/CrashHandler.cpp core/CrashHandler.hpp
     core/SessionMark.hpp
     core/AppLock.cpp core/AppLock.hpp
+    core/LabelKind.hpp
+    core/LocationState.hpp
     core/LowPriority.hpp
     core/NaturalOrder.cpp core/NaturalOrder.hpp
     core/NetworkGuard.cpp core/NetworkGuard.hpp
@@ -59,7 +61,8 @@ set_target_properties(fezbeky-worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
 
 add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.hpp
-    index/WorkerProtocol.hpp ui/LibraryWriter.cpp ui/LibraryWriter.hpp)
+    index/WorkerProtocol.hpp ui/LibraryWriter.cpp ui/LibraryWriter.hpp
+    ui/LibrarySnapshot.hpp)
 target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library)
 
 # The UI's side of the player. It must not link libmpv.

@@ -98,7 +98,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 {
                     labels_.append(QVariantMap{
                         {QStringLiteral("id"), static_cast<qint64>(label.id)},
-                        {QStringLiteral("kind"), label.kind == LabelRecord::Kind::Category ? 1 : 0},
+                        {QStringLiteral("kind"), label.kind == LabelKind::Category ? 1 : 0},
                         {QStringLiteral("name"), label.name},
                         {QStringLiteral("count"), label.count}});
                 }

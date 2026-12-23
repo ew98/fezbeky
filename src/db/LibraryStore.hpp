@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/LabelKind.hpp"
+#include "core/LocationState.hpp"
 #include "db/Database.hpp"
 
 #include <QByteArray>
@@ -28,13 +30,6 @@ struct ScanEntry
     bool settling = false;
 };
 
-enum class LocationState
-{
-    Present,
-    Offline, // its drive is not mounted
-    NotFound // its drive is here, but its video folder isn't: renamed or moved, or not yet
-};
-
 struct VideoRecord
 {
     std::int64_t id = 0;
@@ -56,14 +51,8 @@ struct CopyRecord
 
 struct LabelRecord
 {
-    enum class Kind
-    {
-        Tag,
-        Category
-    };
-
     std::int64_t id = 0;
-    Kind kind = Kind::Tag;
+    LabelKind kind = LabelKind::Tag;
     QString name;
     QString color;
     int count = 0;
@@ -135,7 +124,7 @@ public:
     QHash<std::int64_t, QList<std::int64_t>> videoLabels();
 
     // Returns the existing label if one of that kind already has this name, ignoring case.
-    std::int64_t createLabel(LabelRecord::Kind kind, const QString& name);
+    std::int64_t createLabel(LabelKind kind, const QString& name);
     void renameLabel(std::int64_t labelId, const QString& name);
     void deleteLabel(std::int64_t labelId);
     void setLabel(const QList<std::int64_t>& videoIds, std::int64_t labelId, bool on);

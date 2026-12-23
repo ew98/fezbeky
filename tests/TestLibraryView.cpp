@@ -188,8 +188,7 @@ private:
                     {
                         for (const LabelData& known : snapshot.labels)
                         {
-                            expected +=
-                                known.id == label && known.kind == LabelRecord::Kind::Category;
+                            expected += known.id == label && known.kind == LabelKind::Category;
                         }
                     }
                 }
@@ -246,9 +245,9 @@ private slots:
             }
             snapshot->videos.push_back(tile);
         }
-        snapshot->labels = {{1, LabelRecord::Kind::Category, QStringLiteral("Travel"), 1},
-                            {2, LabelRecord::Kind::Tag, QStringLiteral("beach"), 1},
-                            {3, LabelRecord::Kind::Tag, QStringLiteral("sunset"), 1}};
+        snapshot->labels = {{1, LabelKind::Category, QStringLiteral("Travel"), 1},
+                            {2, LabelKind::Tag, QStringLiteral("beach"), 1},
+                            {3, LabelKind::Tag, QStringLiteral("sunset"), 1}};
         model_->setSnapshot(snapshot);
         snapshot_ = snapshot;
 
@@ -398,8 +397,8 @@ private slots:
     void groupedBadgesFollowEachEdit()
     {
         auto snapshot = std::make_shared<LibrarySnapshot>(*snapshot_);
-        snapshot->labels.push_back({4, LabelRecord::Kind::Category, QStringLiteral("Family"), 3});
-        snapshot->labels.push_back({5, LabelRecord::Kind::Category, QStringLiteral("Pets"), 0});
+        snapshot->labels.push_back({4, LabelKind::Category, QStringLiteral("Family"), 3});
+        snapshot->labels.push_back({5, LabelKind::Category, QStringLiteral("Pets"), 0});
         for (const int i : {5, 6, 7})
         {
             snapshot->videos[static_cast<std::size_t>(i - 1)].labelIds = {4};

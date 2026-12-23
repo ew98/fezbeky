@@ -97,11 +97,10 @@ private slots:
                 taggedVideo_ = video.id;
             }
         }
-        store.setLabel({taggedVideo_},
-                       store.createLabel(LabelRecord::Kind::Tag, QStringLiteral("beach")), true);
-        store.setLabel({taggedVideo_},
-                       store.createLabel(LabelRecord::Kind::Category, QStringLiteral("Travel")),
+        store.setLabel({taggedVideo_}, store.createLabel(LabelKind::Tag, QStringLiteral("beach")),
                        true);
+        store.setLabel({taggedVideo_},
+                       store.createLabel(LabelKind::Category, QStringLiteral("Travel")), true);
         store.savePosition(taggedVideo_, 42000);
 
         DerivedStore derived(old_.data() / "derived.db", DerivedStore::Mode::Writer);

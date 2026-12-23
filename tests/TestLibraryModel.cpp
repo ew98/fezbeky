@@ -40,9 +40,9 @@ private:
         add(3, "beach day", "Disk/Holiday", {kTravel, kFamily, kBeach});
         add(4, "Alps", "Disk/Holiday", {kTravel});
         add(5, "fog", "Disk/Old", {});
-        snapshot->labels = {{kTravel, LabelRecord::Kind::Category, QStringLiteral("Travel"), 2},
-                            {kFamily, LabelRecord::Kind::Category, QStringLiteral("Family"), 1},
-                            {kBeach, LabelRecord::Kind::Tag, QStringLiteral("beach"), 1}};
+        snapshot->labels = {{kTravel, LabelKind::Category, QStringLiteral("Travel"), 2},
+                            {kFamily, LabelKind::Category, QStringLiteral("Family"), 1},
+                            {kBeach, LabelKind::Tag, QStringLiteral("beach"), 1}};
         return snapshot;
     }
 

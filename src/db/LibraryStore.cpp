@@ -576,8 +576,7 @@ std::vector<LabelRecord> LibraryStore::labels()
     {
         LabelRecord label;
         label.id = query.integer(0);
-        label.kind =
-            query.text(1) == u"category" ? LabelRecord::Kind::Category : LabelRecord::Kind::Tag;
+        label.kind = query.text(1) == u"category" ? LabelKind::Category : LabelKind::Tag;
         label.name = query.text(2);
         label.color = query.text(3);
         label.count = static_cast<int>(query.integer(4));
@@ -598,7 +597,7 @@ QHash<std::int64_t, QList<std::int64_t>> LibraryStore::videoLabels()
     return result;
 }
 
-std::int64_t LibraryStore::createLabel(LabelRecord::Kind kind, const QString& name)
+std::int64_t LibraryStore::createLabel(LabelKind kind, const QString& name)
 {
     const QString trimmed = name.simplified();
     if (trimmed.isEmpty())
@@ -606,7 +605,7 @@ std::int64_t LibraryStore::createLabel(LabelRecord::Kind kind, const QString& na
         throw DatabaseError("A label needs a name");
     }
     const QString kindText =
-        kind == LabelRecord::Kind::Category ? QStringLiteral("category") : QStringLiteral("tag");
+        kind == LabelKind::Category ? QStringLiteral("category") : QStringLiteral("tag");
     Statement find = db_.prepare("SELECT id FROM label WHERE kind = ?1 AND name_folded = ?2");
     find.bind(1, kindText).bind(2, trimmed.toCaseFolded());
     if (find.step())

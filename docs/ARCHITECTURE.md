@@ -166,7 +166,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Modules (`src/`)
 
-- `core/`: `PictureStrip` (the strip's file format), `VideoProperties` (the basic facts about a video), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 22), `NetworkGuard`, `NaturalOrder`, `QuitSignals`, `UniqueFd` (owns an open file and closes it).
+- `core/`: `PictureStrip` (the strip's file format), `VideoProperties` (the basic facts about a video), `LocationState` (whether its file can be reached), `LabelKind` (tag or category), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 22), `NetworkGuard`, `NaturalOrder`, `QuitSignals`, `UniqueFd` (owns an open file and closes it).
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 12).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
@@ -174,7 +174,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).
-- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `VideoTrash`, `LogFolder`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `LibraryService`, `LibraryWriter`, `LibrarySnapshot` (what the library held at one moment, for the screens), `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `StripComparer`, `FileTrash`, `VideoTrash`, `LogFolder`, `AppSettings`, `CommandLine`. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
 
 ## Database: three SQLite files in WAL mode
 
