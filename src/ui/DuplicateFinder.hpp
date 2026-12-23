@@ -2,28 +2,18 @@
 #pragma once
 
 #include "catalog/LibraryService.hpp"
-#include "db/ComparisonStore.hpp"
 #include "duplicates/DuplicateGrouping.hpp"
-#include "duplicates/StripComparer.hpp"
-#include "library/DuplicateChecker.hpp"
+#include "duplicates/DuplicateSearch.hpp"
 #include "trash/FileTrash.hpp"
 #include "trash/TrashMover.hpp"
 
-#include <QElapsedTimer>
-#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QSet>
-#include <QThreadPool>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-#include <atomic>
-#include <future>
-#include <map>
 #include <memory>
-#include <optional>
-#include <utility>
 #include <vector>
 
 namespace fezbeky
@@ -52,7 +42,7 @@ class DuplicateFinder : public QObject
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
 
 public:
-    static constexpr int kLeastAlike = 30;
+    static constexpr int kLeastAlike = DuplicateSearch::kLeastAlike;
 
     enum class State
     {
@@ -65,7 +55,6 @@ public:
     // trash: how files are moved; the finder takes it over. saved: where results are kept.
     DuplicateFinder(LibraryService* library, std::unique_ptr<FileTrash> trash,
                     std::filesystem::path saved, QObject* parent = nullptr);
-    ~DuplicateFinder() override;
 
     State state() const;
     double progress() const;
@@ -113,25 +102,7 @@ signals:
     void playRequested(const std::filesystem::path& file, std::int64_t videoId);
 
 private:
-    struct Found
-    {
-        DuplicateChecker::Result files;
-        // Percent, from kLeastAlike. Below 0 if it can't be told, see StripComparer::percent.
-        DuplicateGrouping::Percentages alike;
-        int notCompared = 0; // videos without usable pictures
-        bool lookFailed = false;
-    };
-
-    void check(const std::vector<DuplicateChecker::Group>& candidates);
-    // These run on the pool's thread.
-    void compare(Found& found, const QHash<std::int64_t, std::int64_t>& durations);
-    std::optional<std::vector<QByteArray>> look(const std::filesystem::path& file,
-                                                const std::vector<std::int64_t>& timesMs);
-    void report(double progress, const QString& step);
-    void waitWhilePaused() const;
-    std::int64_t stripTime(std::int64_t videoId) const;
-
-    void show(const Found& found);
+    void show(const DuplicateResults& found);
     // Forgets what was found, and drops what a search still running finds.
     void discard();
     void clearResults();
@@ -148,26 +119,13 @@ private:
     LibraryService* library_;
     std::unique_ptr<FileTrash> trash_;
     TrashMover mover_; // after trash_, which it uses
-    QThreadPool pool_;
-    std::atomic<bool> cancel_{false};
-    std::atomic<bool> paused_{false};
-    std::filesystem::path saved_;
-    // Used only by the pool's one thread, and kept to make searching again quick.
-    std::optional<ComparisonStore> store_;
-    std::map<std::pair<std::int64_t, qint64>, std::optional<StripComparer::Video>> videos_;
-    std::map<ComparisonStore::Pair, int> compared_;
-    QElapsedTimer sinceReport_;
-
-    // The question the pool's thread is waiting on.
-    std::shared_ptr<std::promise<std::optional<std::vector<QByteArray>>>> answer_;
-    std::int64_t lookJob_ = 0;
+    DuplicateSearch search_;
 
     State state_ = State::Idle;
     double progress_ = 0;
     QString step_;
     int alike_ = 80;
     bool searched_ = false;
-    bool checkingFolders_ = false; // waiting for the library to rescan, before comparing
     std::vector<DuplicateGrouping::Set> sets_; // identical files; most have just one
     DuplicateGrouping::Percentages percentages_;
     std::vector<DuplicateGroup> groups_;

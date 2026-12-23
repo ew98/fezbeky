@@ -79,8 +79,9 @@ qt_extract_metatypes(fezbeky_catalog)
 # Finds copies and other versions of videos.
 add_library(fezbeky_duplicates STATIC
     duplicates/DuplicateGrouping.cpp duplicates/DuplicateGrouping.hpp
+    duplicates/DuplicateSearch.cpp duplicates/DuplicateSearch.hpp
     duplicates/StripComparer.cpp duplicates/StripComparer.hpp)
-target_link_libraries(fezbeky_duplicates PUBLIC fezbeky_library WebP::webp)
+target_link_libraries(fezbeky_duplicates PUBLIC fezbeky_catalog WebP::webp)
 
 # Has the desktop's file manager move files to the Trash.
 add_library(fezbeky_trash STATIC
