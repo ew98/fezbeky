@@ -4,7 +4,6 @@
 #include "ipc/MessageChannel.hpp"
 #include "player/VideoBuffer.hpp"
 
-#include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
 #include <QSize>
@@ -66,7 +65,7 @@ private:
     std::unique_ptr<QProcess> process_;
     std::unique_ptr<MessageChannel> channel_;
     QTimer watchdog_;
-    QElapsedTimer sincePong_;
+    int unansweredChecks_ = 0; // since the player's last message
     int hangTimeout_ = 8000;
     QByteArray renderNode_;
     bool cardUnusable_ = false; // found out by an earlier video

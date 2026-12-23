@@ -128,7 +128,7 @@ bool PlayerSupervisor::ensureRunning()
     {
         return false; // start() failed and was reported already
     }
-    sincePong_.start();
+    unansweredChecks_ = 0;
     watchdog_.start();
     channel_->send({{QStringLiteral("type"), QStringLiteral("start")},
                     {QStringLiteral("renderNode"), cardUnusable_ ? QByteArray() : renderNode_}});
@@ -139,7 +139,7 @@ bool PlayerSupervisor::ensureRunning()
 void PlayerSupervisor::handle(const QCborMap& message,
                               const std::shared_ptr<MessageChannel::Fds>& fds)
 {
-    sincePong_.restart();
+    unansweredChecks_ = 0;
     const QString type = message[QStringLiteral("type")].toString();
     if (type == QLatin1String("frame"))
     {
@@ -180,12 +180,15 @@ void PlayerSupervisor::handle(const QCborMap& message,
 
 void PlayerSupervisor::checkAlive()
 {
-    if (sincePong_.elapsed() > hangTimeout_)
+    // Not measured with a clock: while the window itself is stuck, answers wait unread, and the
+    // player would be blamed for it. A stuck window makes no checks either.
+    if (unansweredChecks_ * watchdog_.interval() >= hangTimeout_)
     {
         fail(Failure::Hung, QStringLiteral("no answer for %1 s").arg(hangTimeout_ / 1000));
     }
     else if (channel_)
     {
+        ++unansweredChecks_;
         channel_->send({{QStringLiteral("type"), QStringLiteral("ping")}});
     }
 }

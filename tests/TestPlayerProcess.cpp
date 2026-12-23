@@ -9,6 +9,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QTimer>
 
 #include <array>
 #include <csignal>
@@ -537,6 +539,48 @@ private slots:
         QCOMPARE(::kill(static_cast<pid_t>(player_->processId()), SIGSTOP), 0);
         QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(failed[0][0].value<PlayerSupervisor::Failure>(), PlayerSupervisor::Failure::Hung);
+    }
+
+    void busyWindowDoesNotBlameThePlayer_data()
+    {
+        QTest::addColumn<bool>("whenChecking");
+        QTest::newRow("just before a check") << true; // which then comes before any answer is read
+        QTest::newRow("at another moment") << false;
+    }
+
+    // A window that is stuck itself can't tell whether the player answers.
+    void busyWindowDoesNotBlameThePlayer()
+    {
+        QFETCH(bool, whenChecking);
+        player_->setHangTimeout(1000);
+        QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
+        QSignalSpy failed(player_.get(), &PlayerSupervisor::failed);
+        bool wasStuck = false;
+        const auto getStuck = [&]
+        {
+            if (frames.count() > 5 && !wasStuck)
+            {
+                QThread::msleep(2000);
+                frames.clear();
+                wasStuck = true;
+            }
+        };
+        // Qt lets timers with the same interval fire together, in the order they were started.
+        QTimer together;
+        connect(&together, &QTimer::timeout, this, getStuck);
+        if (whenChecking)
+        {
+            together.start(500);
+        }
+        play(clip_);
+        QTRY_VERIFY(frames.count() > 5 || wasStuck);
+        if (!whenChecking)
+        {
+            QMetaObject::invokeMethod(this, getStuck, Qt::QueuedConnection);
+        }
+        QTRY_VERIFY(wasStuck);
+        QTRY_VERIFY(frames.count() > 5 || failed.count() > 0);
+        QCOMPARE(failed.count(), 0);
     }
 
     void reportsAnUnplayableFile()
