@@ -4,7 +4,7 @@
 #include "core/PictureStrip.hpp"
 #include "db/DerivedStore.hpp"
 #include "db/LibraryStore.hpp"
-#include "media/MediaProbe.hpp"
+#include "decoder/MediaProbe.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>

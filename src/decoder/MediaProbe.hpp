@@ -2,7 +2,7 @@
 #pragma once
 
 #include "core/PictureStrip.hpp"
-#include "media/FfmpegLog.hpp"
+#include "decoder/FfmpegLog.hpp"
 
 #include <QByteArray>
 #include <QString>

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "db/Database.hpp"
-#include "media/MediaProbe.hpp"
+#include "decoder/MediaProbe.hpp"
 
 #include <QHash>
 #include <QSet>

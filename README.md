@@ -182,7 +182,7 @@ src/
   db/               databases, backup and restore
   ipc/              messages between the processes
   library/          scanning folders, identifying files and drives
-  media/            reading video details and making thumbnails
+  decoder/          reading video details and making thumbnails
   index/, worker/   the background process that scans and makes thumbnails
   player/           the playback process
   ui/               the app itself; screens are in ui/qml/

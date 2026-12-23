@@ -37,20 +37,20 @@ add_library(fezbeky_library STATIC
     library/FolderScanner.cpp library/FolderScanner.hpp
     library/VolumeResolver.cpp library/VolumeResolver.hpp
     library/DriveMonitor.cpp library/DriveMonitor.hpp
-    media/MediaProbe.hpp)
+    decoder/MediaProbe.hpp)
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
 # Code that decodes untrusted video files. Only the worker links it.
-add_library(fezbeky_media STATIC media/MediaProbe.cpp media/MediaProbe.hpp
-    media/FfmpegLog.cpp media/FfmpegLog.hpp)
-target_link_libraries(fezbeky_media PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
+add_library(fezbeky_decoder STATIC decoder/MediaProbe.cpp decoder/MediaProbe.hpp
+    decoder/FfmpegLog.cpp decoder/FfmpegLog.hpp)
+target_link_libraries(fezbeky_decoder PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
 
 add_library(fezbeky_worker_tasks STATIC
     worker/ScanTask.cpp worker/ScanTask.hpp
     worker/IndexTask.cpp worker/IndexTask.hpp
     worker/LookTask.cpp worker/LookTask.hpp
     worker/WorkerHost.cpp worker/WorkerHost.hpp)
-target_link_libraries(fezbeky_worker_tasks PUBLIC fezbeky_media efsw::efsw)
+target_link_libraries(fezbeky_worker_tasks PUBLIC fezbeky_decoder efsw::efsw)
 
 add_executable(fezbeky-worker worker/main.cpp)
 target_link_libraries(fezbeky-worker PRIVATE fezbeky_worker_tasks)

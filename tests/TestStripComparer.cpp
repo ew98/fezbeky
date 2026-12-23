@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/PictureStrip.hpp"
-#include "media/MediaProbe.hpp"
+#include "decoder/MediaProbe.hpp"
 #include "ui/StripComparer.hpp"
 
 #include <QBuffer>

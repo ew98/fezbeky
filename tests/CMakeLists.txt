@@ -83,9 +83,9 @@ target_sources(TestPlayerView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerContro
 target_compile_definitions(TestPlayerView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerView fezbeky-player)
-fezbeky_test(TestStripComparer fezbeky_media WebP::webp)
+fezbeky_test(TestStripComparer fezbeky_decoder WebP::webp)
 target_sources(TestStripComparer PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp")
-fezbeky_test(TestMediaProbe fezbeky_media)
+fezbeky_test(TestMediaProbe fezbeky_decoder)
 # Qt's crash reporter can hang on a damaged heap, so a crash would only show as a timeout.
 set_tests_properties(TestMediaProbe PROPERTIES TIMEOUT 180)
 # glibc's heap checker, where it is available, catches writes past the end of a buffer.

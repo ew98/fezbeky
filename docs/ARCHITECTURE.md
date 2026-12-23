@@ -170,7 +170,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 12).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).
-- `media/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 22).
+- `decoder/`: `MediaFile` (details, thumbnails and strip pictures, with FFmpeg), `FfmpegLog` (FFmpeg's messages, decision 22).
 - `index/`: `WorkerSupervisor`, `WorkerProtocol`. Used by the UI to run the worker.
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI).

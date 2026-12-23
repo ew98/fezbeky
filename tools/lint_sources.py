@@ -9,7 +9,7 @@ import sys
 root = pathlib.Path(__file__).resolve().parent.parent
 
 # Code that touches the user's video folders. It may list, stat and read, nothing else.
-READ_ONLY_CODE = ("src/library/", "src/media/", "src/worker/ScanTask.cpp", "src/player/PlayerHost.cpp")
+READ_ONLY_CODE = ("src/library/", "src/decoder/", "src/worker/ScanTask.cpp", "src/player/PlayerHost.cpp")
 WRITE_CALLS = re.compile(
     r"O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND|\bp?write\(|\bfwrite\(|\bfopen\(|\brename(at)?\(|"
     r"\bunlink(at)?\(|\bremove\(|\brmdir\(|\bmkdir(at)?\(|\bf?chmod(at)?\(|\bf?chown(at)?\(|"
