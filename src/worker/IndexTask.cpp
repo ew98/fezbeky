@@ -146,7 +146,7 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                 MediaFile media(file);
                 if (needInfo)
                 {
-                    derived.saveMediaInfo(video.videoId, media.info());
+                    derived.saveVideoProperties(video.videoId, media.properties());
                     derived.finishStage(video.videoId, Stages::kMetadata, true, {});
                 }
                 if (needPoster)

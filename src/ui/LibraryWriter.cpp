@@ -482,10 +482,10 @@ void LibraryWriter::snapshot()
                 mountOf.insert(volume.id, *mount);
             }
         }
-        QHash<std::int64_t, MediaInfo> info;
+        QHash<std::int64_t, VideoProperties> info;
         try
         {
-            info = DerivedStore(paths_.derivedDb, DerivedStore::Mode::Reader).mediaInfo();
+            info = DerivedStore(paths_.derivedDb, DerivedStore::Mode::Reader).videoProperties();
         }
         catch (const DatabaseError&)
         {
@@ -519,7 +519,7 @@ void LibraryWriter::snapshot()
             {
                 tile.state = LocationState::Offline;
             }
-            const MediaInfo media = info.value(video.id);
+            const VideoProperties media = info.value(video.id);
             tile.durationMs = media.durationMs;
             tile.width = media.width;
             tile.height = media.height;

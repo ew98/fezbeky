@@ -105,9 +105,9 @@ private slots:
         store.savePosition(taggedVideo_, 42000);
 
         DerivedStore derived(old_.data() / "derived.db", DerivedStore::Mode::Writer);
-        MediaInfo info;
+        VideoProperties info;
         info.durationMs = 61000;
-        derived.saveMediaInfo(taggedVideo_, info);
+        derived.saveVideoProperties(taggedVideo_, info);
         QFile poster(QString::fromStdString(
             (old_.data() / "thumbnails" / (std::to_string(taggedVideo_) + ".webp")).native()));
         QVERIFY(poster.open(QIODevice::WriteOnly));
@@ -198,7 +198,7 @@ private slots:
             fezbeky(fresh, {QStringLiteral("--restore"), QStringLiteral("-")}, fullBackup_).code,
             0);
         DerivedStore derived(fresh.data() / "derived.db", DerivedStore::Mode::Reader);
-        QCOMPARE(derived.mediaInfo().value(taggedVideo_).durationMs, 61000);
+        QCOMPARE(derived.videoProperties().value(taggedVideo_).durationMs, 61000);
         QVERIFY(std::filesystem::exists(fresh.data() / "thumbnails" /
                                         (std::to_string(taggedVideo_) + ".webp")));
         QFile strip(QFile::decodeName(

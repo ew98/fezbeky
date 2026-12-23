@@ -78,7 +78,7 @@ private:
     static std::optional<StripComparer::Video> read(const QString& file)
     {
         MediaFile media(file.toStdString());
-        const std::int64_t length = media.info().durationMs;
+        const std::int64_t length = media.properties().durationMs;
         const auto pictures = media.strip(192,
                                           []
                                           {

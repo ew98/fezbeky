@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/VideoProperties.hpp"
 #include "db/Database.hpp"
-#include "decoder/MediaProbe.hpp"
 
 #include <QHash>
 #include <QSet>
@@ -56,8 +56,8 @@ public:
     // Forgets every video that isn't listed: they have left the library.
     void keepOnly(const QSet<std::int64_t>& videoIds);
 
-    void saveMediaInfo(std::int64_t videoId, const MediaInfo& info);
-    QHash<std::int64_t, MediaInfo> mediaInfo();
+    void saveVideoProperties(std::int64_t videoId, const VideoProperties& info);
+    QHash<std::int64_t, VideoProperties> videoProperties();
 
 private:
     std::optional<Database> db_;

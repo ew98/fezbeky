@@ -166,7 +166,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 
 ## Modules (`src/`)
 
-- `core/`: `PictureStrip` (the strip's file format), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 22), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
+- `core/`: `PictureStrip` (the strip's file format), `VideoProperties` (the basic facts about a video), `AppPaths` (QStandardPaths), `AppLock` (one instance), `AppLog`, `CrashHandler` and `SessionMark` (decision 22), `NetworkGuard`, `NaturalOrder`, `QuitSignals`.
 - `ipc/`: `MessageChannel`.
 - `db/`: `Database`, `LibraryStore` (user data), `DerivedStore`, `ComparisonStore`, `UserDataBackup` (decision 12).
 - `library/`: `FolderScanner`, `FileIdentifier`, `SourceFile` (read-only file access), `DuplicateChecker`, `VolumeResolver`, `DriveMonitor` (UDisks2).

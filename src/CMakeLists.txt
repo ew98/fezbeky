@@ -20,6 +20,7 @@ add_library(fezbeky_core STATIC
     core/NetworkGuard.cpp core/NetworkGuard.hpp
     core/PictureStrip.cpp core/PictureStrip.hpp
     core/QuitSignals.cpp core/QuitSignals.hpp
+    core/VideoProperties.hpp
     ipc/MessageChannel.cpp ipc/MessageChannel.hpp ipc/UniqueFd.hpp)
 target_include_directories(fezbeky_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(fezbeky_core PUBLIC Qt6::Core)
@@ -36,8 +37,7 @@ add_library(fezbeky_library STATIC
     library/FileIdentifier.cpp library/FileIdentifier.hpp
     library/FolderScanner.cpp library/FolderScanner.hpp
     library/VolumeResolver.cpp library/VolumeResolver.hpp
-    library/DriveMonitor.cpp library/DriveMonitor.hpp
-    decoder/MediaProbe.hpp)
+    library/DriveMonitor.cpp library/DriveMonitor.hpp)
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
 # Code that decodes untrusted video files. Only the worker links it.

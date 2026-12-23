@@ -170,8 +170,8 @@ private slots:
         QCOMPARE(TreeSnapshot::take(root_), before);
 
         DerivedStore derived(dataPath("derived.db"), DerivedStore::Mode::Reader);
-        const auto info = derived.mediaInfo();
-        const MediaInfo red = info.value(videoAt("Videos/red.mp4"));
+        const auto info = derived.videoProperties();
+        const VideoProperties red = info.value(videoAt("Videos/red.mp4"));
         QVERIFY2(qAbs(red.durationMs - 4000) < 200, qPrintable(QString::number(red.durationMs)));
         QCOMPARE(red.width, 320);
         QCOMPARE(red.videoCodec, QStringLiteral("h264"));

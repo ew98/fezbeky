@@ -177,7 +177,7 @@ void DerivedStore::keepOnly(const QSet<std::int64_t>& videoIds)
     transaction.commit();
 }
 
-void DerivedStore::saveMediaInfo(std::int64_t videoId, const MediaInfo& info)
+void DerivedStore::saveVideoProperties(std::int64_t videoId, const VideoProperties& info)
 {
     Statement save = db_->prepare(
         "INSERT OR REPLACE INTO media_info (video_id, duration_ms, width, height, video_codec, "
@@ -189,9 +189,9 @@ void DerivedStore::saveMediaInfo(std::int64_t videoId, const MediaInfo& info)
     save.run();
 }
 
-QHash<std::int64_t, MediaInfo> DerivedStore::mediaInfo()
+QHash<std::int64_t, VideoProperties> DerivedStore::videoProperties()
 {
-    QHash<std::int64_t, MediaInfo> result;
+    QHash<std::int64_t, VideoProperties> result;
     if (!db_)
     {
         return result;
@@ -201,7 +201,7 @@ QHash<std::int64_t, MediaInfo> DerivedStore::mediaInfo()
         "bit_rate, title, creation_time FROM media_info");
     while (query.step())
     {
-        MediaInfo info;
+        VideoProperties info;
         info.durationMs = query.integer(1);
         info.width = static_cast<int>(query.integer(2));
         info.height = static_cast<int>(query.integer(3));

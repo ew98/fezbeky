@@ -382,10 +382,10 @@ MediaFile::MediaFile(const std::filesystem::path& path)
 
 MediaFile::~MediaFile() = default;
 
-MediaInfo MediaFile::info() const
+VideoProperties MediaFile::properties() const
 {
     const AVFormatContext* format = input_->format;
-    MediaInfo info;
+    VideoProperties info;
     if (format->duration > 0)
     {
         info.durationMs = format->duration / (AV_TIME_BASE / 1000);
