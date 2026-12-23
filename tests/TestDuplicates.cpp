@@ -411,13 +411,17 @@ private slots:
         QCOMPARE(found.count(), 1);
         QCOMPARE(finder_->groups().size(), 2);
 
-        // Stopped while the folders are checked.
+        // Stopped while the folders are checked: at once, and the check ends unnoticed.
         finder_->search();
         QCOMPARE(finder_->step(), QStringLiteral("Checking the video folders"));
         finder_->cancel();
-        QTRY_COMPARE_WITH_TIMEOUT(finder_->state(), DuplicateFinder::State::Idle, 20000);
+        QCOMPARE(finder_->state(), DuplicateFinder::State::Idle);
         QVERIFY(finder_->message().contains(QStringLiteral("stopped")));
+        QCOMPARE(checked.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 2, 20000);
+        QTest::qWait(200);
         QCOMPARE(found.count(), 1);
+        QCOMPARE(finder_->state(), DuplicateFinder::State::Idle);
     }
 
     void oneCopyAlwaysStays()
@@ -754,9 +758,9 @@ private slots:
     {
         finder_->search();
         finder_->cancel();
-        QTRY_COMPARE(finder_->state(), DuplicateFinder::State::Idle);
+        QCOMPARE(finder_->state(), DuplicateFinder::State::Idle);
         QVERIFY(finder_->message().startsWith(QStringLiteral("The search was stopped.")));
-        search();
+        search(); // while the folders are still checked for the first one
         QCOMPARE(finder_->groups().size(), 2);
     }
 

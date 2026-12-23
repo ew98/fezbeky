@@ -54,6 +54,8 @@ public:
 
     // Every start is answered once, with finished. Ignored while a search is running.
     void start();
+    // Ends a search within moments, or at once while the folders are still checked: finished then
+    // comes before this returns.
     void cancel();
     // A search stands still while paused. It stops within a few seconds and goes on where it was.
     void setPaused(bool paused);

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace fezbeky
 {
@@ -36,11 +37,6 @@ DuplicateSearch::DuplicateSearch(LibraryService& library, std::filesystem::path 
                 if (running_ && checkingFolders_)
                 {
                     checkingFolders_ = false;
-                    if (cancel_)
-                    {
-                        finish({});
-                        return;
-                    }
                     report(0, tr("Comparing files"));
                     library_.findCopies();
                 }
@@ -78,9 +74,14 @@ void DuplicateSearch::start()
 
 void DuplicateSearch::cancel()
 {
-    if (running_)
+    if (!running_)
     {
-        cancel_ = true;
+        return;
+    }
+    cancel_ = true;
+    if (std::exchange(checkingFolders_, false))
+    {
+        finish({}); // nothing is running yet, and the check can take long on a slow drive
     }
 }
 
