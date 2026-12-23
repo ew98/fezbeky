@@ -41,7 +41,9 @@ DuplicateFinder::DuplicateFinder(LibraryService* library, std::unique_ptr<FileTr
                     checkingFolders_ = false;
                     if (cancel_)
                     {
-                        show(Found{.files = {.cancelled = true}});
+                        Found cancelled;
+                        cancelled.files.cancelled = true;
+                        show(cancelled);
                         return;
                     }
                     report(0, tr("Comparing files"));

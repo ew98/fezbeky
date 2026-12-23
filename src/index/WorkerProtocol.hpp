@@ -7,6 +7,7 @@
 #include <QCborMap>
 
 #include <filesystem>
+#include <utility>
 #include <vector>
 
 namespace fezbeky
