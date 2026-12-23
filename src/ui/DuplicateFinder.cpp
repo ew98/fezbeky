@@ -3,7 +3,6 @@
 
 #include "core/LowPriority.hpp"
 #include "core/PictureStrip.hpp"
-#include "library/SourceFile.hpp"
 #include "ui/Duration.hpp"
 
 #include <QDateTime>
@@ -14,17 +13,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <set>
+#include <utility>
 
 namespace fezbeky
 {
 
 DuplicateFinder::DuplicateFinder(LibraryService* library, std::unique_ptr<FileTrash> trash,
                                  std::filesystem::path saved, QObject* parent)
-    : QObject(parent), library_(library), trash_(std::move(trash)), saved_(std::move(saved))
+    : QObject(parent), library_(library), trash_(std::move(trash)), mover_(*trash_),
+      saved_(std::move(saved))
 {
     pool_.setMaxThreadCount(1);
-    moveTimer_.setInterval(250);
-    connect(&moveTimer_, &QTimer::timeout, this, &DuplicateFinder::lookForMoved);
     connect(library_, &LibraryService::copiesFound, this,
             [this](const std::vector<DuplicateChecker::Group>& candidates)
             {
@@ -62,25 +62,13 @@ DuplicateFinder::DuplicateFinder(LibraryService* library, std::unique_ptr<FileTr
                     answer_.reset();
                 }
             });
-    connect(trash_.get(), &FileTrash::asked, this,
-            [this](bool ok, const QString& error)
+    connect(&mover_, &TrashMover::finished, this, &DuplicateFinder::moved);
+    connect(&mover_, &TrashMover::failed, this,
+            [this](const QString& error)
             {
-                if (state_ != State::Moving)
-                {
-                    return;
-                }
-                if (!ok)
-                {
-                    qWarning("The file manager did not take the request: %s", qPrintable(error));
-                    moving_.clear();
-                    setMessage(tr("Nothing was moved. The Files app, which moves files to the "
-                                  "Trash, can't be reached: %1")
-                                   .arg(error));
-                    setState(State::Idle);
-                    return;
-                }
-                sinceAsked_.start();
-                moveTimer_.start();
+                moving_.clear();
+                setMessage(TrashMover::failedText(error));
+                setState(State::Idle);
             });
 }
 
@@ -220,7 +208,7 @@ void DuplicateFinder::setMessage(const QString& message)
 
 void DuplicateFinder::setMoveTimeout(int ms)
 {
-    moveTimeout_ = ms;
+    mover_.setTimeout(ms);
 }
 
 void DuplicateFinder::search()
@@ -906,7 +894,7 @@ void DuplicateFinder::moveSelectedToTrash()
     }
     setMessage({});
     setState(State::Moving);
-    trash_->request(files);
+    mover_.move(std::move(files));
 }
 
 void DuplicateFinder::play(int copyId)
@@ -933,24 +921,19 @@ void DuplicateFinder::play(int copyId)
     }
 }
 
-void DuplicateFinder::lookForMoved()
+void DuplicateFinder::moved(const std::vector<std::filesystem::path>& files, int stillThere)
 {
+    const std::set<std::filesystem::path> paths(files.begin(), files.end());
     QSet<int> gone;
     std::int64_t bytes = 0;
     for (const Item& item : moving_)
     {
-        if (SourceFile::isGone(item.file.path))
+        if (paths.contains(item.file.path))
         {
             gone.insert(item.id);
             bytes += item.file.size;
         }
     }
-    const qsizetype left = static_cast<qsizetype>(moving_.size()) - gone.size();
-    if (left > 0 && sinceAsked_.elapsed() < moveTimeout_)
-    {
-        return;
-    }
-    moveTimer_.stop();
     moving_.clear();
     for (const Group& group : groups_)
     {
@@ -1005,12 +988,10 @@ void DuplicateFinder::lookForMoved()
                          .arg(gone.size())
                          .arg(size);
     }
-    if (left > 0)
+    if (stillThere > 0)
     {
         text += (text.isEmpty() ? QString() : QStringLiteral(" ")) +
-                tr("Still in place: %1. The Files app may be asking you something, or may not be "
-                   "allowed to move them.")
-                    .arg(left);
+                TrashMover::stillThereText(stillThere);
     }
     setMessage(text);
     setState(State::Idle);

@@ -5,38 +5,26 @@
 #include "library/SourceFile.hpp"
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 namespace fezbeky
 {
 
 VideoTrash::VideoTrash(LibraryService* library, std::unique_ptr<FileTrash> trash, QObject* parent)
-    : QObject(parent), library_(library), trash_(std::move(trash))
+    : QObject(parent), library_(library), trash_(std::move(trash)), mover_(*trash_)
 {
     waitTimer_.setSingleShot(true);
     connect(&waitTimer_, &QTimer::timeout, this, &VideoTrash::moveNow);
     tickTimer_.setInterval(100);
     connect(&tickTimer_, &QTimer::timeout, this, &VideoTrash::tick);
-    moveTimer_.setInterval(250);
-    connect(&moveTimer_, &QTimer::timeout, this, &VideoTrash::lookForMoved);
-    connect(trash_.get(), &FileTrash::asked, this,
-            [this](bool ok, const QString& error)
+    connect(&mover_, &TrashMover::finished, this, &VideoTrash::moved);
+    connect(&mover_, &TrashMover::failed, this,
+            [this](const QString& error)
             {
-                if (moving_.empty())
-                {
-                    return;
-                }
-                if (!ok)
-                {
-                    qWarning("The file manager did not take the request: %s", qPrintable(error));
-                    moving_.clear();
-                    emit pendingChanged();
-                    setMessage(tr("Nothing was moved. The Files app, which moves files to the "
-                                  "Trash, can't be reached: %1")
-                                   .arg(error));
-                    return;
-                }
-                sinceAsked_.start();
-                moveTimer_.start();
+                moving_.clear();
+                emit pendingChanged();
+                setMessage(TrashMover::failedText(error));
             });
     connect(
         trash_.get(), &FileTrash::shown, this,
@@ -172,7 +160,7 @@ void VideoTrash::openTrash()
 void VideoTrash::setTimes(int waitMs, int moveTimeoutMs)
 {
     waitMs_ = waitMs;
-    moveTimeoutMs_ = moveTimeoutMs;
+    mover_.setTimeout(moveTimeoutMs);
 }
 
 void VideoTrash::tick()
@@ -221,42 +209,36 @@ void VideoTrash::moveNow()
         setMessage(tr("Nothing was moved, because the file changed after it was chosen."));
         return;
     }
-    trash_->request(files);
+    mover_.move(std::move(files));
 }
 
-void VideoTrash::lookForMoved()
+void VideoTrash::moved(const std::vector<std::filesystem::path>& gone, int stillThere)
 {
-    QList<std::int64_t> gone;
+    const std::set<std::filesystem::path> files(gone.begin(), gone.end());
+    QList<std::int64_t> videos;
     for (const Entry& entry : moving_)
     {
-        if (SourceFile::isGone(entry.file.path))
+        if (files.contains(entry.file.path))
         {
-            gone.append(entry.videoId);
+            videos.append(entry.videoId);
         }
     }
-    const qsizetype left = static_cast<qsizetype>(moving_.size()) - gone.size();
-    if (left > 0 && sinceAsked_.elapsed() < moveTimeoutMs_)
-    {
-        return;
-    }
-    moveTimer_.stop();
     moving_.clear();
     // Out of the library at once, rather than after the next scan.
-    library_->forgetRemoved(gone);
+    library_->forgetRemoved(videos);
     emit pendingChanged();
-    qInfo("Moved %lld video file(s) to the Trash; %lld still in place, %d changed meanwhile",
-          static_cast<long long>(gone.size()), static_cast<long long>(left), changed_);
+    qInfo("Moved %lld video file(s) to the Trash; %d still in place, %d changed meanwhile",
+          static_cast<long long>(videos.size()), stillThere, changed_);
     QStringList parts;
-    if (!gone.isEmpty())
+    if (!videos.isEmpty())
     {
-        parts.append(gone.size() == 1 ? tr("1 video was moved to the Trash.")
-                                      : tr("%1 videos were moved to the Trash.").arg(gone.size()));
+        parts.append(videos.size() == 1
+                         ? tr("1 video was moved to the Trash.")
+                         : tr("%1 videos were moved to the Trash.").arg(videos.size()));
     }
-    if (left > 0)
+    if (stillThere > 0)
     {
-        parts.append(tr("Still in place: %1. The Files app may be asking you something, or may "
-                        "not be allowed to move them.")
-                         .arg(left));
+        parts.append(TrashMover::stillThereText(stillThere));
     }
     if (changed_ > 0)
     {

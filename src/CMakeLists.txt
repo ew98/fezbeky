@@ -78,7 +78,8 @@ qt_extract_metatypes(fezbeky_catalog)
 
 # Has the desktop's file manager move files to the Trash.
 add_library(fezbeky_trash STATIC
-    trash/FileTrash.cpp trash/FileTrash.hpp)
+    trash/FileTrash.cpp trash/FileTrash.hpp
+    trash/TrashMover.cpp trash/TrashMover.hpp)
 target_link_libraries(fezbeky_trash PUBLIC fezbeky_library)
 
 # The UI's side of the player. It must not link libmpv.

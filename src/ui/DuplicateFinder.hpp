@@ -5,6 +5,7 @@
 #include "db/ComparisonStore.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "trash/FileTrash.hpp"
+#include "trash/TrashMover.hpp"
 #include "ui/StripComparer.hpp"
 
 #include <QElapsedTimer>
@@ -13,7 +14,6 @@
 #include <QObject>
 #include <QSet>
 #include <QThreadPool>
-#include <QTimer>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -154,13 +154,14 @@ private:
     void setMessage(const QString& message);
     // The number of files in a group that aren't selected.
     int keptIn(std::size_t group) const;
-    void lookForMoved();
+    void moved(const std::vector<std::filesystem::path>& files, int stillThere);
     static Pair pair(std::int64_t a, std::int64_t b);
     static std::int64_t savedBy(const Group& group);
     static QString sizeText(std::int64_t bytes);
 
     LibraryService* library_;
     std::unique_ptr<FileTrash> trash_;
+    TrashMover mover_; // after trash_, which it uses
     QThreadPool pool_;
     std::atomic<bool> cancel_{false};
     std::atomic<bool> paused_{false};
@@ -189,9 +190,6 @@ private:
     QString message_;
     int nextId_ = 1;
     std::vector<Item> moving_;
-    QTimer moveTimer_;
-    QElapsedTimer sinceAsked_;
-    int moveTimeout_ = 60000;
 };
 
 } // namespace fezbeky

@@ -3,6 +3,7 @@
 
 #include "library/DuplicateChecker.hpp"
 #include "trash/FileTrash.hpp"
+#include "trash/TrashMover.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -10,6 +11,7 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -72,22 +74,20 @@ private:
     };
 
     void moveNow();
-    void lookForMoved();
+    void moved(const std::vector<std::filesystem::path>& gone, int stillThere);
     void setMessage(const QString& message);
     void tick();
 
     LibraryService* library_;
     std::unique_ptr<FileTrash> trash_;
+    TrashMover mover_; // after trash_, which it uses
     std::vector<Entry> waiting_;
     std::vector<Entry> moving_;
     int changed_ = 0; // left out when moving, because the file had changed
     QTimer waitTimer_;
     QTimer tickTimer_;
-    QTimer moveTimer_;
     QElapsedTimer sinceChosen_;
-    QElapsedTimer sinceAsked_;
     int waitMs_ = kWaitMs;
-    int moveTimeoutMs_ = 60000;
     int secondsLeft_ = 0;
     QString message_;
 };
