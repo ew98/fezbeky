@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "FakeTrash.hpp"
 #include "TreeSnapshot.hpp"
+#include "core/AppSettings.hpp"
 #include "db/ComparisonStore.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "library/SourceFile.hpp"
-#include "ui/AppSettings.hpp"
 #include "ui/DuplicateFinder.hpp"
 #include "ui/LibraryService.hpp"
 

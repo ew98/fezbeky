@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "core/AppSettings.hpp"
 #include "core/PictureStrip.hpp"
-#include "ui/AppSettings.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/LibraryService.hpp"
 #include "ui/PosterProvider.hpp"

@@ -5,7 +5,6 @@
 #include <QSettings>
 #include <QSize>
 #include <QStringList>
-#include <QtQml/qqmlregistration.h>
 
 #include <filesystem>
 #include <memory>
@@ -17,8 +16,6 @@ namespace fezbeky
 class AppSettings : public QObject
 {
     Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("Provided by the app")
     Q_PROPERTY(QStringList videoFolders READ videoFolders NOTIFY videoFoldersChanged)
     Q_PROPERTY(
         int rescanMinutes READ rescanMinutes WRITE setRescanMinutes NOTIFY rescanMinutesChanged)

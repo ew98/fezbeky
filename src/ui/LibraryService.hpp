@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/AppSettings.hpp"
 #include "index/WorkerSupervisor.hpp"
 #include "library/DriveMonitor.hpp"
-#include "ui/AppSettings.hpp"
 #include "ui/LibraryWriter.hpp"
 
 #include <QObject>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/AppSettings.hpp"
+#include "core/AppSettings.hpp"
 
 #include <QDir>
 #include <QFile>

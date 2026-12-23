@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "FakeTrash.hpp"
-#include "ui/AppSettings.hpp"
+#include "core/AppSettings.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/LibraryService.hpp"
 #include "ui/VideoTrash.hpp"

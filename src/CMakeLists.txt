@@ -11,6 +11,7 @@ find_package(efsw CONFIG REQUIRED)
 
 add_library(fezbeky_core STATIC
     core/AppPaths.cpp core/AppPaths.hpp
+    core/AppSettings.cpp core/AppSettings.hpp
     core/AppLog.cpp core/AppLog.hpp
     core/CrashHandler.cpp core/CrashHandler.hpp
     core/ScanEntry.hpp
@@ -28,6 +29,8 @@ add_library(fezbeky_core STATIC
     ipc/MessageChannel.cpp ipc/MessageChannel.hpp)
 target_include_directories(fezbeky_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(fezbeky_core PUBLIC Qt6::Core)
+# For ui/QmlTypes.hpp: tells QML what the classes named there look like.
+qt_extract_metatypes(fezbeky_core)
 
 # User data, derived data and the read-only view of video folders.
 add_library(fezbeky_library STATIC
@@ -92,7 +95,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
         ui/qml/icons/strip.svg ui/qml/icons/category.svg ui/qml/icons/tag.svg
     SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/VideoItem.cpp ui/VideoItem.hpp
-        ui/AppSettings.cpp ui/AppSettings.hpp ui/LibraryService.cpp ui/LibraryService.hpp
+        ui/QmlTypes.hpp ui/LibraryService.cpp ui/LibraryService.hpp
         ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
         ui/StripComparer.cpp ui/StripComparer.hpp
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp

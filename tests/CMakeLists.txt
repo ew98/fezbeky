@@ -35,13 +35,11 @@ add_dependencies(TestWorker fezbeky-worker)
 fezbeky_test(TestLibraryModel fezbeky_worker_client Qt6::Qml)
 target_sources(TestLibraryModel PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp")
 fezbeky_test(TestPlayerController fezbeky_player_client Qt6::Qml)
-target_sources(TestPlayerController PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerController.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+target_sources(TestPlayerController PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerController.cpp")
 target_compile_definitions(TestPlayerController PRIVATE PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerController fezbeky-player)
 fezbeky_test(TestLibraryService fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
-target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
+target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
 target_compile_definitions(TestLibraryService PRIVATE WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>"
                            QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 add_dependencies(TestLibraryService fezbeky-worker)
@@ -50,20 +48,19 @@ target_compile_definitions(TestBackup PRIVATE FEZBEKY_PROGRAM="$<TARGET_FILE:fez
 add_dependencies(TestBackup fezbeky)
 fezbeky_test(TestLibraryView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestLibraryView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
 target_compile_definitions(TestLibraryView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestVideoTrash fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestVideoTrash PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/VideoTrash.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/FileTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp")
 target_compile_definitions(TestVideoTrash PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestVideoTrash fezbeky-worker)
 fezbeky_test(TestDuplicates fezbeky_worker_client Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestDuplicates PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/DuplicateFinder.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/FileTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/FileTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp")
 target_compile_definitions(TestDuplicates PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestDuplicates fezbeky-worker)
@@ -73,14 +70,13 @@ fezbeky_test(TestPathCompleter fezbeky_library Qt6::Qml)
 target_sources(TestPathCompleter PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PathCompleter.cpp")
 target_compile_definitions(TestFolderPicker PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestSettingsView fezbeky_worker_client Qt6::Quick Qt6::QuickControls2)
-target_sources(TestSettingsView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LogFolder.cpp"
+target_sources(TestSettingsView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryService.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LogFolder.cpp"
                "${PROJECT_SOURCE_DIR}/src/ui/LicenceNotices.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PathCompleter.cpp")
 target_compile_definitions(TestSettingsView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestPlayerView fezbeky_player_client Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES
              WebP::webp)
 target_sources(TestPlayerView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerController.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/VideoItem.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp" "${PROJECT_SOURCE_DIR}/src/ui/AppSettings.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/VideoItem.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
 target_compile_definitions(TestPlayerView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerView fezbeky-player)

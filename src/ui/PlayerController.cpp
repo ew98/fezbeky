@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "ui/PlayerController.hpp"
 
+#include "core/AppSettings.hpp"
 #include "core/PictureStrip.hpp"
-#include "ui/AppSettings.hpp"
 
 #include <QDateTime>
 #include <QDebug>
