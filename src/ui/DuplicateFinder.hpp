@@ -3,10 +3,10 @@
 
 #include "catalog/LibraryService.hpp"
 #include "db/ComparisonStore.hpp"
+#include "duplicates/StripComparer.hpp"
 #include "library/DuplicateChecker.hpp"
 #include "trash/FileTrash.hpp"
 #include "trash/TrashMover.hpp"
-#include "ui/StripComparer.hpp"
 
 #include <QElapsedTimer>
 #include <QHash>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/PictureStrip.hpp"
 #include "decoder/VideoReader.hpp"
-#include "ui/StripComparer.hpp"
+#include "duplicates/StripComparer.hpp"
 
 #include <QBuffer>
 #include <QProcess>

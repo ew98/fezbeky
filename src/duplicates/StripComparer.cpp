@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "ui/StripComparer.hpp"
+#include "duplicates/StripComparer.hpp"
 
 #include "core/PictureStrip.hpp"
 

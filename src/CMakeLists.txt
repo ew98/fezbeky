@@ -76,6 +76,11 @@ add_library(fezbeky_catalog STATIC
 target_link_libraries(fezbeky_catalog PUBLIC fezbeky_worker_client)
 qt_extract_metatypes(fezbeky_catalog)
 
+# Finds copies and other versions of videos.
+add_library(fezbeky_duplicates STATIC
+    duplicates/StripComparer.cpp duplicates/StripComparer.hpp)
+target_link_libraries(fezbeky_duplicates PUBLIC fezbeky_library WebP::webp)
+
 # Has the desktop's file manager move files to the Trash.
 add_library(fezbeky_trash STATIC
     trash/FileTrash.cpp trash/FileTrash.hpp
@@ -110,7 +115,6 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
     SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/VideoItem.cpp ui/VideoItem.hpp
         ui/QmlTypes.hpp
         ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
-        ui/StripComparer.cpp ui/StripComparer.hpp
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp
         ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
         ui/CommandLine.cpp ui/CommandLine.hpp ui/LogFolder.cpp ui/LogFolder.hpp
@@ -128,7 +132,7 @@ file(RELATIVE_PATH WORKER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/${PROJECT_NAME}/fezbeky-worker")
 target_compile_definitions(fezbeky PRIVATE PLAYER_PATH="${PLAYER_PATH}" WORKER_PATH="${WORKER_PATH}")
 add_dependencies(fezbeky fezbeky-worker)
-target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog fezbeky_trash
+target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog fezbeky_duplicates fezbeky_trash
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
 
 install(TARGETS fezbeky RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

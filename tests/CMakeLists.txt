@@ -56,8 +56,8 @@ target_sources(TestVideoTrash PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/VideoTrash.c
 target_compile_definitions(TestVideoTrash PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestVideoTrash fezbeky-worker)
-fezbeky_test(TestDuplicates fezbeky_catalog fezbeky_trash Qt6::Quick Qt6::QuickControls2 WebP::webp)
-target_sources(TestDuplicates PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/DuplicateFinder.cpp" "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp")
+fezbeky_test(TestDuplicates fezbeky_catalog fezbeky_duplicates fezbeky_trash Qt6::Quick Qt6::QuickControls2 WebP::webp)
+target_sources(TestDuplicates PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/DuplicateFinder.cpp")
 target_compile_definitions(TestDuplicates PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestDuplicates fezbeky-worker)
@@ -77,8 +77,7 @@ target_sources(TestPlayerView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/PlayerContro
 target_compile_definitions(TestPlayerView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerView fezbeky-player)
-fezbeky_test(TestStripComparer fezbeky_decoder WebP::webp)
-target_sources(TestStripComparer PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/StripComparer.cpp")
+fezbeky_test(TestStripComparer fezbeky_decoder fezbeky_duplicates)
 fezbeky_test(TestVideoReader fezbeky_decoder)
 # Qt's crash reporter can hang on a damaged heap, so a crash would only show as a timeout.
 set_tests_properties(TestVideoReader PROPERTIES TIMEOUT 180)
