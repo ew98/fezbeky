@@ -82,7 +82,8 @@ public:
     // in the video.
     void preview(const std::filesystem::path& file, std::int64_t videoId);
 
-    Q_INVOKABLE void videoReady(const QByteArray& renderNode);
+    // renderNode: the graphics card the window uses; card: its name and driver, to remember it by.
+    Q_INVOKABLE void videoReady(const QByteArray& renderNode, const QByteArray& card = {});
     Q_INVOKABLE void retry();
     Q_INVOKABLE void close();
 
@@ -141,6 +142,7 @@ private:
     double startSeconds_ = 0;
     QString problem_;
     bool videoReady_ = false;
+    QByteArray card_;
     bool playing_ = false;
     bool ended_ = false;
     double position_ = 0;

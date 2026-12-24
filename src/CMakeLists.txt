@@ -121,7 +121,7 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
         ui/qml/icons/strip.svg ui/qml/icons/category.svg ui/qml/icons/tag.svg
-    SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/VideoItem.cpp ui/VideoItem.hpp
+    SOURCES ui/PlayerController.cpp ui/PlayerController.hpp ui/ShownPace.hpp ui/VideoItem.cpp ui/VideoItem.hpp
         ui/QmlTypes.hpp
         ui/LibraryModel.cpp ui/LibraryModel.hpp ui/PosterProvider.cpp ui/PosterProvider.hpp
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp

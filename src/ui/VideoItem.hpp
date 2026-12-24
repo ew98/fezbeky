@@ -3,6 +3,7 @@
 
 #include "player/PlayerSupervisor.hpp"
 #include "player/StartPace.hpp"
+#include "ui/ShownPace.hpp"
 
 #include <QElapsedTimer>
 #include <QQuickItem>
@@ -22,6 +23,7 @@ class VideoItem : public QQuickItem
 
 public:
     explicit VideoItem(QQuickItem* parent = nullptr);
+    ~VideoItem() override;
 
     PlayerSupervisor* player() const;
     void setPlayer(PlayerSupervisor* player);
@@ -29,7 +31,8 @@ public:
 signals:
     void playerChanged();
     // Sent once, when it is known how frames can reach this window.
-    void ready(const QByteArray& renderNode);
+    // card: names the graphics card, its driver and the system, empty if there is no card.
+    void ready(const QByteArray& renderNode, const QByteArray& card);
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
@@ -40,6 +43,8 @@ private:
     void updateSize();
     // A picture is about to be shown.
     void noteStart();
+    void logShown();
+    void timeDrawing(QQuickWindow* window);
 
     PlayerSupervisor* player_ = nullptr;
     std::map<int, std::shared_ptr<VideoBuffer>> buffers_;
@@ -50,8 +55,11 @@ private:
     QElapsedTimer clock_;
     StartPace start_;
     bool ofThisFile_ = false; // pending_ came after the file was opened
-    int skipped_ = 0;         // never shown, because the next one was there already
     bool startLogged_ = false;
+    ShownPace shown_;
+    // How long the window took to draw itself last, until the screen had it: a slow graphics card
+    // holds it up there. Written and read on the render thread.
+    std::shared_ptr<qint64> drawingNs_ = std::make_shared<qint64>(0);
 };
 
 } // namespace fezbeky

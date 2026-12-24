@@ -3,7 +3,10 @@
 #include "core/PictureStrip.hpp"
 #include "ui/PlayerController.hpp"
 
+#include <QDir>
+#include <QElapsedTimer>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -208,6 +211,82 @@ private slots:
         player_->open(dir_.filePath(QStringLiteral("missing.mkv")).toStdString(), 7, 0);
         QTRY_VERIFY_WITH_TIMEOUT(!player_->problem().isEmpty(), 10000);
         QVERIFY(!player_->needsQuiet());
+    }
+
+    void unusableCardIsRemembered()
+    {
+        const QByteArray card = "Some card; driver 1; kernel 2";
+        const QDate day(2026, 12, 23);
+        const std::filesystem::path file(dir_.filePath(QStringLiteral("card.ini")).toStdString());
+        {
+            AppSettings settings(file);
+            QVERIFY(!settings.isUnusableCard(card, day));
+            settings.rememberUnusableCard({}, day); // no card
+            QVERIFY(!settings.isUnusableCard({}, day));
+            settings.rememberUnusableCard(card, day);
+        }
+        AppSettings settings(file); // the app was started again
+        QVERIFY(settings.isUnusableCard(card, day));
+        QVERIFY(settings.isUnusableCard(card, day.addDays(29)));
+        QVERIFY(!settings.isUnusableCard(card, day.addDays(30)));
+        QVERIFY(!settings.isUnusableCard(card, day.addDays(-1))); // the clock was wrong
+        QVERIFY(!settings.isUnusableCard("Some card; driver 2; kernel 2", day));
+    }
+
+    // Two starts of the app with the same slow card.
+    void slowCardIsNotTriedAgainAfterARestart()
+    {
+        const QStringList nodes =
+            QDir(QStringLiteral("/dev/dri")).entryList({QStringLiteral("renderD*")}, QDir::System);
+        if (nodes.isEmpty())
+        {
+            QSKIP("no graphics device");
+        }
+        const QByteArray node = "/dev/dri/" + nodes.first().toLocal8Bit();
+        qputenv("FEZBEKY_SLOW_CARD_MS", "100");
+        const auto restore = qScopeGuard(
+            []
+            {
+                qunsetenv("FEZBEKY_SLOW_CARD_MS");
+            });
+        QList<bool> cardUsed;
+        QElapsedTimer sinceOpened;
+        qint64 switchedAfter = 0;
+        for (int start = 0; start < 2; ++start)
+        {
+            player_ =
+                std::make_unique<PlayerController>(QStringLiteral(PLAYER_PROGRAM), settings_.get());
+            PlayerSupervisor* supervisor = player_->player();
+            supervisor->setVideoSize({160, 90});
+            int frames = 0;
+            connect(supervisor, &PlayerSupervisor::frameReady, supervisor,
+                    [&frames, supervisor](int generation, int index)
+                    {
+                        ++frames;
+                        supervisor->releaseBuffer(generation, index);
+                    });
+            connect(supervisor, &PlayerSupervisor::rendererChosen, supervisor,
+                    [&](bool gpu, const QString&)
+                    {
+                        cardUsed.append(gpu);
+                        switchedAfter = sinceOpened.elapsed();
+                    });
+            sinceOpened.start();
+            player_->videoReady(node, "this card");
+            player_->open(clip_.toStdString(), 7, 0);
+            QTRY_VERIFY_WITH_TIMEOUT(!cardUsed.isEmpty(), 10000);
+            if (start == 0 && !cardUsed.first())
+            {
+                QSKIP("the graphics device can't share pictures");
+            }
+            if (start == 0)
+            {
+                QTRY_COMPARE_WITH_TIMEOUT(cardUsed, QList<bool>({true, false}), 10000);
+                QVERIFY2(switchedAfter < 3000, qPrintable(QString::number(switchedAfter)));
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(frames > 30, 10000);
+        }
+        QCOMPARE(cardUsed, QList<bool>({true, false, false})); // the processor from the beginning
     }
 
     void volumeIsLimitedAndRemembered()

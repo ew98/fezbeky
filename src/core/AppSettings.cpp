@@ -23,6 +23,8 @@ const QString kWindowMaximized = QStringLiteral("view/windowMaximized");
 const QString kVolume = QStringLiteral("player/volume");
 const QString kMuted = QStringLiteral("player/muted");
 const QString kLoud = QStringLiteral("player/allowVolumeAbove100");
+const QString kUnusableCard = QStringLiteral("player/unusableCard");
+const QString kUnusableSince = QStringLiteral("player/unusableCardSince");
 const QString kStrip = QStringLiteral("player/pictureStrip");
 
 } // namespace
@@ -237,6 +239,24 @@ void AppSettings::setMuted(bool muted)
 bool AppSettings::allowLoudVolume() const
 {
     return settings_->value(kLoud, false).toBool();
+}
+
+bool AppSettings::isUnusableCard(const QByteArray& card, QDate today) const
+{
+    const QDate since = QDate::fromString(settings_->value(kUnusableSince).toString(), Qt::ISODate);
+    return !card.isEmpty() &&
+           settings_->value(kUnusableCard).toString() == QString::fromUtf8(card) &&
+           since.isValid() && since <= today && since.daysTo(today) < kCardRetryDays;
+}
+
+void AppSettings::rememberUnusableCard(const QByteArray& card, QDate today)
+{
+    if (!card.isEmpty())
+    {
+        settings_->setValue(kUnusableCard, QString::fromUtf8(card));
+        settings_->setValue(kUnusableSince, today.toString(Qt::ISODate));
+        settings_->sync();
+    }
 }
 
 bool AppSettings::showPictureStrip() const

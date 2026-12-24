@@ -7,6 +7,7 @@
 #include <QSGRendererInterface>
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
+#include <QSysInfo>
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -223,7 +224,7 @@ class RenderNodeProbe
 public:
     // Finds the graphics device Qt is using, so the player can use the same one.
     // Empty if there is none, for example with software rendering.
-    static QByteArray run()
+    static QByteArray node()
     {
         const EGLDisplay display = eglGetCurrentDisplay();
         const auto queryDisplay = reinterpret_cast<PFNEGLQUERYDISPLAYATTRIBEXTPROC>(
@@ -244,6 +245,17 @@ public:
         }
         return queryDevice(reinterpret_cast<EGLDeviceEXT>(device), EGL_DRM_RENDER_NODE_FILE_EXT);
     }
+
+    // The card and everything that decides how fast it is. Some drivers are part of the kernel.
+    static QByteArray card()
+    {
+        QByteArray name;
+        for (const GLenum part : {GL_VENDOR, GL_RENDERER, GL_VERSION})
+        {
+            name += QByteArray(reinterpret_cast<const char*>(glGetString(part))) + "; ";
+        }
+        return name + QSysInfo::kernelVersion().toUtf8();
+    }
 };
 
 } // namespace
@@ -252,6 +264,11 @@ VideoItem::VideoItem(QQuickItem* parent) : QQuickItem(parent)
 {
     setFlag(ItemHasContents);
     clock_.start();
+}
+
+VideoItem::~VideoItem()
+{
+    logShown();
 }
 
 PlayerSupervisor* VideoItem::player() const
@@ -293,7 +310,7 @@ void VideoItem::setPlayer(PlayerSupervisor* player)
                     }
                     if (pending_ >= 0 && pending_ != index)
                     {
-                        ++skipped_;
+                        shown_.addSkipped();
                         player_->releaseBuffer(generation,
                                                pending_); // never shown, a newer one is here
                     }
@@ -304,9 +321,10 @@ void VideoItem::setPlayer(PlayerSupervisor* player)
         connect(player_, &PlayerSupervisor::loaded, this,
                 [this]
                 {
+                    logShown();
+                    shown_.begin();
                     start_.begin(clock_.nsecsElapsed());
                     ofThisFile_ = false;
-                    skipped_ = 0;
                     startLogged_ = false;
                 });
         connect(player_, &PlayerSupervisor::propertyChanged, this,
@@ -337,9 +355,38 @@ void VideoItem::noteStart()
         startLogged_ = true;
         if (const QString text = start_.text(); !text.isEmpty())
         {
-            qInfo().noquote() << "Start in the window:" << text << "- skipped" << skipped_;
+            qInfo().noquote() << "Start in the window:" << text;
         }
     }
+}
+
+void VideoItem::logShown()
+{
+    if (const QString text = shown_.text(); !text.isEmpty())
+    {
+        qInfo().noquote() << "Shown in the window:" << text;
+    }
+    shown_.begin();
+}
+
+void VideoItem::timeDrawing(QQuickWindow* window)
+{
+    // On the render thread, so the window may outlive this item.
+    const auto began = std::make_shared<QElapsedTimer>();
+    connect(
+        window, &QQuickWindow::beforeSynchronizing, window,
+        [began]
+        {
+            began->start();
+        },
+        Qt::DirectConnection);
+    connect(
+        window, &QQuickWindow::frameSwapped, window,
+        [began, drawing = drawingNs_]
+        {
+            *drawing = began->isValid() ? began->nsecsElapsed() : 0;
+        },
+        Qt::DirectConnection);
 }
 
 void VideoItem::updateSize()
@@ -363,6 +410,14 @@ void VideoItem::geometryChange(const QRectF& now, const QRectF& before)
 void VideoItem::itemChange(ItemChange change, const ItemChangeData& data)
 {
     QQuickItem::itemChange(change, data);
+    if (change == ItemSceneChange && data.window)
+    {
+        timeDrawing(data.window);
+    }
+    if (change == ItemVisibleHasChanged && !data.boolValue)
+    {
+        logShown(); // the user left the player
+    }
     if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged)
     {
         updateSize();
@@ -376,12 +431,13 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
     if (!probed_)
     {
         probed_ = true;
-        const QByteArray node = RenderNodeProbe::run();
+        const QByteArray node = RenderNodeProbe::node();
+        const QByteArray card = node.isEmpty() ? QByteArray() : RenderNodeProbe::card();
         QMetaObject::invokeMethod(
             this,
-            [this, node]
+            [this, node, card]
             {
-                emit ready(node);
+                emit ready(node, card);
             },
             Qt::QueuedConnection);
     }
@@ -400,6 +456,7 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             outdated.swap(node->open); // closed below, once the node no longer uses its texture
             node->generation = generation_;
         }
+        const qint64 began = clock_.nsecsElapsed();
         auto& open = node->open[pending_];
         if (!open)
         {
@@ -424,6 +481,14 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             return nullptr;
         }
         noteStart();
+        if (ofThisFile_)
+        {
+            if (*drawingNs_ > 0)
+            {
+                shown_.addDrawing(*drawingNs_);
+            }
+            shown_.addPicture(began, clock_.nsecsElapsed() - began);
+        }
         node->setTexture(texture);
         node->markDirty(QSGNode::DirtyMaterial);
         node->shown = pending_;

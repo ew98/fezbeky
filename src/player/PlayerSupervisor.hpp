@@ -53,6 +53,8 @@ public:
 
 signals:
     void rendererChosen(bool gpu, const QString& reason);
+    // The player tried the graphics card and gave it up.
+    void cardFailed();
     void bufferAdded(const std::shared_ptr<fezbeky::VideoBuffer>& buffer);
     void frameReady(int generation, int index);
     void loaded();

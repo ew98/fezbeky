@@ -174,6 +174,10 @@ void PlayerSupervisor::handle(const PlayerProtocol::RendererChosen& message)
 {
     cardUnusable_ = cardUnusable_ || message.cardUnusable;
     emit rendererChosen(message.gpu, message.reason);
+    if (message.cardUnusable)
+    {
+        emit cardFailed();
+    }
 }
 
 void PlayerSupervisor::handle(const PlayerProtocol::FrameReady& message)

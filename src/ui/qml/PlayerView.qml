@@ -126,7 +126,7 @@ Rectangle {
         anchors.fill: parent
         focus: true
         player: view.controller.player
-        onReady: renderNode => view.controller.videoReady(renderNode)
+        onReady: (renderNode, card) => view.controller.videoReady(renderNode, card)
         Accessible.name: qsTr("Video")
         Keys.onPressed: event => view.handleKey(event)
         Keys.onReleased: event => {

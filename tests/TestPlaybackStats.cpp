@@ -2,6 +2,7 @@
 #include "player/DrawingPace.hpp"
 #include "player/PlaybackStats.hpp"
 #include "player/StartPace.hpp"
+#include "ui/ShownPace.hpp"
 
 #include <QTest>
 
@@ -109,6 +110,43 @@ private slots:
         {
             QVERIFY(!pace.tooSlow((i == 10 ? 300 : 5) * kMs, 25));
         }
+    }
+
+    void hopelessCardIsNoticedAtOnce()
+    {
+        DrawingPace pace;
+        for (int i = 1; i < DrawingPace::kHopelessFrames; ++i)
+        {
+            QVERIFY(!pace.hopeless(100 * kMs, 60));
+        }
+        QVERIFY(!pace.hopeless(20 * kMs, 60)); // one that isn't: count again
+        for (int i = 1; i < DrawingPace::kHopelessFrames; ++i)
+        {
+            QVERIFY(!pace.hopeless(100 * kMs, 60));
+        }
+        QVERIFY(pace.hopeless(100 * kMs, 60));
+        for (int i = 0; i < 50; ++i)
+        {
+            QVERIFY(!pace.hopeless(70 * kMs, 25)); // slow, but that takes a whole series to say
+        }
+    }
+
+    void showsWhatReachesTheScreen()
+    {
+        ShownPace pace;
+        QVERIFY(pace.text().isEmpty());
+        qint64 now = 0;
+        for (int i = 0; i < 101; ++i)
+        {
+            pace.addDrawing(30 * kMs);
+            pace.addPicture(now, 4 * kMs);
+            pace.addSkipped();
+            now += (i == 50 ? 5000 : 50) * kMs; // a pause
+        }
+        QCOMPARE(
+            pace.text(),
+            QStringLiteral("20.0 pictures per second for 5.0 s, 101 skipped; 4.0 ms to get one "
+                           "ready, 30.0 ms to draw the window"));
     }
 
     void shortPlaybackSaysSo()

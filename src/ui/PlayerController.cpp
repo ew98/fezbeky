@@ -69,6 +69,11 @@ PlayerController::PlayerController(QString playerProgram, AppSettings* settings,
                 qInfo() << "Video path:" << (gpu ? "shared GPU buffers" : "shared memory")
                         << reason;
             });
+    connect(&supervisor_, &PlayerSupervisor::cardFailed, this,
+            [this]
+            {
+                settings_->rememberUnusableCard(card_);
+            });
     connect(&supervisor_, &PlayerSupervisor::loaded, this,
             [this]
             {
@@ -243,9 +248,15 @@ void PlayerController::load(const std::filesystem::path& file, std::int64_t vide
     start();
 }
 
-void PlayerController::videoReady(const QByteArray& renderNode)
+void PlayerController::videoReady(const QByteArray& renderNode, const QByteArray& card)
 {
-    supervisor_.setRenderNode(renderNode);
+    card_ = card;
+    const bool unusable = !renderNode.isEmpty() && settings_->isUnusableCard(card);
+    if (unusable)
+    {
+        qInfo("The processor prepares the pictures: this graphics card couldn't lately");
+    }
+    supervisor_.setRenderNode(unusable ? QByteArray() : renderNode);
     videoReady_ = true;
     start();
 }

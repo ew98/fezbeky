@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <QDate>
 #include <QObject>
 #include <QSettings>
 #include <QSize>
@@ -27,6 +28,7 @@ class AppSettings : public QObject
 public:
     static constexpr int kDefaultRescanMinutes = 30;
     static constexpr QSize kLeastWindow{760, 460};
+    static constexpr int kCardRetryDays = 30;
 
     explicit AppSettings(const std::filesystem::path& file, QObject* parent = nullptr);
 
@@ -63,6 +65,11 @@ public:
     bool muted() const;
     void setMuted(bool muted);
     bool allowLoudVolume() const;
+    // A graphics card that couldn't draw videos fast enough, or at all, isn't tried again for a
+    // while. Not forever: the computer may just have been busy. card: names the card and its
+    // driver, so a new one gets its chance at once.
+    bool isUnusableCard(const QByteArray& card, QDate today = QDate::currentDate()) const;
+    void rememberUnusableCard(const QByteArray& card, QDate today = QDate::currentDate());
     bool showPictureStrip() const;
     void setShowPictureStrip(bool show);
 

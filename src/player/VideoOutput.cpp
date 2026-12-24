@@ -224,11 +224,18 @@ void VideoOutput::renderIfReady()
         drawing.finishNs += slowCardMs_ * qint64(1'000'000);
     }
     start_.addPicture(now, drawing.prepareNs + drawing.finishNs, waited);
-    if (!stats_.addFrame(now, drawing, waited))
+    const qint64 drawingNs = drawing.prepareNs + drawing.finishNs;
+    const bool hopeless = pace_.hopeless(drawingNs, videoRate_);
+    bool tooSlow = false;
+    if (stats_.addFrame(now, drawing, waited))
+    {
+        tooSlow = pace_.tooSlow(drawingNs, videoRate_);
+    }
+    else
     {
         pace_.reset();
     }
-    else if (gpu_ && pace_.tooSlow(drawing.prepareNs + drawing.finishNs, videoRate_))
+    if (gpu_ && (hopeless || tooSlow))
     {
         QMetaObject::invokeMethod(
             this,
