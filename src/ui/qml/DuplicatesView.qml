@@ -23,36 +23,10 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        ToolBar {
+        PageToolBar {
             Layout.fillWidth: true
-            background: Rectangle {
-                color: Theme.panel
-            }
-
-            RowLayout {
-                anchors.fill: parent
-
-                ToolButton {
-                    icon.source: "icons/back.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Back to library")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Back to library (Esc)")
-                    onClicked: view.closed()
-                }
-
-                Label {
-                    text: qsTr("Duplicates")
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
+            title: qsTr("Duplicates")
+            onBack: view.closed()
         }
 
         ColumnLayout {
@@ -341,99 +315,17 @@ Rectangle {
                     objectName: "trashButton"
                     enabled: view.idle && view.chosen > 0
                     text: qsTr("Move to Trash…")
-                    onClicked: {
-                        confirm.paths = view.finder.selectedPaths()
-                        confirm.size = view.finder.selectedSize
-                        confirm.alike = view.finder.selectedAlike()
-                        confirm.open()
-                    }
+                    onClicked: confirm.ask(view.finder.selectedPaths(), view.finder.selectedSize,
+                                           view.finder.selectedAlike())
                 }
             }
         }
     }
 
-    Dialog {
+    ConfirmTrashDialog {
         id: confirm
         objectName: "confirm"
-
-        property var paths: []
-        property string size
-        property int alike: 0
-
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(view.width - 80, 720)
-        modal: true
-        title: qsTr("Are you sure?")
-        // So that pressing Enter without reading moves nothing.
-        onOpened: cancelButton.forceActiveFocus()
         onClosed: view.forceActiveFocus()
         onAccepted: view.finder.moveSelectedToTrash()
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gap
-
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: confirm.paths.length === 1
-                      ? qsTr("This file (%1) will be moved to the Trash:").arg(confirm.size)
-                      : qsTr("These %1 files (%2) will be moved to the Trash:").arg(confirm.paths.length).arg(confirm.size)
-            }
-            ListView {
-                id: pathList
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, 260)
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: confirm.paths
-                ScrollBar.vertical: ScrollBar {}
-                WheelScroll {
-                    view: pathList
-                }
-                delegate: Label {
-                    required property string modelData
-                    width: pathList.width - 12
-                    bottomPadding: 4
-                    text: modelData
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WrapAnywhere
-                    font.pixelSize: 13
-                }
-            }
-            Label {
-                objectName: "alikeWarning"
-                Layout.fillWidth: true
-                visible: confirm.alike > 0
-                wrapMode: Text.Wrap
-                color: Theme.warning
-                text: confirm.paths.length === 1
-                      ? qsTr("It is not identical to a file that stays, only alike. Have you checked it?")
-                      : confirm.alike === 1
-                      ? qsTr("1 of them is not identical to a file that stays, only alike. Have you checked it?")
-                      : qsTr("%1 of them are not identical to a file that stays, only alike. Have you checked them?").arg(confirm.alike)
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.dim
-                text: qsTr("At least one file of each group stays, and the tags and categories of the files that go are kept. You can restore the files from the Trash until you empty it.")
-            }
-        }
-
-        footer: DialogButtonBox {
-            Button {
-                id: cancelButton
-                objectName: "cancelButton"
-                text: qsTr("Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-            Button {
-                objectName: "confirmButton"
-                text: qsTr("Move to Trash")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-        }
     }
 }

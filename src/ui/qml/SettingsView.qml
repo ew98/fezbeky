@@ -23,35 +23,10 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        ToolBar {
+        PageToolBar {
             Layout.fillWidth: true
-            background: Rectangle {
-                color: Theme.panel
-            }
-
-            RowLayout {
-                anchors.fill: parent
-
-                ToolButton {
-                    icon.source: "icons/back.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    Accessible.name: qsTr("Back to library")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Back to library (Esc)")
-                    onClicked: view.closed()
-                }
-
-                Label {
-                    text: qsTr("Settings")
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
+            title: qsTr("Settings")
+            onBack: view.closed()
         }
 
         ScrollView {
