@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -389,18 +390,15 @@ private:
         }
 
         BufferInfo info;
-        QCborArray layout;
+        CardMemoryLayout layout{fourcc, modifier, {}};
         for (size_t i = 0; i < static_cast<size_t>(planes); ++i)
         {
             // Planes that live in the same memory may come back without a descriptor of their own.
             const int fd = fds[i] >= 0 ? fds[i] : ::fcntl(fds[0], F_DUPFD_CLOEXEC, 0);
             info.fds.emplace_back(fd);
-            layout.append(QCborArray{offsets[i], strides[i]});
+            layout.planes.push_back({offsets[i], strides[i]});
         }
-        info.description = {{QStringLiteral("kind"), QStringLiteral("dmabuf")},
-                            {QStringLiteral("fourcc"), fourcc},
-                            {QStringLiteral("modifier"), static_cast<qint64>(modifier)},
-                            {QStringLiteral("planes"), layout}};
+        info.layout = std::move(layout);
         return info;
     }
 

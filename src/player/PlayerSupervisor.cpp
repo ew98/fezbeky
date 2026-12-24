@@ -162,7 +162,7 @@ void PlayerSupervisor::handle(const PlayerProtocol::Pong&)
 void PlayerSupervisor::handle(const PlayerProtocol::BufferAdded& message, MessageChannel::Fds& fds)
 {
     emit bufferAdded(std::make_shared<VideoBuffer>(VideoBuffer{
-        message.generation, message.index, message.size, message.description, std::move(fds)}));
+        message.generation, message.index, message.size, message.layout, std::move(fds)}));
 }
 
 void PlayerSupervisor::handle(const PlayerProtocol::RendererChosen& message)

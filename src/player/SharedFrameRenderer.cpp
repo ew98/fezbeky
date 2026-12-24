@@ -94,8 +94,7 @@ public:
             ::fcntl(fd.get(), F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL);
             memory.emplace(fd, bytes);
             BufferInfo info;
-            info.description = {{QStringLiteral("kind"), QStringLiteral("shm")},
-                                {QStringLiteral("stride"), static_cast<qint64>(stride_)}};
+            info.layout = SharedMemoryLayout{static_cast<qint64>(stride_)};
             info.fds.push_back(std::move(fd));
             result.push_back(std::move(info));
         }

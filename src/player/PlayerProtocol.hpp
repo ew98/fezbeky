@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "player/BufferLayout.hpp"
+
 #include <QByteArray>
 #include <QCborMap>
 #include <QCborValue>
@@ -89,7 +91,7 @@ public:
         int generation = 0;
         int index = 0;
         QSize size;
-        QCborMap description; // from the FrameRenderer
+        BufferLayout layout;
         bool operator==(const BufferAdded&) const = default;
     };
     // There is a new picture in this buffer. The player leaves it alone until it is released.

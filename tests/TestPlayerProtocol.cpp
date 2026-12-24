@@ -49,8 +49,13 @@ private slots:
             PlayerProtocol::Hello{1},
             PlayerProtocol::Pong{},
             PlayerProtocol::RendererChosen{true, true, QStringLiteral("too slow")},
+            PlayerProtocol::BufferAdded{7, 2, {320, 180}, SharedMemoryLayout{1280}},
+            // A modifier uses all 64 bits.
             PlayerProtocol::BufferAdded{
-                7, 2, {320, 180}, {{QStringLiteral("stride"), 1280}, {QStringLiteral("type"), 1}}},
+                7,
+                2,
+                {320, 180},
+                CardMemoryLayout{875708993, 0x8300000000606014, {{0, 1280}, {4096, 64}}}},
             PlayerProtocol::FrameReady{7, 2},
             PlayerProtocol::Loaded{},
             PlayerProtocol::Failed{QStringLiteral("damaged")},

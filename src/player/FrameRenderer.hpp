@@ -2,10 +2,9 @@
 #pragma once
 
 #include "ipc/MessageChannel.hpp"
+#include "player/BufferLayout.hpp"
 #include "player/PlaybackStats.hpp"
 
-#include <QCborArray>
-#include <QCborMap>
 #include <QSize>
 
 #include <memory>
@@ -35,7 +34,7 @@ public:
 
     struct BufferInfo
     {
-        QCborMap description;
+        BufferLayout layout;
         MessageChannel::Fds fds;
     };
 

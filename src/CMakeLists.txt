@@ -90,7 +90,8 @@ add_library(fezbeky_trash STATIC
 target_link_libraries(fezbeky_trash PUBLIC fezbeky_library)
 
 # What the window and the player process say to each other.
-add_library(fezbeky_player_protocol STATIC player/PlayerProtocol.cpp player/PlayerProtocol.hpp)
+add_library(fezbeky_player_protocol STATIC
+    player/PlayerProtocol.cpp player/PlayerProtocol.hpp player/BufferLayout.hpp)
 target_link_libraries(fezbeky_player_protocol PUBLIC fezbeky_core)
 
 # The UI's side of the player. It must not link libmpv.

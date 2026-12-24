@@ -2,8 +2,8 @@
 #pragma once
 
 #include "ipc/MessageChannel.hpp"
+#include "player/BufferLayout.hpp"
 
-#include <QCborMap>
 #include <QSize>
 
 namespace fezbeky
@@ -15,7 +15,7 @@ struct VideoBuffer
     int generation = 0;
     int index = 0;
     QSize size;
-    QCborMap description;
+    BufferLayout layout;
     MessageChannel::Fds fds;
 };
 

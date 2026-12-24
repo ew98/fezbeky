@@ -65,7 +65,7 @@ private slots:
         QCOMPARE(buffers.count(), 3);
         const auto buffer = buffers[0][0].value<std::shared_ptr<VideoBuffer>>();
         const size_t bytes =
-            static_cast<size_t>(buffer->description[QStringLiteral("stride")].toInteger()) * 180;
+            static_cast<size_t>(std::get<SharedMemoryLayout>(buffer->layout).stride) * 180;
         void* memory = ::mmap(nullptr, bytes, PROT_READ, MAP_SHARED, buffer->fds[0].get(), 0);
         QVERIFY(memory != MAP_FAILED);
         const auto* pixel = static_cast<const uchar*>(memory) + bytes / 2 + 640;
@@ -292,7 +292,7 @@ private slots:
                     {
                         const auto buffer = added[0].value<std::shared_ptr<VideoBuffer>>();
                         if (buffer->generation == generation && buffer->index == index &&
-                            buffer->description.contains(QStringLiteral("stride")))
+                            std::holds_alternative<SharedMemoryLayout>(buffer->layout))
                         {
                             pictures.push_back(pixel(
                                 *buffer, {buffer->size.width() / 2, buffer->size.height() / 2}));
@@ -410,8 +410,8 @@ private slots:
         QVERIFY(!chosen[1][0].toBool());
         frames.clear();
         QTRY_VERIFY(frames.count() > 20);
-        QVERIFY(buffers.last()[0].value<std::shared_ptr<VideoBuffer>>()->description.contains(
-            QStringLiteral("stride")));
+        QVERIFY(std::holds_alternative<SharedMemoryLayout>(
+            buffers.last()[0].value<std::shared_ptr<VideoBuffer>>()->layout));
         QCOMPARE(failed.count(), 0);
 
         // The next video doesn't try the card again.
@@ -613,8 +613,7 @@ private:
 
     static Pixel pixel(const VideoBuffer& buffer, QPoint at)
     {
-        const auto stride =
-            static_cast<size_t>(buffer.description[QStringLiteral("stride")].toInteger());
+        const auto stride = static_cast<size_t>(std::get<SharedMemoryLayout>(buffer.layout).stride);
         const size_t bytes = stride * static_cast<size_t>(buffer.size.height());
         void* memory = ::mmap(nullptr, bytes, PROT_READ, MAP_SHARED, buffer.fds[0].get(), 0);
         if (memory == MAP_FAILED)

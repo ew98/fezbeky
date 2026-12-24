@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/VideoItem.hpp"
 
-#include <QCborArray>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -27,13 +26,13 @@ public:
     OpenBuffer(std::shared_ptr<VideoBuffer> buffer, QQuickWindow* window)
         : buffer_(std::move(buffer))
     {
-        if (buffer_->description[QStringLiteral("kind")].toString() == QLatin1String("dmabuf"))
+        if (const auto* card = std::get_if<CardMemoryLayout>(&buffer_->layout))
         {
-            openGpu(window);
+            openGpu(*card, window);
         }
         else
         {
-            openShared();
+            openShared(std::get<SharedMemoryLayout>(buffer_->layout));
         }
     }
 
@@ -99,9 +98,9 @@ public:
     }
 
 private:
-    void openShared()
+    void openShared(const SharedMemoryLayout& layout)
     {
-        stride_ = buffer_->description[QStringLiteral("stride")].toInteger();
+        stride_ = layout.stride;
         bytes_ = static_cast<size_t>(stride_ * buffer_->size.height());
         if (buffer_->fds.empty() || stride_ < buffer_->size.width() * 4)
         {
@@ -111,7 +110,7 @@ private:
         memory_ = mapped == MAP_FAILED ? nullptr : mapped;
     }
 
-    void openGpu(QQuickWindow* window)
+    void openGpu(const CardMemoryLayout& layout, QQuickWindow* window)
     {
         const auto createImage =
             reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
@@ -119,9 +118,8 @@ private:
             reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
         const auto bindImage = reinterpret_cast<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>(
             eglGetProcAddress("glEGLImageTargetTexture2DOES"));
-        const QCborArray planes = buffer_->description[QStringLiteral("planes")].toArray();
         if (!createImage || !destroyImage || !bindImage ||
-            static_cast<size_t>(planes.size()) != buffer_->fds.size())
+            layout.planes.size() != buffer_->fds.size())
         {
             return;
         }
@@ -139,28 +137,23 @@ private:
             EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT,
             EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT};
 
-        const auto modifier =
-            static_cast<quint64>(buffer_->description[QStringLiteral("modifier")].toInteger());
         constexpr quint64 kUnknownModifier = 0x00ffffffffffffffULL;
-        std::vector<EGLint> attributes{
-            EGL_WIDTH,
-            buffer_->size.width(),
-            EGL_HEIGHT,
-            buffer_->size.height(),
-            EGL_LINUX_DRM_FOURCC_EXT,
-            static_cast<EGLint>(buffer_->description[QStringLiteral("fourcc")].toInteger())};
+        std::vector<EGLint> attributes{EGL_WIDTH,
+                                       buffer_->size.width(),
+                                       EGL_HEIGHT,
+                                       buffer_->size.height(),
+                                       EGL_LINUX_DRM_FOURCC_EXT,
+                                       layout.fourcc};
         for (size_t i = 0; i < buffer_->fds.size(); ++i)
         {
-            const QCborArray plane = planes[static_cast<qsizetype>(i)].toArray();
-            attributes.insert(attributes.end(),
-                              {kFd[i], buffer_->fds[i].get(), kOffset[i],
-                               static_cast<EGLint>(plane[0].toInteger()), kPitch[i],
-                               static_cast<EGLint>(plane[1].toInteger())});
-            if (modifier != kUnknownModifier)
+            const CardMemoryLayout::Plane& plane = layout.planes[i];
+            attributes.insert(attributes.end(), {kFd[i], buffer_->fds[i].get(), kOffset[i],
+                                                 plane.offset, kPitch[i], plane.stride});
+            if (layout.modifier != kUnknownModifier)
             {
                 attributes.insert(attributes.end(),
-                                  {kLow[i], static_cast<EGLint>(modifier & 0xffffffff), kHigh[i],
-                                   static_cast<EGLint>(modifier >> 32)});
+                                  {kLow[i], static_cast<EGLint>(layout.modifier & 0xffffffff),
+                                   kHigh[i], static_cast<EGLint>(layout.modifier >> 32)});
             }
         }
         attributes.push_back(EGL_NONE);

@@ -196,19 +196,59 @@ template <> struct Format<PlayerProtocol::RendererChosen>
 template <> struct Format<PlayerProtocol::BufferAdded>
 {
     static constexpr Name kKind{"buffer"};
-    static constexpr Name kDescription{"description"};
+    static constexpr Name kMemory{"memory"};
+    static constexpr Name kCard{"card"};
+    static constexpr Name kShared{"shared"};
+    static constexpr Name kStride{"stride"};
+    static constexpr Name kFourcc{"fourcc"};
+    static constexpr Name kModifier{"modifier"};
+    static constexpr Name kPlanes{"planes"};
 
     static void write(QCborMap& map, const PlayerProtocol::BufferAdded& message)
     {
         map[kGeneration] = message.generation;
         map[kBuffer] = message.index;
         writeSize(map, message.size);
-        map[kDescription] = message.description;
+        if (const auto* card = std::get_if<CardMemoryLayout>(&message.layout))
+        {
+            QCborArray planes;
+            for (const CardMemoryLayout::Plane& plane : card->planes)
+            {
+                planes.append(QCborArray{plane.offset, plane.stride});
+            }
+            map[kMemory] = kCard;
+            map[kFourcc] = card->fourcc;
+            map[kModifier] = static_cast<qint64>(card->modifier);
+            map[kPlanes] = planes;
+        }
+        else
+        {
+            map[kMemory] = kShared;
+            map[kStride] = std::get<SharedMemoryLayout>(message.layout).stride;
+        }
     }
     static PlayerProtocol::BufferAdded read(const QCborMap& map)
     {
-        return {number(map, kGeneration), number(map, kBuffer), readSize(map),
-                map[kDescription].toMap()};
+        return {number(map, kGeneration), number(map, kBuffer), readSize(map), readLayout(map)};
+    }
+
+private:
+    static BufferLayout readLayout(const QCborMap& map)
+    {
+        if (map[kMemory].toString() != kCard)
+        {
+            return SharedMemoryLayout{map[kStride].toInteger()};
+        }
+        CardMemoryLayout card;
+        card.fourcc = number(map, kFourcc);
+        card.modifier = static_cast<quint64>(map[kModifier].toInteger());
+        for (const QCborValue value : map[kPlanes].toArray())
+        {
+            const QCborArray plane = value.toArray();
+            card.planes.push_back({static_cast<int>(plane.at(0).toInteger()),
+                                   static_cast<int>(plane.at(1).toInteger())});
+        }
+        return card;
     }
 };
 

@@ -316,8 +316,7 @@ void PlayerHost::applySize()
     stats_.disturb(clock_.nsecsElapsed());
     for (size_t i = 0; i < buffers.size(); ++i)
     {
-        send(PlayerProtocol::BufferAdded{generation_, static_cast<int>(i), size,
-                                         buffers[i].description},
+        send(PlayerProtocol::BufferAdded{generation_, static_cast<int>(i), size, buffers[i].layout},
              std::move(buffers[i].fds));
     }
     frameWaiting_ = true;
