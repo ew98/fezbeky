@@ -1012,6 +1012,10 @@ private slots:
         QVERIFY(!item("trashButton")->isEnabled());
         QTRY_VERIFY(item("extrasButton")->isVisible());
         QTest::qWait(50); // the buttons take their places
+        click("copy");
+        QCOMPARE(finder_->selected().size(), 1);
+        click("copy");
+        QVERIFY(finder_->selected().isEmpty());
         click("extrasButton");
         QCOMPARE(finder_->selected().size(), 3);
         QSignalSpy played(finder_.get(), &DuplicateFinder::playRequested);
