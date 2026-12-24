@@ -256,19 +256,9 @@ Item {
         Repeater {
             model: tile.video.tags
 
-            Label {
+            LabelChip {
                 required property string modelData
                 text: modelData
-                font.pixelSize: 11
-                color: Theme.text
-                leftPadding: 6
-                rightPadding: 6
-                topPadding: 1
-                bottomPadding: 1
-                background: Rectangle {
-                    color: "#3a4048"
-                    radius: 8
-                }
             }
         }
     }
@@ -335,20 +325,10 @@ Item {
                 Repeater {
                     model: labelsBadge.categories
 
-                    Label {
+                    LabelChip {
                         required property string modelData
+                        kind: LabelKind.Category
                         text: modelData
-                        font.pixelSize: 11
-                        color: Theme.text
-                        leftPadding: 6
-                        rightPadding: 6
-                        topPadding: 1
-                        bottomPadding: 1
-                        background: Rectangle {
-                            color: "transparent"
-                            border.color: Theme.accent
-                            radius: 3
-                        }
                     }
                 }
             }
@@ -366,19 +346,9 @@ Item {
                 Repeater {
                     model: labelsBadge.tags
 
-                    Label {
+                    LabelChip {
                         required property string modelData
                         text: modelData
-                        font.pixelSize: 11
-                        color: Theme.text
-                        leftPadding: 6
-                        rightPadding: 6
-                        topPadding: 1
-                        bottomPadding: 1
-                        background: Rectangle {
-                            color: "#3a4048"
-                            radius: 8
-                        }
                     }
                 }
             }

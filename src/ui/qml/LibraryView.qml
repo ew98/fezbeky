@@ -393,62 +393,13 @@ Item {
         }
     }
 
-    // Videos waiting to go to the Trash, with Undo; then what happened.
-    Rectangle {
-        id: trashBar
-
-        readonly property bool waiting: view.trash !== null && view.trash.waiting > 0
-        readonly property bool moving: view.trash !== null && view.trash.moving
-        readonly property string message: view.trash !== null ? view.trash.message : ""
-
+    TrashBar {
         objectName: "trashBar"
-        visible: waiting || moving || message !== ""
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: Theme.gap * 2
-        width: Math.min(parent.width - Theme.gap * 4, trashRow.implicitWidth + Theme.gap * 2 + 2)
-        height: trashRow.implicitHeight + Theme.gap
-        radius: 6
-        color: Theme.raised
-        border.color: Theme.dim
-
-        RowLayout {
-            id: trashRow
-            anchors.fill: parent
-            anchors.leftMargin: Theme.gap
-            anchors.rightMargin: Theme.gap
-            spacing: Theme.gap
-
-            Label {
-                id: trashText
-                // Wraps only past 640 pixels; otherwise as wide as its text, which sets the bar's.
-                Layout.preferredWidth: Math.min(Math.ceil(trashMeasure.advanceWidth) + 1, 640)
-                wrapMode: Text.Wrap
-                color: Theme.text
-                text: trashBar.waiting
-                      ? (view.trash.waiting === 1
-                         ? qsTr("1 video will be moved to the Trash in %1 s").arg(view.trash.secondsLeft)
-                         : qsTr("%1 videos will be moved to the Trash in %2 s").arg(view.trash.waiting).arg(view.trash.secondsLeft))
-                      : trashBar.moving ? qsTr("Moving to the Trash…") : trashBar.message
-            }
-            // The text's width on one line.
-            TextMetrics {
-                id: trashMeasure
-                font: trashText.font
-                text: trashText.text
-            }
-            Button {
-                objectName: "trashUndo"
-                visible: trashBar.waiting
-                text: qsTr("Undo")
-                onClicked: view.trash.undo()
-            }
-            Button {
-                visible: !trashBar.waiting && !trashBar.moving
-                text: qsTr("OK")
-                onClicked: view.trash.clearMessage()
-            }
-        }
+        maximumWidth: parent.width - Theme.gap * 4
+        trash: view.trash
     }
 
     LabelEditor {
