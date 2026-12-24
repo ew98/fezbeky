@@ -7,7 +7,8 @@
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-linux-fezbeky",
         "VCPKG_HOST_TRIPLET": "x64-linux-fezbeky",
-        "VCPKG_INSTALLED_DIR": "${sourceDir}/.deps/installed"
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/.deps/installed",
+        "VCPKG_INSTALL_OPTIONS": "--clean-buildtrees-after-build;--clean-packages-after-build"
       }
     },
     { "name": "dev", "inherits": "base", "binaryDir": "${sourceDir}/build/dev",

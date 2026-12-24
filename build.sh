@@ -261,7 +261,13 @@ then
 fi
 echo
 
+# Cleaning up under another build that is still running would break it.
+mkdir -p .deps
+exec 9> .deps/build-lock
+flock -n 9 || { echo "Another build is running in this folder." >&2; exit 1; }
+
 began=$SECONDS
+tools/tidy.py before
 tools/bootstrap.sh
 options=()
 [ "$target" != flatpak ] || options=(-B build/flatpak -DCMAKE_INSTALL_PREFIX=/app -DBUILD_TESTING=OFF)
@@ -282,6 +288,7 @@ then
 fi
 [ "$target" != flatpak ] || tools/build-flatpak.sh
 [ "$target" != test ] || ctest --test-dir build/dev --output-on-failure -j "$(((threads + 1) / 2))"
+tools/tidy.py after
 
 echo
 echo "Done in $(duration $((SECONDS - began))) (libraries and setup: $(duration $library_time))."

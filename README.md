@@ -117,13 +117,11 @@ If the first build is interrupted, run the same command again. Finished librarie
 
 ### Disk space
 
-Most of `.deps/` is temporary files from compiling the libraries. Once the build has finished, you can delete them:
+The first build needs a lot of room while it compiles Qt. Afterwards the project folder takes up about 1.5 GB: the finished libraries, the source code of some of them, and the compiled app.
 
-```
-rm -rf .deps/vcpkg/buildtrees
-```
+`build.sh` cleans up by itself, before and after each build. It deletes what compiling the libraries and packaging the Flatpak leave behind, downloads that aren't needed again, and compiled files whose source is gone. It never touches the packages in `dist/`. `tools/tidy.py after` does the same without building.
 
-To start again from nothing, delete `.deps/` and `build/`. vcpkg also keeps a cache of finished libraries in `~/.cache/vcpkg`, which makes rebuilding them much quicker.
+To start again from nothing, delete `.deps/` and `build/`. vcpkg also keeps a cache of finished libraries in `~/.cache/vcpkg`, about 110 MB. With it, the libraries are back within seconds instead of being compiled again, as long as the compiler and the settings are the same.
 
 ### Without the script
 
@@ -212,7 +210,7 @@ tests/              one program per area, run by ctest
 packaging/
   flatpak/, linux/  the Flatpak manifest, menu entry and icon
   vcpkg/            our own library recipes and build settings
-tools/              setup, Flatpak build, licence and source checks
+tools/              setup, Flatpak build, cleaning up, licence and source checks
 ```
 
 Not in Git, and recreated by the build: `.deps/` (libraries), `build/` (compiled files) and `dist/` (the finished package).
