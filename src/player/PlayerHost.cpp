@@ -35,7 +35,7 @@ PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
                                       Qt::QueuedConnection);
         },
         this);
-    connect(&output_, &VideoOutput::switchFinished, this, &PlayerHost::reportEndAfterSwitch);
+    connect(&output_, &VideoOutput::switchFinished, this, &PlayerHost::askWhetherEnded);
     connect(&channel_, &MessageChannel::received, this, &PlayerHost::receive);
     connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStatistics);
     statsTimer_.start(2000);
@@ -141,21 +141,66 @@ void PlayerHost::handle(const PlayerProtocol::Ping&)
     send(PlayerProtocol::Pong{});
 }
 
-void PlayerHost::reportEndAfterSwitch()
+void PlayerHost::ask(Question question)
 {
-    // Not reported during the switch, see flagChanged.
-    if (reachedEnd())
+    const auto number = static_cast<std::uint64_t>(question);
+    switch (question)
+    {
+    case Question::End:
+        mpv_get_property_async(mpv_.get(), number, "eof-reached", MPV_FORMAT_FLAG);
+        break;
+    case Question::Duration:
+        mpv_get_property_async(mpv_.get(), number, "duration", MPV_FORMAT_DOUBLE);
+        break;
+    case Question::FrameRate:
+        mpv_get_property_async(mpv_.get(), number, "container-fps", MPV_FORMAT_DOUBLE);
+        break;
+    }
+}
+
+void PlayerHost::answered(const mpv_event& reply)
+{
+    const void* value =
+        reply.error < 0 ? nullptr : static_cast<const mpv_event_property*>(reply.data)->data;
+    switch (static_cast<Question>(reply.reply_userdata))
+    {
+    case Question::End:
+        endAnswered(value && *static_cast<const int*>(value) != 0);
+        break;
+    case Question::Duration:
+        if (value)
+        {
+            send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"),
+                                                 *static_cast<const double*>(value)});
+        }
+        break;
+    case Question::FrameRate:
+        output_.setVideoRate(value ? *static_cast<const double*>(value) : 0);
+        break;
+    }
+}
+
+void PlayerHost::askWhetherEnded()
+{
+    askingEnd_ = true;
+    ask(Question::End);
+}
+
+void PlayerHost::endAnswered(bool ended)
+{
+    // Meanwhile the video may play again, or a switch may have begun, after which mpv is asked
+    // again.
+    if (!askingEnd_ || output_.isSwitching())
+    {
+        return;
+    }
+    askingEnd_ = false;
+    if (ended)
     {
         ended_ = true;
         updatePlaying();
         send(PlayerProtocol::PropertyChanged{QStringLiteral("eof-reached"), true});
     }
-}
-
-bool PlayerHost::reachedEnd() const
-{
-    int ended = 0;
-    return mpv_get_property(mpv_.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended != 0;
 }
 
 void PlayerHost::handle(const PlayerProtocol::Start& message)
@@ -284,7 +329,11 @@ void PlayerHost::handle(const PlayerProtocol::SetProperty& message)
         qWarning("Refused player property %s", name.constData());
         return;
     }
-    mpv_set_property_string(mpv_.get(), name.constData(), value.constData());
+    // Not waiting for mpv: at the start of a video it waits for this thread to draw the first
+    // picture. Each waited for the other, for 0.2 seconds.
+    const char* text = value.constData();
+    mpv_set_property_async(mpv_.get(), 0, name.constData(), MPV_FORMAT_STRING,
+                           static_cast<void*>(&text));
 }
 
 void PlayerHost::drainEvents()
@@ -314,6 +363,9 @@ void PlayerHost::drainEvents()
         case MPV_EVENT_LOG_MESSAGE:
             logged(*static_cast<const mpv_event_log_message*>(event->data));
             break;
+        case MPV_EVENT_GET_PROPERTY_REPLY:
+            answered(*event);
+            break;
         case MPV_EVENT_PROPERTY_CHANGE:
             propertyChanged(*static_cast<const mpv_event_property*>(event->data));
             break;
@@ -326,13 +378,11 @@ void PlayerHost::drainEvents()
 void PlayerHost::fileLoaded()
 {
     output_.startFile();
-    output_.setVideoRate(MpvProperty::number(mpv_.get(), "container-fps").value_or(0));
+    output_.setVideoRate(0); // not the one of the file before
     send(PlayerProtocol::Loaded{});
-    // mpv doesn't always report it if the file before was just as long.
-    if (const auto duration = MpvProperty::number(mpv_.get(), "duration"))
-    {
-        send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"), *duration});
-    }
+    // mpv doesn't always report these if they were the same for the file before.
+    ask(Question::FrameRate);
+    ask(Question::Duration);
 }
 
 void PlayerHost::seekingChanged(bool seeking)
@@ -411,12 +461,18 @@ void PlayerHost::flagChanged(QLatin1StringView name, bool on)
     }
     else if (name == "eof-reached"_L1)
     {
-        // A video without sound seems to have ended while its picture is off.
-        if (on && (output_.isSwitching() || !reachedEnd()))
+        if (on)
         {
+            // Told to the window once mpv has confirmed it. A video without sound seems to have
+            // ended while its picture is off for the switch to the processor.
+            if (!output_.isSwitching())
+            {
+                askWhetherEnded();
+            }
             return;
         }
-        ended_ = on;
+        askingEnd_ = false;
+        ended_ = false;
         updatePlaying();
     }
     send(PlayerProtocol::PropertyChanged{name, on});

@@ -37,7 +37,18 @@ private:
 
     using Mpv = std::unique_ptr<mpv_handle, MpvDeleter>;
 
+    // What mpv is asked for. Its answer comes back with the same number.
+    enum class Question : std::uint64_t
+    {
+        End,
+        Duration,
+        FrameRate
+    };
+
     static Mpv createMpv();
+    // Doesn't wait for the answer: mpv may need this thread to draw a picture first.
+    void ask(Question question);
+    void answered(const mpv_event& reply);
     void receive(const QCborMap& map);
     // One for every message in PlayerProtocol::ToPlayer, or it doesn't compile.
     void handle(const PlayerProtocol::Start& message);
@@ -48,8 +59,9 @@ private:
     void handle(const PlayerProtocol::ReleaseBuffer& message);
     void handle(const PlayerProtocol::BufferUnusable& message);
     void handle(const PlayerProtocol::Ping& message);
-    void reportEndAfterSwitch();
-    bool reachedEnd() const;
+    // Asks mpv whether the video has ended; endAnswered gets the answer.
+    void askWhetherEnded();
+    void endAnswered(bool ended);
     void sendStatistics();
     // Notes a change that decides whether playback is steady.
     void updatePlaying();
@@ -76,6 +88,7 @@ private:
     QSize videoSize_;
     bool paused_ = false;
     bool ended_ = false;
+    bool askingEnd_ = false; // an answer from mpv is still to come, and still matters
     bool seeking_ = false;
     double speed_ = 1;
     QTimer decodingTimer_;

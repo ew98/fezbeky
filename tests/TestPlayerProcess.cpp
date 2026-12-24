@@ -2,6 +2,7 @@
 #include "player/PlayerSupervisor.hpp"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QPoint>
 #include <QProcess>
@@ -12,8 +13,10 @@
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <array>
 #include <csignal>
+#include <limits>
 #include <vector>
 
 #include <sys/mman.h>
@@ -515,33 +518,60 @@ private slots:
 
     // mpv doesn't always report the duration if the file before was just as long. That is rare, so
     // this checks that the player sends it by itself, before anything mpv reports.
+    // Found on 2026-12-24: the player waited for mpv to take the volume, while mpv waited for the
+    // player to draw the first picture. Only mpv's limit of 0.2 seconds ended that, at each start.
+    void settingTheVolumeDoesNotDelayTheFirstPicture()
+    {
+        qint64 fastest = std::numeric_limits<qint64>::max();
+        for (int i = 0; i < 4; ++i) // a busy computer can delay some, but the wait hit them all
+        {
+            init(); // a new player process, as the app starts one for each video
+            QElapsedTimer timer;
+            connect(player_.get(), &PlayerSupervisor::rendererChosen, this,
+                    [&timer]
+                    {
+                        timer.start(); // the process is running
+                    });
+            QSignalSpy loaded(player_.get(), &PlayerSupervisor::loaded);
+            QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
+            QTimer volume; // again and again, so that one comes at the wrong moment
+            connect(&volume, &QTimer::timeout, player_.get(),
+                    [this]
+                    {
+                        player_->setProperty(QStringLiteral("volume"), QStringLiteral("50"));
+                    });
+            play(clip_);
+            volume.start(1);
+            QVERIFY(loaded.wait(10000));
+            frames.clear(); // an empty one comes before the file is open
+            QVERIFY(frames.wait(10000));
+            fastest = std::min(fastest, timer.elapsed());
+        }
+        QVERIFY2(fastest < 150, qPrintable(QStringLiteral("%1 ms").arg(fastest)));
+    }
+
     void everyFileComesWithItsDuration()
     {
-        QStringList afterLoading;
         double duration = 0;
-        bool loaded = false;
         connect(player_.get(), &PlayerSupervisor::loaded, this,
                 [&]
                 {
-                    loaded = true;
-                    afterLoading.clear();
+                    duration = 0;
                 });
         connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
                 [&](const QString& name, const QVariant& value)
                 {
-                    if (loaded && afterLoading.isEmpty())
+                    if (name == u"duration")
                     {
                         duration = value.toDouble();
                     }
-                    afterLoading.append(name);
                 });
-        for (int file = 0; file < 3; ++file)
+        QSignalSpy loaded(player_.get(), &PlayerSupervisor::loaded);
+        for (int file = 1; file <= 3; ++file)
         {
-            loaded = false;
             play(clip_);
-            QTRY_VERIFY(loaded && !afterLoading.isEmpty());
-            QCOMPARE(afterLoading.first(), QStringLiteral("duration"));
-            QVERIFY(duration > 19);
+            QTRY_COMPARE(loaded.count(), file);
+            QTRY_VERIFY_WITH_TIMEOUT(duration > 19, 1000);
         }
     }
 

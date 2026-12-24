@@ -4,7 +4,6 @@
 #include <QByteArray>
 
 #include <memory>
-#include <optional>
 
 #include <mpv/client.h>
 
@@ -19,17 +18,6 @@ public:
     {
         const std::unique_ptr<char, Deleter> text(mpv_get_property_string(mpv, name));
         return QByteArray(text.get());
-    }
-
-    // Empty if it has no value now.
-    static std::optional<double> number(mpv_handle* mpv, const char* name)
-    {
-        double value = 0;
-        if (mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value) < 0)
-        {
-            return {};
-        }
-        return value;
     }
 
 private:
