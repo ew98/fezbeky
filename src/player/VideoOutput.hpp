@@ -43,6 +43,8 @@ public:
     void setVideoRate(double framesPerSecond);
     // The window no longer shows this buffer.
     void release(int generation, int index);
+    // The window can't open these buffers. reason: for the log.
+    void reject(int generation, const QString& reason);
 
     // The measurements begin again.
     void startFile();

@@ -61,6 +61,14 @@ public:
         int index = 0;
         bool operator==(const ReleaseBuffer&) const = default;
     };
+
+    // The window can't open a buffer it was given, so it can't show anything.
+    struct BufferUnusable
+    {
+        int generation = 0;
+        QString reason; // for the log
+        bool operator==(const BufferUnusable&) const = default;
+    };
     // Answered with Pong.
     struct Ping
     {
@@ -118,7 +126,8 @@ public:
         bool operator==(const PropertyChanged&) const = default;
     };
 
-    using ToPlayer = std::variant<Start, Load, Resize, Command, SetProperty, ReleaseBuffer, Ping>;
+    using ToPlayer = std::variant<Start, Load, Resize, Command, SetProperty, ReleaseBuffer,
+                                  BufferUnusable, Ping>;
     using ToWindow = std::variant<Hello, Pong, RendererChosen, BufferAdded, FrameReady, Loaded,
                                   Failed, PropertyChanged>;
 

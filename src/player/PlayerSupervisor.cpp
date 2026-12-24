@@ -63,6 +63,11 @@ void PlayerSupervisor::releaseBuffer(int generation, int index)
     send(PlayerProtocol::ReleaseBuffer{generation, index});
 }
 
+void PlayerSupervisor::rejectBuffers(int generation, const QString& reason)
+{
+    send(PlayerProtocol::BufferUnusable{generation, reason});
+}
+
 void PlayerSupervisor::send(const PlayerProtocol::ToPlayer& message)
 {
     if (channel_)

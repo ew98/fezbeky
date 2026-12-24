@@ -189,6 +189,14 @@ void VideoOutput::release(int generation, int index)
     }
 }
 
+void VideoOutput::reject(int generation, const QString& reason)
+{
+    if (generation == generation_)
+    {
+        switchToProcessor(reason);
+    }
+}
+
 void VideoOutput::renderIfReady()
 {
     const auto free = std::find(busy_.begin(), busy_.end(), false);

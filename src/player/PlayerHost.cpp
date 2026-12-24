@@ -173,6 +173,11 @@ void PlayerHost::handle(const PlayerProtocol::ReleaseBuffer& message)
     output_.release(message.generation, message.index);
 }
 
+void PlayerHost::handle(const PlayerProtocol::BufferUnusable& message)
+{
+    output_.reject(message.generation, message.reason);
+}
+
 void PlayerHost::handle(const PlayerProtocol::Load& message)
 {
     // Only absolute local paths, so mpv can never read this as a URL.

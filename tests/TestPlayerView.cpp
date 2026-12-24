@@ -5,11 +5,13 @@
 #include "ui/PosterProvider.hpp"
 #include "ui/VideoItem.hpp"
 
+#include <QDir>
 #include <QProcess>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -29,6 +31,75 @@ private:
     }
 
 private slots:
+    void initTestCase()
+    {
+        // The video driver library built for this app only looks for drivers in its own folder.
+        if (!qEnvironmentVariableIsSet("LIBVA_DRIVERS_PATH"))
+        {
+            qputenv("LIBVA_DRIVERS_PATH", "/usr/lib/x86_64-linux-gnu/dri");
+        }
+    }
+
+    void windowThatCannotOpenTheCardsPictures_data()
+    {
+        QTest::addColumn<QString>("node");
+        const QDir devices(QStringLiteral("/dev/dri"));
+        const QStringList names = devices.entryList({QStringLiteral("renderD*")}, QDir::System);
+        for (const QString& name : names)
+        {
+            QTest::newRow(qPrintable(name)) << devices.filePath(name);
+        }
+        if (names.isEmpty())
+        {
+            QTest::newRow("none") << QString();
+        }
+    }
+
+    // This window is drawn without the graphics card, so it can't open pictures from there.
+    void windowThatCannotOpenTheCardsPictures()
+    {
+        QFETCH(QString, node);
+        if (node.isEmpty())
+        {
+            QSKIP("no graphics device");
+        }
+        const QString clip = dir_.filePath(QStringLiteral("red.mkv"));
+        QCOMPARE(QProcess::execute(
+                     QStringLiteral("ffmpeg"),
+                     QStringLiteral("-y -v error -f lavfi -i color=red:size=320x180:rate=25:"
+                                    "duration=20 -c:v libx264 -pix_fmt yuv420p")
+                             .split(u' ')
+                         << clip),
+                 0);
+        PlayerSupervisor player(QStringLiteral(PLAYER_PROGRAM));
+        player.setRenderNode(node.toLocal8Bit());
+        QSignalSpy chosen(&player, &PlayerSupervisor::rendererChosen);
+        QSignalSpy failed(&player, &PlayerSupervisor::failed);
+        QQuickWindow window;
+        window.resize(320, 180);
+        VideoItem video(window.contentItem());
+        video.setSize({320, 180});
+        video.setPlayer(&player);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        player.load(clip.toStdString());
+        QTRY_VERIFY(!chosen.isEmpty());
+        if (!chosen[0][0].toBool())
+        {
+            QSKIP(qPrintable(chosen[0][1].toString()));
+        }
+        const auto showsRed = [&window]
+        {
+            const QImage picture = window.grabWindow();
+            const QColor middle = picture.pixelColor(picture.width() / 2, picture.height() / 2);
+            return middle.red() > 200 && middle.green() < 40 && middle.blue() < 40;
+        };
+        QTRY_VERIFY(showsRed());
+        QCOMPARE(chosen.count(), 2);
+        QVERIFY(!chosen[1][0].toBool());
+        QCOMPARE(failed.count(), 0);
+    }
+
     void buttonReplaysAfterTheEnd()
     {
         const QString clip = dir_.filePath(QStringLiteral("clip.mkv"));

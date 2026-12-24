@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/VideoItem.hpp"
 
+#include <QDebug>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -57,6 +58,12 @@ public:
         return *buffer_;
     }
 
+    // Why there is no texture, for the log.
+    QString problem() const
+    {
+        return problem_;
+    }
+
     // Call once per frame: shared-memory frames have to be uploaded again.
     QSGTexture* texture(QQuickWindow* window)
     {
@@ -104,10 +111,16 @@ private:
         bytes_ = static_cast<size_t>(stride_ * buffer_->size.height());
         if (buffer_->fds.empty() || stride_ < buffer_->size.width() * 4)
         {
+            problem_ = QStringLiteral("the window got an incomplete buffer");
             return;
         }
         void* mapped = ::mmap(nullptr, bytes_, PROT_READ, MAP_SHARED, buffer_->fds[0].get(), 0);
-        memory_ = mapped == MAP_FAILED ? nullptr : mapped;
+        if (mapped == MAP_FAILED)
+        {
+            problem_ = QStringLiteral("the window can't open shared memory");
+            return;
+        }
+        memory_ = mapped;
     }
 
     void openGpu(const CardMemoryLayout& layout, QQuickWindow* window)
@@ -121,6 +134,7 @@ private:
         if (!createImage || !destroyImage || !bindImage ||
             layout.planes.size() != buffer_->fds.size())
         {
+            problem_ = QStringLiteral("the window can't use the graphics card's pictures");
             return;
         }
 
@@ -163,21 +177,33 @@ private:
             createImage(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes.data());
         if (image == EGL_NO_IMAGE_KHR)
         {
-            qWarning("Cannot open a shared video frame (EGL error 0x%x)", eglGetError());
+            problem_ = QStringLiteral("the window can't open the graphics card's pictures (EGL "
+                                      "error 0x%1)")
+                           .arg(eglGetError(), 0, 16);
             return;
         }
         glGenTextures(1, &name_);
         glBindTexture(GL_TEXTURE_2D, name_);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGetError(); // forgets an earlier one
         bindImage(GL_TEXTURE_2D, image);
+        const GLenum error = glGetError();
         destroyImage(display, image);
+        if (error != GL_NO_ERROR)
+        {
+            problem_ = QStringLiteral("the window can't show the graphics card's pictures (OpenGL "
+                                      "error 0x%1)")
+                           .arg(error, 0, 16);
+            return;
+        }
         texture_.reset(
             QNativeInterface::QSGOpenGLTexture::fromNative(name_, window, buffer_->size));
     }
 
     std::shared_ptr<VideoBuffer> buffer_;
     std::unique_ptr<QSGTexture> texture_;
+    QString problem_;
     GLuint name_ = 0;
     void* memory_ = nullptr;
     size_t bytes_ = 0;
@@ -343,6 +369,17 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         QSGTexture* texture = open->texture(window());
         if (!texture)
         {
+            qWarning().noquote() << "No picture:" << open->problem();
+            QMetaObject::invokeMethod(
+                this,
+                [this, generation = open->info().generation, reason = open->problem()]
+                {
+                    if (player_)
+                    {
+                        player_->rejectBuffers(generation, reason);
+                    }
+                },
+                Qt::QueuedConnection);
             pending_ = -1;
             delete node;
             return nullptr;

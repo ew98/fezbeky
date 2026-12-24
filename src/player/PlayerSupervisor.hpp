@@ -43,6 +43,9 @@ public:
     void command(const QStringList& args);
     void setProperty(const QString& name, const QString& value);
     void releaseBuffer(int generation, int index);
+    // The window can't open this set of buffers. If they are on the graphics card, new ones in
+    // shared memory follow. reason: for the log.
+    void rejectBuffers(int generation, const QString& reason);
     void stop();
 
     qint64 processId() const;

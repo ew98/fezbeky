@@ -29,6 +29,7 @@ private slots:
             PlayerProtocol::Command{{QStringLiteral("seek"), QStringLiteral("-5")}},
             PlayerProtocol::SetProperty{QStringLiteral("volume"), QStringLiteral("80")},
             PlayerProtocol::ReleaseBuffer{7, 2},
+            PlayerProtocol::BufferUnusable{7, QStringLiteral("EGL error 0x3008")},
             PlayerProtocol::Ping{},
         };
         std::set<std::size_t> kinds;

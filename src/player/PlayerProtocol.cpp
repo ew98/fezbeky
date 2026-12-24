@@ -16,6 +16,7 @@ using Name = QLatin1StringView;
 
 constexpr Name kType("type");
 constexpr Name kGeneration("generation");
+constexpr Name kReason{"reason"};
 constexpr Name kBuffer("buffer");
 constexpr Name kWidth("width");
 constexpr Name kHeight("height");
@@ -149,6 +150,21 @@ template <> struct Format<PlayerProtocol::ReleaseBuffer>
     }
 };
 
+template <> struct Format<PlayerProtocol::BufferUnusable>
+{
+    static constexpr Name kKind{"unusable"};
+
+    static void write(QCborMap& map, const PlayerProtocol::BufferUnusable& message)
+    {
+        map[kGeneration] = message.generation;
+        map[kReason] = message.reason;
+    }
+    static PlayerProtocol::BufferUnusable read(const QCborMap& map)
+    {
+        return {number(map, kGeneration), map[kReason].toString()};
+    }
+};
+
 template <> struct Format<PlayerProtocol::Ping> : EmptyFormat<PlayerProtocol::Ping>
 {
     static constexpr Name kKind{"ping"};
@@ -179,7 +195,6 @@ template <> struct Format<PlayerProtocol::RendererChosen>
     static constexpr Name kKind{"renderer"};
     static constexpr Name kGpu{"gpu"};
     static constexpr Name kCardUnusable{"cardUnusable"};
-    static constexpr Name kReason{"reason"};
 
     static void write(QCborMap& map, const PlayerProtocol::RendererChosen& message)
     {

@@ -46,6 +46,7 @@ private:
     void handle(const PlayerProtocol::Command& message);
     void handle(const PlayerProtocol::SetProperty& message);
     void handle(const PlayerProtocol::ReleaseBuffer& message);
+    void handle(const PlayerProtocol::BufferUnusable& message);
     void handle(const PlayerProtocol::Ping& message);
     void reportEndAfterSwitch();
     bool reachedEnd() const;
