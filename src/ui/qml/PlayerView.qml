@@ -190,67 +190,17 @@ Rectangle {
         }
     }
 
-    // A brief message after each command, like "1:23 / 5:00" or "Volume 40%".
-    Rectangle {
-        id: osd
+    PlayerMessage {
+        id: message
         anchors.horizontalCenter: parent.horizontalCenter
         y: 40
-        width: Math.max(osdText.implicitWidth + 32, osdBar.visible ? 260 : 0)
-        height: osdColumn.implicitHeight + 20
-        radius: 8
-        color: "#cc000000"
-        opacity: 0
-        visible: opacity > 0
+        progress: view.controller.duration > 0 ? view.controller.position / view.controller.duration : 0
+    }
 
-        Column {
-            id: osdColumn
-            anchors.centerIn: parent
-            spacing: 8
-
-            Label {
-                id: osdText
-                anchors.horizontalCenter: parent.horizontalCenter
-                font.pixelSize: 20
-                textFormat: Text.PlainText // it can hold a track's title, from the file
-                color: "white"
-            }
-
-            Rectangle {
-                id: osdBar
-                width: osd.width - 32
-                height: 4
-                radius: 2
-                color: "#55ffffff"
-
-                Rectangle {
-                    width: view.controller.duration > 0 ? parent.width * view.controller.position / view.controller.duration : 0
-                    height: parent.height
-                    radius: 2
-                    color: Theme.accent
-                }
-            }
-        }
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 150
-            }
-        }
-
-        Timer {
-            id: osdTimer
-            interval: 1200
-            onTriggered: osd.opacity = 0
-        }
-
-        Connections {
-            target: view.controller
-            function onNotice(text, showPosition) {
-                osdText.text = text
-                osdBar.visible = showPosition
-                osd.opacity = 1
-                osdTimer.restart()
-            }
+    Connections {
+        target: view.controller
+        function onNotice(text, showPosition) {
+            message.show(text, showPosition)
         }
     }
 
@@ -527,61 +477,9 @@ Rectangle {
         }
     }
 
-    Popup {
+    ShortcutHelp {
         id: help
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        padding: 20
         onClosed: video.forceActiveFocus()
-
-        readonly property var rows: [
-            ["Space, K", qsTr("Play / pause, or replay at the end")],
-            ["← / →", qsTr("Back / forward 5 s (hold to keep going)")],
-            ["Shift+← / →", qsTr("Back / forward 1 s")],
-            ["Ctrl+← / →", qsTr("Back / forward 60 s")],
-            ["0 – 9", qsTr("Jump to 0% – 90% (keypad or top row)")],
-            ["PageUp / PageDown", qsTr("Previous / next picture of the strip")],
-            ["P", qsTr("Show or hide the picture strip")],
-            ["↑ / ↓", qsTr("Volume up / down")],
-            ["M", qsTr("Mute")],
-            [", / .", qsTr("Previous / next frame")],
-            ["[ / ]", qsTr("Slower / faster")],
-            ["S / A", qsTr("Next subtitle / audio track")],
-            ["F, double-click", qsTr("Full screen")],
-            ["Esc", qsTr("Leave full screen, then go back")],
-            ["?", qsTr("This list")]
-        ]
-
-        background: Rectangle {
-            color: Theme.panel
-            radius: 8
-        }
-
-        contentItem: GridLayout {
-            columns: 2
-            columnSpacing: 24
-            rowSpacing: 8
-
-            Label {
-                Layout.columnSpan: 2
-                Layout.bottomMargin: 8
-                text: qsTr("Keyboard shortcuts")
-                font.pixelSize: 18
-                font.bold: true
-            }
-
-            Repeater {
-                model: help.rows.length * 2
-
-                Label {
-                    required property int index
-                    text: help.rows[Math.floor(index / 2)][index % 2]
-                    font.bold: index % 2 === 0
-                    color: index % 2 === 0 ? Theme.accent : Theme.text
-                }
-            }
-        }
     }
 
     Dialog {
