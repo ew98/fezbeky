@@ -38,6 +38,7 @@ class PlayerController : public QObject
     Q_PROPERTY(int volume READ volume NOTIFY stateChanged)
     Q_PROPERTY(bool muted READ isMuted NOTIFY stateChanged)
     Q_PROPERTY(double speed READ speed NOTIFY stateChanged)
+    Q_PROPERTY(QList<double> speeds READ speeds CONSTANT)
     Q_PROPERTY(int maxVolume READ maxVolume CONSTANT)
     // The picture strip: each picture's time in seconds and image source, and which one belongs
     // to the current position (-1 for none).
@@ -62,6 +63,8 @@ public:
     int volume() const;
     bool isMuted() const;
     double speed() const;
+    // The ones to choose from, slowest first.
+    static QList<double> speeds();
     int maxVolume() const;
     QVariantList strip() const;
     int stripIndex() const;
@@ -93,6 +96,8 @@ public:
     Q_INVOKABLE void setVolume(int volume);
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void frameStep(int direction);
+    Q_INVOKABLE void setSpeed(double speed);
+    // To the next faster or slower of the speeds.
     Q_INVOKABLE void changeSpeed(int direction);
     Q_INVOKABLE void cycleSubtitles();
     Q_INVOKABLE void cycleAudio();

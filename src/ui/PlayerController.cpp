@@ -191,6 +191,11 @@ double PlayerController::speed() const
     return speed_;
 }
 
+QList<double> PlayerController::speeds()
+{
+    return {kSpeeds.begin(), kSpeeds.end()};
+}
+
 int PlayerController::maxVolume() const
 {
     return settings_->allowLoudVolume() ? 130 : 100;
@@ -403,7 +408,12 @@ void PlayerController::changeSpeed(int direction)
     std::ptrdiff_t index = current == kSpeeds.end() ? 3 : current - kSpeeds.begin();
     index = std::clamp<std::ptrdiff_t>(index + direction, 0,
                                        static_cast<std::ptrdiff_t>(kSpeeds.size()) - 1);
-    const double speed = kSpeeds[static_cast<std::size_t>(index)];
+    setSpeed(kSpeeds[static_cast<std::size_t>(index)]);
+}
+
+void PlayerController::setSpeed(double speed)
+{
+    speed = std::clamp(speed, kSpeeds.front(), kSpeeds.back());
     supervisor_.command({QStringLiteral("set"), QStringLiteral("speed"), QString::number(speed)});
     emit notice(tr("Speed %1×").arg(speed), false);
 }

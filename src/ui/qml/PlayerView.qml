@@ -15,7 +15,7 @@ Rectangle {
     signal fullScreenToggled
 
     readonly property bool controlsShown: controlsVisible || !controller.playing || seekBar.pressed
-                                          || volumeSlider.pressed || bar.hovered
+                                          || volumeSlider.pressed || bar.hovered || speedMenu.visible
     property bool controlsVisible: true
 
     color: "black"
@@ -413,12 +413,6 @@ Rectangle {
                     font.features: { "tnum": 1 }
                 }
 
-                Label {
-                    visible: Math.abs(view.controller.speed - 1) > 0.01
-                    text: view.controller.speed + "×"
-                    color: Theme.warning
-                }
-
                 Item {
                     Layout.fillWidth: true
                 }
@@ -447,6 +441,50 @@ Rectangle {
                         value: view.controller.muted ? 0 : view.controller.volume
                     }
                     onMoved: view.controller.setVolume(Math.round(value))
+                }
+
+                ToolButton {
+                    id: speedButton
+                    objectName: "speedButton"
+                    // As wide as the longest, so that nothing beside it moves.
+                    Layout.preferredWidth: widestSpeed.width + 20
+                    text: view.controller.speed + "×"
+                    palette.buttonText: view.controller.speed === 1 ? "white" : Theme.warning
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: qsTr("Speed %1").arg(text)
+                    ToolTip.visible: hovered && !speedMenu.visible
+                    ToolTip.text: qsTr("Speed ([ and ])")
+                    onClicked: speedMenu.popup(speedButton, 0, -speedMenu.height)
+
+                    TextMetrics {
+                        id: widestSpeed
+                        font: speedButton.font
+                        text: "0.25×"
+                    }
+
+                    Menu {
+                        id: speedMenu
+                        objectName: "speedMenu"
+                        width: 100
+                        // A click beside it only closes it, and doesn't pause the video.
+                        modal: true
+                        dim: false
+                        onClosed: video.forceActiveFocus()
+
+                        Instantiator {
+                            model: view.controller.speeds
+                            delegate: MenuItem {
+                                required property double modelData
+                                text: modelData + "×"
+                                checkable: true
+                                autoExclusive: true
+                                checked: modelData === view.controller.speed
+                                onTriggered: view.controller.setSpeed(modelData)
+                            }
+                            onObjectAdded: (index, item) => speedMenu.insertItem(index, item)
+                            onObjectRemoved: (index, item) => speedMenu.removeItem(item)
+                        }
+                    }
                 }
 
                 ToolButton {

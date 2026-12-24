@@ -30,9 +30,25 @@ private:
         return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
     }
 
+    static void show(QQuickView& view, PlayerController& player)
+    {
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(900, 500);
+        view.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&player)}});
+        view.setSource(qml("PlayerView.qml"));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+    }
+
 private slots:
     void initTestCase()
     {
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
+        qmlRegisterType<VideoItem>("Fezbeky", 1, 0, "VideoItem");
+        qmlRegisterUncreatableType<PlayerController>("Fezbeky", 1, 0, "PlayerController", {});
+
         // The video driver library built for this app only looks for drivers in its own folder.
         if (!qEnvironmentVariableIsSet("LIBVA_DRIVERS_PATH"))
         {
@@ -100,6 +116,84 @@ private slots:
         QCOMPARE(failed.count(), 0);
     }
 
+    void speedIsChosenFromAList()
+    {
+        const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));
+        QCOMPARE(QProcess::execute(
+                     QStringLiteral("ffmpeg"),
+                     QStringLiteral("-v error -f lavfi -i testsrc=size=640x360:rate=25:duration=60 "
+                                    "-c:v libx264 -pix_fmt yuv420p")
+                             .split(u' ')
+                         << clip),
+                 0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+
+        auto* button = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("speedButton"));
+        auto* menu = view.rootObject()->findChild<QObject*>(QStringLiteral("speedMenu"));
+        QVERIFY(button && menu);
+        const auto click = [&view](const QQuickItem* item)
+        {
+            const QPointF middle(item->width() / 2, item->height() / 2);
+            QTest::mouseClick(&view, Qt::LeftButton, {}, item->mapToScene(middle).toPoint());
+        };
+        const auto entry = [menu](int index)
+        {
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item),
+                                      Q_ARG(int, index));
+            return item;
+        };
+        const double width = button->width();
+        QCOMPARE(button->property("text").toString(), QStringLiteral("1×"));
+        QCOMPARE(menu->property("count").toInt(), 9);
+
+        click(button);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QTest::qWait(3000); // longer than the controls stay without the list
+        QVERIFY(button->isVisible());
+        const QString picture = qEnvironmentVariable("FEZBEKY_SCREENSHOT_SPEED");
+        if (!picture.isEmpty())
+        {
+            QVERIFY(view.grabWindow().save(picture));
+        }
+        QVERIFY(entry(3)->property("checked").toBool());
+        QCOMPARE(entry(5)->property("text").toString(), QStringLiteral("1.5×"));
+        click(entry(5));
+        QTRY_COMPARE(player.speed(), 1.5);
+        QCOMPARE(button->property("text").toString(), QStringLiteral("1.5×"));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        // The keys work again, and the list follows them.
+        QTest::keyClick(&view, Qt::Key_BracketRight);
+        QTRY_COMPARE(player.speed(), 2.0);
+        QTest::keyClick(&view, Qt::Key_BracketLeft);
+        QTest::qWait(300);
+        QTest::keyClick(&view, Qt::Key_BracketLeft);
+        QTRY_COMPARE(player.speed(), 1.25);
+        QCOMPARE(button->width(), width);
+        view.rootObject()->metaObject()->invokeMethod(view.rootObject(), "poke");
+        QTRY_VERIFY(button->isVisible());
+        click(button);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        for (int i = 0; i < 9; ++i)
+        {
+            QCOMPARE(entry(i)->property("checked").toBool(), i == 4);
+        }
+
+        // A click beside it closes it, and the video plays on.
+        QTest::mouseClick(&view, Qt::LeftButton, {}, QPoint(200, 200));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QTest::qWait(300);
+        QVERIFY(player.isPlaying());
+        QCOMPARE(player.speed(), 1.25);
+    }
+
     void buttonReplaysAfterTheEnd()
     {
         const QString clip = dir_.filePath(QStringLiteral("clip.mkv"));
@@ -110,22 +204,11 @@ private slots:
                              .split(u' ')
                          << clip),
                  0);
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterType<VideoItem>("Fezbeky", 1, 0, "VideoItem");
-        qmlRegisterUncreatableType<PlayerController>("Fezbeky", 1, 0, "PlayerController", {});
-
         AppSettings settings(
             std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
         PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
         QQuickView view;
-        view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.resize(900, 500);
-        view.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&player)}});
-        view.setSource(qml("PlayerView.qml"));
-        QCOMPARE(view.status(), QQuickView::Ready);
-        view.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        show(view, player);
 
         auto* button = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("playButton"));
         QVERIFY(button);
