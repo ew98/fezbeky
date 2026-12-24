@@ -223,6 +223,7 @@ void VideoOutput::renderIfReady()
         QThread::msleep(static_cast<unsigned long>(slowCardMs_));
         drawing.finishNs += slowCardMs_ * qint64(1'000'000);
     }
+    start_.addPicture(now, drawing.prepareNs + drawing.finishNs, waited);
     if (!stats_.addFrame(now, drawing, waited))
     {
         pace_.reset();
@@ -247,8 +248,15 @@ void VideoOutput::setVideoRate(double framesPerSecond)
     videoRate_ = framesPerSecond;
 }
 
+void VideoOutput::openFile()
+{
+    askedAt_ = clock_.nsecsElapsed();
+}
+
 void VideoOutput::startFile()
 {
+    openingNs_ = clock_.nsecsElapsed() - askedAt_;
+    start_.begin(clock_.nsecsElapsed());
     stats_ = {};
     drawn_ = false;
     switched_ = false;
@@ -258,6 +266,10 @@ void VideoOutput::startFile()
 void VideoOutput::setPlaying(bool steadily)
 {
     playing_ = steadily;
+    if (!steadily)
+    {
+        start_.end();
+    }
     stats_.setPlaying(playing_, clock_.nsecsElapsed());
 }
 
@@ -276,16 +288,23 @@ QString VideoOutput::statistics() const
     std::int64_t decoderDropped = 0;
     mpv_get_property(mpv_, "frame-drop-count", MPV_FORMAT_INT64, &dropped);
     mpv_get_property(mpv_, "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoderDropped);
-    return QStringLiteral("%1; %2x%3 drawn at %4x%5; since %6, dropped %7 frames while "
-                          "showing and %8 while decoding")
-        .arg(stats_.text(videoRate_))
-        .arg(video_.width())
-        .arg(video_.height())
-        .arg(size_.width())
-        .arg(size_.height())
-        .arg(switched_ ? QStringLiteral("the switch") : QStringLiteral("it was opened"))
-        .arg(dropped)
-        .arg(decoderDropped);
+    QString text =
+        QStringLiteral("%1; %2x%3 drawn at %4x%5; since %6, dropped %7 frames while "
+                       "showing and %8 while decoding")
+            .arg(stats_.text(videoRate_))
+            .arg(video_.width())
+            .arg(video_.height())
+            .arg(size_.width())
+            .arg(size_.height())
+            .arg(switched_ ? QStringLiteral("the switch") : QStringLiteral("it was opened"))
+            .arg(dropped)
+            .arg(decoderDropped);
+    if (const QString start = start_.text(); !start.isEmpty())
+    {
+        text +=
+            QStringLiteral("; at the start: opened in %1 ms, ").arg(openingNs_ / 1'000'000) + start;
+    }
+    return text;
 }
 
 } // namespace fezbeky

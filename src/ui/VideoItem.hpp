@@ -2,7 +2,9 @@
 #pragma once
 
 #include "player/PlayerSupervisor.hpp"
+#include "player/StartPace.hpp"
 
+#include <QElapsedTimer>
 #include <QQuickItem>
 
 #include <map>
@@ -36,12 +38,20 @@ protected:
 
 private:
     void updateSize();
+    // A picture is about to be shown.
+    void noteStart();
 
     PlayerSupervisor* player_ = nullptr;
     std::map<int, std::shared_ptr<VideoBuffer>> buffers_;
     int generation_ = 0;
     int pending_ = -1;
     bool probed_ = false;
+
+    QElapsedTimer clock_;
+    StartPace start_;
+    bool ofThisFile_ = false; // pending_ came after the file was opened
+    int skipped_ = 0;         // never shown, because the next one was there already
+    bool startLogged_ = false;
 };
 
 } // namespace fezbeky

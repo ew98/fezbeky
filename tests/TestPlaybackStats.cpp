@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "player/DrawingPace.hpp"
 #include "player/PlaybackStats.hpp"
+#include "player/StartPace.hpp"
 
 #include <QTest>
 
@@ -117,6 +118,43 @@ private slots:
         play(stats, 0, 10, 40);
         QCOMPARE(stats.text(25),
                  QStringLiteral("25 fps video, too little steady playback to measure"));
+    }
+
+    void showsHowAVideoStarts()
+    {
+        StartPace pace;
+        pace.addPicture(0); // before a video is opened
+        QVERIFY(pace.text().isEmpty());
+
+        pace.begin(100 * kMs);
+        qint64 now = 180 * kMs;
+        pace.addPicture(now, 70 * kMs);
+        now += 95 * kMs;
+        pace.addPicture(now, 3 * kMs, 12 * kMs);
+        for (int i = 0; i < 100; ++i)
+        {
+            QCOMPARE(pace.isComplete(), now - 180 * kMs > StartPace::kLengthNs);
+            now += 33 * kMs;
+            pace.addPicture(now, 3 * kMs);
+        }
+        QCOMPARE(
+            pace.text(),
+            QStringLiteral("first picture after 80 ms, then one every 33 ms, 1 of 58 late, "
+                           "the last 95 ms in; longest gap 95 ms (70 ms drawing, 12 ms waiting "
+                           "for the window)"));
+
+        // A pause ends it, but not before the first picture: mpv reports one while it opens a file.
+        pace.begin(0);
+        pace.end();
+        for (int i = 0; i < 10; ++i)
+        {
+            pace.addPicture(i * 40 * kMs);
+        }
+        pace.end();
+        QVERIFY(pace.isComplete());
+        pace.addPicture(5000 * kMs);
+        QCOMPARE(pace.text(),
+                 QStringLiteral("first picture after 0 ms, then one every 40 ms, none late"));
     }
 };
 

@@ -251,6 +251,7 @@ public:
 VideoItem::VideoItem(QQuickItem* parent) : QQuickItem(parent)
 {
     setFlag(ItemHasContents);
+    clock_.start();
 }
 
 PlayerSupervisor* VideoItem::player() const
@@ -292,15 +293,53 @@ void VideoItem::setPlayer(PlayerSupervisor* player)
                     }
                     if (pending_ >= 0 && pending_ != index)
                     {
+                        ++skipped_;
                         player_->releaseBuffer(generation,
                                                pending_); // never shown, a newer one is here
                     }
                     pending_ = index;
+                    ofThisFile_ = true;
                     update();
+                });
+        connect(player_, &PlayerSupervisor::loaded, this,
+                [this]
+                {
+                    start_.begin(clock_.nsecsElapsed());
+                    ofThisFile_ = false;
+                    skipped_ = 0;
+                    startLogged_ = false;
+                });
+        connect(player_, &PlayerSupervisor::propertyChanged, this,
+                [this](const QString& name, const QVariant& value)
+                {
+                    if (name == u"pause" && value.toBool())
+                    {
+                        start_.end();
+                    }
                 });
         updateSize();
     }
     emit playerChanged();
+}
+
+void VideoItem::noteStart()
+{
+    if (!ofThisFile_ || startLogged_)
+    {
+        return;
+    }
+    if (!start_.isComplete())
+    {
+        start_.addPicture(clock_.nsecsElapsed());
+    }
+    if (start_.isComplete())
+    {
+        startLogged_ = true;
+        if (const QString text = start_.text(); !text.isEmpty())
+        {
+            qInfo().noquote() << "Start in the window:" << text << "- skipped" << skipped_;
+        }
+    }
 }
 
 void VideoItem::updateSize()
@@ -384,6 +423,7 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             delete node;
             return nullptr;
         }
+        noteStart();
         node->setTexture(texture);
         node->markDirty(QSGNode::DirtyMaterial);
         node->shown = pending_;

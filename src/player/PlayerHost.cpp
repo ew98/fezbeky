@@ -190,6 +190,7 @@ void PlayerHost::handle(const PlayerProtocol::Load& message)
     mpv_set_property_string(mpv_.get(), "start", start.constData());
     mpv_set_property_string(mpv_.get(), "hwdec", kDecoding);
     decodingExplained_ = false;
+    output_.openFile();
     const char* command[] = {"loadfile", message.path.constData(), "replace", nullptr};
     mpv_command_async(mpv_.get(), 0, command);
 }

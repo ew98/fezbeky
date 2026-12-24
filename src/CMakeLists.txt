@@ -97,7 +97,7 @@ target_link_libraries(fezbeky_player_protocol PUBLIC fezbeky_core)
 
 # The UI's side of the player. It must not link libmpv.
 add_library(fezbeky_player_client STATIC
-    player/PlayerSupervisor.cpp player/PlayerSupervisor.hpp player/VideoBuffer.hpp)
+    player/StartPace.hpp player/PlayerSupervisor.cpp player/PlayerSupervisor.hpp player/VideoBuffer.hpp)
 target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core fezbeky_player_protocol)
 
 add_executable(fezbeky-player

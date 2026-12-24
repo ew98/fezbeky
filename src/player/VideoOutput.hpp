@@ -6,6 +6,7 @@
 #include "player/FrameRenderer.hpp"
 #include "player/PlaybackStats.hpp"
 #include "player/PlayerProtocol.hpp"
+#include "player/StartPace.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -46,7 +47,9 @@ public:
     // The window can't open these buffers. reason: for the log.
     void reject(int generation, const QString& reason);
 
-    // The measurements begin again.
+    // A file will be opened now.
+    void openFile();
+    // It is open. The measurements begin again.
     void startFile();
     // Whether the video plays steadily at normal speed. Only then the measurements say something.
     void setPlaying(bool steadily);
@@ -93,10 +96,13 @@ private:
 
     QElapsedTimer clock_;
     PlaybackStats stats_;
+    StartPace start_;
     DrawingPace pace_;
     double videoRate_ = 0;
     bool playing_ = false;
     bool drawn_ = false; // any frame of this file
+    qint64 askedAt_ = 0; // when the file was to be opened
+    qint64 openingNs_ = 0;
 
     // For tests: makes the graphics card seem to need this much longer for every frame.
     const int slowCardMs_ = qEnvironmentVariableIntValue("FEZBEKY_SLOW_CARD_MS");
