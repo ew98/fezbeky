@@ -181,7 +181,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 - `trash/`: `FileTrash` (asks the file manager to move files to the Trash), `TrashMover` (the same, and watches until they are gone).
 - `worker/`: `WorkerHost`, `ScanTask`, `IndexTask`, `LookTask` (pictures at exact times, for comparing videos).
 - `player/`: `PlayerHost` (libmpv, in the player process), `VideoOutput` (draws its pictures into buffers for the window), `FrameRenderer` (GPU and shared-memory versions), `PlayerSupervisor` (in the UI), `PlayerProtocol` (the messages between the two).
-- `ui/`: QML screens in `ui/qml/`, and the classes behind them: `LibraryModel`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `VideoTrash`, `LogFolder`, `CommandLine`, and `QmlTypes.hpp`, which names classes from the other folders for QML. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
+- `ui/`: `main.cpp`, and the library `fezbeky_ui` with the QML screens in `ui/qml/` and the classes behind them: `LibraryModel`, `PlayerController`, `VideoItem`, `PosterProvider`, `DuplicateFinder`, `VideoTrash`, `LogFolder`, `CommandLine`, and `QmlTypes.hpp`, which names classes from the other folders for QML. The grid is one flat list of header and tile rows, so any grouping stays virtualized.
 
 ## Database: three SQLite files in WAL mode
 

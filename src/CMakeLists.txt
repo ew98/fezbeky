@@ -109,11 +109,12 @@ target_link_libraries(fezbeky-player PRIVATE fezbeky_core fezbeky_player_protoco
 set_target_properties(fezbeky-player PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
 
-qt_add_executable(fezbeky ui/main.cpp)
-set_target_properties(fezbeky PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
-add_dependencies(fezbeky fezbeky-player)
+# The screens and the classes behind them. A QML module, not just a library: otherwise it builds, but
+# QML doesn't find the classes at run time. Whoever uses the screens also links fezbeky_uiplugin.
+qt_add_library(fezbeky_ui STATIC)
 set_source_files_properties(ui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
+qt_add_qml_module(fezbeky_ui URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/Fezbeky"
     QML_FILES ui/qml/Main.qml ui/qml/Theme.qml ui/qml/LibraryView.qml ui/qml/Tile.qml
         ui/qml/Sidebar.qml ui/qml/LabelEditor.qml ui/qml/SettingsView.qml ui/qml/PlayerView.qml
         ui/qml/FolderPicker.qml ui/qml/DuplicatesView.qml ui/qml/WheelScroll.qml ui/qml/PathField.qml
@@ -130,7 +131,13 @@ qt_add_qml_module(fezbeky URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
         ui/CommandLine.cpp ui/CommandLine.hpp ui/LogFolder.cpp ui/LogFolder.hpp
         ui/LicenceNotices.cpp ui/LicenceNotices.hpp ui/PathCompleter.cpp ui/PathCompleter.hpp)
-target_include_directories(fezbeky PRIVATE ui)
+target_include_directories(fezbeky_ui PUBLIC ui)
+target_link_libraries(fezbeky_ui PUBLIC fezbeky_player_client fezbeky_catalog fezbeky_duplicates fezbeky_trash
+    Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
+
+qt_add_executable(fezbeky ui/main.cpp)
+set_target_properties(fezbeky PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
+add_dependencies(fezbeky fezbeky-player)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.hpp"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             "-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/ui/BuildInfo.hpp.in"
@@ -143,8 +150,7 @@ file(RELATIVE_PATH WORKER_PATH "${CMAKE_INSTALL_FULL_BINDIR}"
      "${CMAKE_INSTALL_FULL_LIBEXECDIR}/${PROJECT_NAME}/fezbeky-worker")
 target_compile_definitions(fezbeky PRIVATE PLAYER_PATH="${PLAYER_PATH}" WORKER_PATH="${WORKER_PATH}")
 add_dependencies(fezbeky fezbeky-worker)
-target_link_libraries(fezbeky PRIVATE fezbeky_player_client fezbeky_catalog fezbeky_duplicates fezbeky_trash
-    Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
+target_link_libraries(fezbeky PRIVATE fezbeky_ui fezbeky_uiplugin)
 
 install(TARGETS fezbeky RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(TARGETS fezbeky-worker RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
