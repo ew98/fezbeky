@@ -41,7 +41,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - **In the app:** Settings → Backup has **Back up…** and **Restore from a backup…**.
       - These use the desktop's own file dialogs. From the Flatpak they go through the file chooser portal, which gives the app access to just the chosen file.
       - A backup is built in the app's data folder, then copied into the chosen file, because SQLite needs files beside the one it writes.
-      - Before a restore, the chosen file is copied in and checked, and a confirmation shows what it holds.
+      - Before a restore, the chosen file is copied in and checked in the background, and a confirmation shows what it holds. Cancel deletes the copy, and leaving Settings during the check drops it.
       - The restore stops the indexer, then closes, replaces and reopens `library.db` on the library thread, reloads the settings, and starts the indexer again.
       - Poster URLs carry a library generation, so the window never shows a cached poster for a video number that now means another video.
     - **By command:** `fezbeky --backup FILE`, `--restore FILE` and `--backup-info FILE` run without a window, so they work over SSH. `-` means standard output or input, which is how they work from the Flatpak: `flatpak run io.github.ew98.Fezbeky --backup - > fezbeky-backup.db`. A restore by command refuses while the app is open; the app holds a lock file.

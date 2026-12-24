@@ -264,10 +264,21 @@ void UserDataBackup::copyInto(const QString& from, const QString& to)
         throw BackupError("Cannot write " + to.toStdString() + ": " +
                           target.errorString().toStdString());
     }
-    while (!source.atEnd())
+    // Not with atEnd(): that can also be true when nothing could be read.
+    QByteArray chunk(1 << 20, Qt::Uninitialized);
+    for (;;)
     {
-        const QByteArray chunk = source.read(1 << 20);
-        if (chunk.isEmpty() || target.write(chunk) != chunk.size())
+        const qint64 got = source.read(chunk.data(), chunk.size());
+        if (got == 0)
+        {
+            break;
+        }
+        if (got < 0) // such as a USB drive that was pulled out
+        {
+            throw BackupError("Cannot read " + from.toStdString() + ": " +
+                              source.errorString().toStdString());
+        }
+        if (target.write(chunk.constData(), got) != got)
         {
             throw BackupError("Cannot write " + to.toStdString() + ": " +
                               target.errorString().toStdString());

@@ -94,11 +94,13 @@ public:
     // Saves the library to a file (a path or file: URL) in the background; answers with
     // backupFinished.
     Q_INVOKABLE void backUp(const QString& fileUrl, bool withThumbnails);
-    // Checks a backup and keeps a copy of it for restoreBackup. Returns ok, and either error or
-    // what the backup holds: created, videos, taggedVideos, tags, categories, thumbnails, folders.
-    Q_INVOKABLE QVariantMap inspectBackup(const QString& fileUrl);
+    // Checks a backup in the background and keeps a copy of it for restoreBackup; answers with
+    // backupInspected.
+    Q_INVOKABLE void inspectBackup(const QString& fileUrl);
     // Replaces the library with the backup last inspected; answers with restoreFinished.
     Q_INVOKABLE void restoreBackup();
+    // Deletes the copy of the backup last inspected, when it won't be restored.
+    Q_INVOKABLE void discardBackup();
 
 signals:
     void statusChanged();
@@ -115,6 +117,9 @@ signals:
     void stripReady(std::int64_t videoId);
     void backupBusyChanged();
     void backupFinished(bool ok, const QString& message);
+    // info holds ok, and either error or what the backup holds: created, videos, taggedVideos,
+    // tags, categories, thumbnails, folders.
+    void backupInspected(const QVariantMap& info);
     // The library is about to be replaced: from here on, a video number known before can mean
     // another video.
     void restoreStarted();
@@ -133,6 +138,8 @@ private:
     static QString pathOf(const QString& fileUrl);
     // A path or file: URL as a full path; or problem says why it can't be a video folder.
     static QString folderOf(const QString& pathOrUrl, QString& problem);
+    // Copies a backup and checks the copy. Returns what backupInspected sends.
+    static QVariantMap checkedCopy(const QString& from, const QString& copy);
 
     AppSettings* settings_;
     LibraryWriter::Paths paths_;

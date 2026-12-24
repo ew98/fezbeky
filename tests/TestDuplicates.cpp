@@ -782,7 +782,10 @@ private slots:
         library_->backUp(backup, false);
         QTRY_COMPARE_WITH_TIMEOUT(backedUp.count(), 1, 20000);
         QVERIFY2(backedUp[0][0].toBool(), qPrintable(backedUp[0][1].toString()));
-        QVERIFY(library_->inspectBackup(backup)[QStringLiteral("ok")].toBool());
+        QSignalSpy inspected(library_.get(), &LibraryService::backupInspected);
+        library_->inspectBackup(backup);
+        QTRY_COMPARE_WITH_TIMEOUT(inspected.count(), 1, 20000);
+        QVERIFY(inspected[0][0].toMap()[QStringLiteral("ok")].toBool());
 
         if (when == 1)
         {

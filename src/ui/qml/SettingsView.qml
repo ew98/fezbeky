@@ -21,8 +21,36 @@ Rectangle {
     onVisibleChanged: {
         if (visible)
             pathField.forceActiveFocus()
-        else
+        else {
             view.removeWaiting(true) // leaving Settings: what waits is removed now
+            view.checkingBackup = false
+        }
+    }
+
+    // A chosen backup is being checked. Leaving Settings meanwhile drops it, so that the question
+    // about replacing the library doesn't come up over another screen.
+    property bool checkingBackup: false
+
+    function checkBackup(file) {
+        view.checkingBackup = true
+        view.library.inspectBackup(file)
+    }
+
+    Connections {
+        target: view.library
+        function onBackupInspected(info) {
+            if (!view.checkingBackup) {
+                view.library.discardBackup()
+                return
+            }
+            view.checkingBackup = false
+            if (!info.ok) {
+                view.showBackupResult(false, qsTr("This file can't be restored: %1").arg(info.error))
+                return
+            }
+            confirmRestore.info = info
+            confirmRestore.open()
+        }
     }
 
     // Remove waits a few seconds, for Undo. If the app is closed meanwhile, the folder stays.
@@ -624,15 +652,7 @@ Rectangle {
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("Fezbeky backups (*.db)"), qsTr("All files (*)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: {
-            const info = view.library.inspectBackup(selectedFile.toString())
-            if (!info.ok) {
-                view.showBackupResult(false, qsTr("This file can't be restored: %1").arg(info.error))
-                return
-            }
-            confirmRestore.info = info
-            confirmRestore.open()
-        }
+        onAccepted: view.checkBackup(selectedFile.toString())
     }
 
     Dialog {
@@ -682,6 +702,7 @@ Rectangle {
 
     Dialog {
         id: confirmRestore
+        objectName: "confirmRestore"
 
         property var info: ({})
 
@@ -734,6 +755,7 @@ Rectangle {
         }
 
         onAccepted: view.library.restoreBackup()
+        onRejected: view.library.discardBackup()
     }
 
     FolderPicker {

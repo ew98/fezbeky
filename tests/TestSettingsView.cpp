@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
+#include "db/LibraryStore.hpp"
+#include "db/UserDataBackup.hpp"
 #include "ui/LicenceNotices.hpp"
 #include "ui/LogFolder.hpp"
 #include "ui/PathCompleter.hpp"
@@ -11,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -258,6 +261,39 @@ private slots:
         QTRY_COMPARE(settings_->videoFolders(),
                      QStringList{dir_.filePath(QStringLiteral("Home Videos"))});
         library_->removeFolder(dir_.filePath(QStringLiteral("Home Videos")));
+    }
+
+    void aCheckedBackupAsksBeforeReplacing()
+    {
+        const std::filesystem::path folder(dir_.path().toStdString());
+        LibraryStore(folder / "library.db").createLabel(LabelKind::Tag, QStringLiteral("beach"));
+        UserDataBackup({folder / "library.db", folder / "derived.db", folder / "thumbnails",
+                        folder / "settings.ini"})
+            .create(folder / "backup.db", false);
+        const QVariant file(dir_.filePath(QStringLiteral("backup.db")));
+        const auto copies = [this]
+        {
+            return QDir(dir_.path()).entryList({QStringLiteral("restore-*")}).size();
+        };
+        QQuickItem* view = view_->rootObject();
+        auto* dialog = view->findChild<QObject*>(QStringLiteral("confirmRestore"));
+        QVERIFY(dialog);
+
+        QVERIFY(QMetaObject::invokeMethod(view, "checkBackup", Q_ARG(QVariant, file)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(copies(), 1);
+        QTest::keyClick(view_.get(), Qt::Key_Escape); // as Cancel
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(copies(), 0);
+
+        // Leaving Settings during the check: no question over another screen.
+        QSignalSpy inspected(library_.get(), &LibraryService::backupInspected);
+        QVERIFY(QMetaObject::invokeMethod(view, "checkBackup", Q_ARG(QVariant, file)));
+        view->setVisible(false);
+        QTRY_COMPARE(inspected.count(), 1);
+        QVERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(copies(), 0);
+        view->setVisible(true);
     }
 
     void theLicencesScroll()

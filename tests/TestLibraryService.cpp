@@ -67,6 +67,20 @@ private:
         }
     }
 
+    // Checks a backup and waits for the answer.
+    static QVariantMap inspect(LibraryService& service, const QString& file)
+    {
+        QSignalSpy inspected(&service, &LibraryService::backupInspected);
+        service.inspectBackup(file);
+        return inspected.count() == 1 || inspected.wait(20000) ? inspected[0][0].toMap()
+                                                               : QVariantMap();
+    }
+
+    static QStringList copiesOfBackups(const std::filesystem::path& folder)
+    {
+        return QDir(QFile::decodeName(folder.c_str())).entryList({QStringLiteral("restore-*")});
+    }
+
     static void click(QQuickView& view, QQuickItem* item, Qt::MouseButton button = Qt::LeftButton)
     {
         const QPoint at =
@@ -489,7 +503,7 @@ private slots:
         service.createLabel(0, QStringLiteral("after the backup"), first);
         QTRY_COMPARE(service.labels().size(), 1);
 
-        const QVariantMap info = service.inspectBackup(QUrl::fromLocalFile(file).toString());
+        const QVariantMap info = inspect(service, QUrl::fromLocalFile(file).toString());
         QVERIFY2(info.value(QStringLiteral("ok")).toBool(),
                  qPrintable(info.value(QStringLiteral("error")).toString()));
         QCOMPARE(info.value(QStringLiteral("videos")).toInt(), kClips);
@@ -523,7 +537,7 @@ private slots:
         QVERIFY(junk.open(QIODevice::WriteOnly));
         junk.write(QByteArray(5000, 'x'));
         junk.close();
-        const QVariantMap info = service.inspectBackup(file);
+        const QVariantMap info = inspect(service, file);
         QVERIFY(!info.value(QStringLiteral("ok")).toBool());
         QVERIFY(!info.value(QStringLiteral("error")).toString().isEmpty());
         QSignalSpy restored(&service, &LibraryService::restoreFinished);
@@ -570,9 +584,7 @@ private slots:
         QSignalSpy problemChanged(&service, &LibraryService::problemChanged);
 
         const QString backup = folder.filePath(QStringLiteral("backup.db"));
-        QVERIFY(service.inspectBackup(QUrl::fromLocalFile(backup).toString())
-                    .value(QStringLiteral("ok"))
-                    .toBool());
+        QVERIFY(inspect(service, backup).value(QStringLiteral("ok")).toBool());
         QSignalSpy restored(&service, &LibraryService::restoreFinished);
         service.restoreBackup();
         QTRY_COMPARE_WITH_TIMEOUT(restored.count(), 1, 20000);
@@ -580,6 +592,47 @@ private slots:
         QTRY_COMPARE(service.labels().size(), 1);
         QCOMPARE(service.problem(), QString());
         QCOMPARE(problemChanged.count(), 1);
+    }
+
+    // Found on 2026-12-24: the window stood still while a backup was copied and checked, and the
+    // copy stayed on disk when the user then chose not to restore it.
+    void aBackupIsCheckedInTheBackground()
+    {
+        QTemporaryDir folder;
+        const std::filesystem::path root(folder.path().toStdString());
+        const LibraryWriter::Paths paths{root / "library.db", root / "derived.db",
+                                         root / "thumbnails"};
+        LibraryStore(paths.libraryDb).createLabel(LabelKind::Tag, QStringLiteral("beach"));
+        UserDataBackup({paths.libraryDb, paths.derivedDb, paths.thumbnails, root / "settings.ini"})
+            .create(root / "backup.db", false);
+        AppSettings settings(root / "settings.ini");
+        LibraryService service(&settings, paths, QStringLiteral(WORKER_PROGRAM));
+
+        const QString backup = folder.filePath(QStringLiteral("backup.db"));
+        QSignalSpy inspected(&service, &LibraryService::backupInspected);
+        service.inspectBackup(backup);
+        QCOMPARE(inspected.count(), 0); // it returned before there was an answer
+        QVERIFY(service.backupBusy());
+        service.discardBackup(); // still in use, so it stays
+        QCOMPARE(copiesOfBackups(root).size(), 1);
+        QVERIFY(inspected.wait(20000));
+        const QVariantMap info = inspected[0][0].toMap();
+        QVERIFY(info.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(info.value(QStringLiteral("tags")).toInt(), 1);
+        QVERIFY(!service.backupBusy());
+        QCOMPARE(copiesOfBackups(root).size(), 1);
+
+        service.discardBackup();
+        QCOMPARE(copiesOfBackups(root), QStringList());
+        QSignalSpy started(&service, &LibraryService::restoreStarted);
+        service.restoreBackup(); // nothing left to restore
+        QCOMPARE(started.count(), 0);
+
+        // A file that opens but can't be read.
+        const QVariantMap unreadable = inspect(service, QStringLiteral("/proc/self/mem"));
+        QVERIFY2(unreadable.value(QStringLiteral("error")).toString().startsWith(u"Cannot read"),
+                 qPrintable(unreadable.value(QStringLiteral("error")).toString()));
+        QCOMPARE(copiesOfBackups(root), QStringList());
     }
 
     void addingAFolderTwiceIsRefused()

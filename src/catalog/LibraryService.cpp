@@ -774,21 +774,52 @@ void LibraryService::backUp(const QString& fileUrl, bool withThumbnails)
         });
 }
 
-QVariantMap LibraryService::inspectBackup(const QString& fileUrl)
+void LibraryService::inspectBackup(const QString& fileUrl)
 {
+    if (backupBusy_)
+    {
+        return;
+    }
     pendingRestore_ = std::make_unique<QTemporaryFile>(
         QFile::decodeName((paths_.libraryDb.parent_path() / "restore-XXXXXX.db").c_str()));
+    if (!pendingRestore_->open())
+    {
+        const QString error = pendingRestore_->errorString();
+        pendingRestore_.reset();
+        emit backupInspected({{QStringLiteral("ok"), false}, {QStringLiteral("error"), error}});
+        return;
+    }
+    pendingRestore_->close();
+    setBackupBusy(true);
+    // On a thread of its own: on the window's, it froze the window for as long as the drive took,
+    // which can be seconds for a slow USB stick or network drive.
+    backupPool_.start(
+        [this, from = pathOf(fileUrl), copy = pendingRestore_->fileName()]
+        {
+            const QVariantMap info = checkedCopy(from, copy);
+            QMetaObject::invokeMethod(
+                this,
+                [this, info]
+                {
+                    setBackupBusy(false);
+                    if (!info.value(QStringLiteral("ok")).toBool())
+                    {
+                        discardBackup();
+                    }
+                    emit backupInspected(info);
+                },
+                Qt::QueuedConnection);
+        });
+}
+
+QVariantMap LibraryService::checkedCopy(const QString& from, const QString& copy)
+{
     try
     {
-        if (!pendingRestore_->open())
-        {
-            throw BackupError(pendingRestore_->errorString().toStdString());
-        }
-        pendingRestore_->close();
         // A copy, so the file can't change between checking it and restoring it.
-        UserDataBackup::copyInto(pathOf(fileUrl), pendingRestore_->fileName());
+        UserDataBackup::copyInto(from, copy);
         const UserDataBackup::Summary summary =
-            UserDataBackup::inspect(QFile::encodeName(pendingRestore_->fileName()).toStdString());
+            UserDataBackup::inspect(QFile::encodeName(copy).toStdString());
         return {{QStringLiteral("ok"), true},
                 {QStringLiteral("created"), QDateTime::fromString(summary.created, Qt::ISODate)
                                                 .toString(QStringLiteral("d MMM yyyy, HH:mm"))},
@@ -801,9 +832,17 @@ QVariantMap LibraryService::inspectBackup(const QString& fileUrl)
     }
     catch (const std::exception& error)
     {
-        pendingRestore_.reset();
         return {{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QString::fromUtf8(error.what())}};
+    }
+}
+
+void LibraryService::discardBackup()
+{
+    // While busy, the copy is still being checked or restored.
+    if (!backupBusy_)
+    {
+        pendingRestore_.reset();
     }
 }
 
