@@ -5,7 +5,7 @@
   <summary>Browse, organise and play your local videos</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <description><p>A local video library. It shows the videos in your folders as a grid of thumbnails that you can tag, group, filter and play. Everything stays on your computer, and your video files are never changed.</p></description>
+  <description><p>A local video library. It shows the videos in your folders as a grid of thumbnails that you can tag, group, filter and play. Everything stays on your computer. Your video files are never changed, and only the ones you choose are moved to the Trash.</p></description>
   <url type="homepage">@FEZBEKY_URL@</url>
   <releases><release version="@PROJECT_VERSION@" date="@FEZBEKY_BUILD_DATE@"/></releases>
   <launchable type="desktop-id">@FEZBEKY_APP_ID@.desktop</launchable>
