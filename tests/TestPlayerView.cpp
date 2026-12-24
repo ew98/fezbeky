@@ -32,17 +32,12 @@ class TestPlayerView : public QObject
 private:
     QTemporaryDir dir_;
 
-    static QUrl qml(const char* name)
-    {
-        return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-    }
-
     static void show(QQuickView& view, PlayerController& player)
     {
         view.setResizeMode(QQuickView::SizeRootObjectToView);
         view.resize(900, 500);
         view.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&player)}});
-        view.setSource(qml("PlayerView.qml"));
+        view.loadFromModule("Fezbeky", "PlayerView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -52,9 +47,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterType<VideoItem>("Fezbeky", 1, 0, "VideoItem");
-        qmlRegisterUncreatableType<PlayerController>("Fezbeky", 1, 0, "PlayerController", {});
 
         // The video driver library built for this app only looks for drivers in its own folder.
         if (!qEnvironmentVariableIsSet("LIBVA_DRIVERS_PATH"))

@@ -2,7 +2,6 @@
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
 #include "core/PictureStrip.hpp"
-#include "ui/LabelKindForQml.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/PosterProvider.hpp"
 
@@ -30,11 +29,6 @@ private:
     std::shared_ptr<LibrarySnapshot> snapshot_;
     std::unique_ptr<QQuickView> view_;
     QQuickItem* grid_ = nullptr;
-
-    static QUrl qml(const char* name)
-    {
-        return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-    }
 
     static QQuickItem* findGrid(QQuickItem* item)
     {
@@ -232,11 +226,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterUncreatableType<LabelKindForQml>("Fezbeky", 1, 0, "LabelKind", {});
-        qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
-        qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
-        qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
         makeStrips();
     }
 
@@ -282,7 +271,7 @@ private slots:
             {{QStringLiteral("library"), QVariant::fromValue(library_.get())},
              {QStringLiteral("model"), QVariant::fromValue(model_.get())},
              {QStringLiteral("settings"), QVariant::fromValue(settings_.get())}});
-        view_->setSource(qml("LibraryView.qml"));
+        view_->loadFromModule("Fezbeky", "LibraryView");
         QCOMPARE(view_->status(), QQuickView::Ready);
         view_->show();
         QVERIFY(QTest::qWaitForWindowExposed(view_.get()));

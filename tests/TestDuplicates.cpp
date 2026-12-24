@@ -38,11 +38,6 @@ private:
     std::unique_ptr<DuplicateFinder> finder_;
     FakeTrash* trash_ = nullptr;
 
-    static QUrl qml(const char* name)
-    {
-        return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-    }
-
     // Rows of a list are only reachable through the items they are shown in.
     static QQuickItem* findShown(QQuickItem* parent, const QString& name)
     {
@@ -137,8 +132,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterUncreatableType<DuplicateFinder>("Fezbeky", 1, 0, "DuplicateFinder", {});
     }
 
     void init()
@@ -856,7 +849,7 @@ private slots:
         view.setResizeMode(QQuickView::SizeRootObjectToView);
         view.resize(1100, 700);
         view.setInitialProperties({{QStringLiteral("finder"), QVariant::fromValue(finder_.get())}});
-        view.setSource(qml("DuplicatesView.qml"));
+        view.loadFromModule("Fezbeky", "DuplicatesView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));

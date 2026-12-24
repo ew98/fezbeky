@@ -9,7 +9,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
@@ -28,11 +27,6 @@ class TestSettingsView : public QObject
     Q_OBJECT
 
 private:
-    static QUrl qml(const char* name)
-    {
-        return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-    }
-
     void wheel(const QQuickItem* item, int notches)
     {
         const QPointF middle = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
@@ -103,12 +97,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
-        qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
-        qmlRegisterUncreatableType<LogFolder>("Fezbeky", 1, 0, "LogFolder", {});
-        qmlRegisterUncreatableType<LicenceNotices>("Fezbeky", 1, 0, "LicenceNotices", {});
-        qmlRegisterType<PathCompleter>("Fezbeky", 1, 0, "PathCompleter");
 
         const std::filesystem::path folder(dir_.path().toStdString());
         const QString file = dir_.filePath(QStringLiteral("notices.txt"));
@@ -139,7 +127,7 @@ private slots:
                                                    {QStringLiteral("url"), QString()}}},
              {QStringLiteral("logs"), QVariant::fromValue(logs_.get())},
              {QStringLiteral("notices"), QVariant::fromValue(notices_.get())}});
-        view_->setSource(qml("SettingsView.qml"));
+        view_->loadFromModule("Fezbeky", "SettingsView");
         QCOMPARE(view_->status(), QQuickView::Ready);
         view_->show();
         QVERIFY(QTest::qWaitForWindowExposed(view_.get()));

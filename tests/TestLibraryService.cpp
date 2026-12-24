@@ -5,7 +5,6 @@
 #include "db/Database.hpp"
 #include "db/LibraryStore.hpp"
 #include "db/UserDataBackup.hpp"
-#include "ui/LabelKindForQml.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/PosterProvider.hpp"
 
@@ -115,15 +114,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        const auto qml = [](const char* name)
-        {
-            return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-        };
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterUncreatableType<LabelKindForQml>("Fezbeky", 1, 0, "LabelKind", {});
-        qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
-        qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
-        qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
         for (int i = 0; i < kClips; ++i)
         {
             const QString file =
@@ -240,7 +230,7 @@ private slots:
         view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
                                    {QStringLiteral("model"), QVariant::fromValue(&model)},
                                    {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
-        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/LibraryView.qml")));
+        view.loadFromModule("Fezbeky", "LibraryView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -356,7 +346,7 @@ private slots:
         view.resize(1000, 700);
         view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
                                    {QStringLiteral("model"), QVariant::fromValue(&model)}});
-        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/Sidebar.qml")));
+        view.loadFromModule("Fezbeky", "Sidebar");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -437,7 +427,7 @@ private slots:
         view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
                                    {QStringLiteral("model"), QVariant::fromValue(&model)},
                                    {QStringLiteral("settings"), QVariant::fromValue(&settings)}});
-        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/LibraryView.qml")));
+        view.loadFromModule("Fezbeky", "LibraryView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));

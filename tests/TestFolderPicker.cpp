@@ -75,12 +75,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        const QString qml = QStringLiteral(QML_FOLDER "/");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(qml + u"Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterType(QUrl::fromLocalFile(qml + u"FolderPicker.qml"), "Fezbeky", 1, 0,
-                        "FolderPicker");
-        qmlRegisterType(QUrl::fromLocalFile(qml + u"PathField.qml"), "Fezbeky", 1, 0, "PathField");
-        qmlRegisterType<fezbeky::PathCompleter>("Fezbeky", 1, 0, "PathCompleter");
         QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Alps 100% #1/Inside")));
         QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Beach")));
         QFile main(dir_.filePath(QStringLiteral("Main.qml")));

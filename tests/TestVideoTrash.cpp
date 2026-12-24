@@ -2,11 +2,9 @@
 #include "FakeTrash.hpp"
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
-#include "ui/LabelKindForQml.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/VideoTrash.hpp"
 
-#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
@@ -33,11 +31,6 @@ private:
     std::unique_ptr<LibraryModel> model_;
     std::unique_ptr<VideoTrash> videoTrash_;
     FakeTrash* trash_ = nullptr;
-
-    static QUrl qml(const char* name)
-    {
-        return QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/") + QLatin1String(name));
-    }
 
     void write(const char* rel, const QByteArray& bytes) const
     {
@@ -91,12 +84,6 @@ private slots:
     void initTestCase()
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterUncreatableType<LabelKindForQml>("Fezbeky", 1, 0, "LabelKind", {});
-        qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
-        qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
-        qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});
-        qmlRegisterUncreatableType<VideoTrash>("Fezbeky", 1, 0, "VideoTrash", {});
     }
 
     void init()
@@ -227,7 +214,7 @@ private slots:
              {QStringLiteral("model"), QVariant::fromValue(model_.get())},
              {QStringLiteral("settings"), QVariant::fromValue(settings_.get())},
              {QStringLiteral("trash"), QVariant::fromValue(videoTrash_.get())}});
-        view.setSource(qml("LibraryView.qml"));
+        view.loadFromModule("Fezbeky", "LibraryView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -294,7 +281,7 @@ private slots:
              {QStringLiteral("model"), QVariant::fromValue(model_.get())},
              {QStringLiteral("settings"), QVariant::fromValue(settings_.get())},
              {QStringLiteral("trash"), QVariant::fromValue(videoTrash_.get())}});
-        view.setSource(qml("LibraryView.qml"));
+        view.loadFromModule("Fezbeky", "LibraryView");
         QCOMPARE(view.status(), QQuickView::Ready);
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
