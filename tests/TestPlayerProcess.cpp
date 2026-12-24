@@ -545,6 +545,67 @@ private slots:
         }
     }
 
+    void everyFileStartsAtNormalSpeed()
+    {
+        QSignalSpy loaded(player_.get(), &PlayerSupervisor::loaded);
+        double speed = 0;
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&](const QString& name, const QVariant& value)
+                {
+                    if (name == u"speed")
+                    {
+                        speed = value.toDouble();
+                    }
+                });
+        play(clip_);
+        QTRY_COMPARE(loaded.count(), 1);
+        player_->command({QStringLiteral("set"), QStringLiteral("speed"), QStringLiteral("2")});
+        QTRY_COMPARE(speed, 2.0);
+        play(clip_);
+        QTRY_COMPARE(loaded.count(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(speed, 1.0, 2000);
+    }
+
+    // An old rate would make the graphics card seem too slow, or not slow enough.
+    void unknownFrameRateIsNotTheOneBefore()
+    {
+        QFile known(clip_);
+        QVERIFY(known.open(QIODevice::ReadOnly));
+        QByteArray bytes = known.readAll();
+        // Matroska's "default duration" of a frame, 4 bytes long, becomes 6 bytes to skip.
+        const qsizetype rate = bytes.indexOf(QByteArray::fromHex("23e38384"));
+        QVERIFY(rate > 0);
+        bytes.replace(rate, 2, QByteArray::fromHex("ec86"));
+        QFile unknown(dir_.filePath(QStringLiteral("unknown-rate.mkv")));
+        QVERIFY(unknown.open(QIODevice::WriteOnly));
+        QCOMPARE(unknown.write(bytes), bytes.size());
+        unknown.close();
+
+        QString stats;
+        connect(player_.get(), &PlayerSupervisor::loaded, this,
+                [&]
+                {
+                    stats.clear();
+                });
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&](const QString& name, const QVariant& value)
+                {
+                    if (name == u"fezbeky-stats")
+                    {
+                        stats = value.toString();
+                    }
+                });
+        QSignalSpy loaded(player_.get(), &PlayerSupervisor::loaded);
+        play(clip_);
+        QTRY_VERIFY(!stats.isEmpty());
+        QVERIFY2(stats.startsWith(QStringLiteral("25 fps video, ")), qPrintable(stats));
+        play(unknown.fileName());
+        QTRY_COMPARE(loaded.count(), 2);
+        QTRY_VERIFY(!stats.isEmpty());
+        QVERIFY2(stats.startsWith(QStringLiteral("video of unknown frame rate, ")),
+                 qPrintable(stats));
+    }
+
     void survivesACrash()
     {
         QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);

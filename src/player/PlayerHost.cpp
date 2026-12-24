@@ -63,6 +63,7 @@ PlayerHost::Mpv PlayerHost::createMpv()
         {"vo", "libmpv"},
         {"idle", "yes"},
         {"keep-open", "yes"},
+        {"reset-on-next-file", "speed"},
         {"hwdec", kDecoding},
         {"gpu-hwdec-interop", "vaapi"},
         {"save-position-on-quit", "no"},
@@ -319,12 +320,12 @@ void PlayerHost::drainEvents()
 void PlayerHost::fileLoaded()
 {
     output_.startFile();
+    output_.setVideoRate(MpvProperty::number(mpv_.get(), "container-fps").value_or(0));
     send(PlayerProtocol::Loaded{});
     // mpv doesn't always report it if the file before was just as long.
-    double duration = 0;
-    if (mpv_get_property(mpv_.get(), "duration", MPV_FORMAT_DOUBLE, &duration) >= 0)
+    if (const auto duration = MpvProperty::number(mpv_.get(), "duration"))
     {
-        send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"), duration});
+        send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"), *duration});
     }
 }
 

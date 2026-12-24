@@ -39,6 +39,7 @@ public:
     void setWindowSize(QSize size);
     // The size the video is meant to be shown at.
     void setVideoSize(QSize size);
+    // 0 if it isn't known.
     void setVideoRate(double framesPerSecond);
     // The window no longer shows this buffer.
     void release(int generation, int index);
