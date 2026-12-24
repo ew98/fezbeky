@@ -214,6 +214,7 @@ Rectangle {
 
     Menu {
         id: labelMenu
+        objectName: "labelMenu"
 
         property var labelId: 0
         property string labelName
@@ -241,6 +242,7 @@ Rectangle {
 
     Dialog {
         id: renameDialog
+        objectName: "renameDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
@@ -249,10 +251,38 @@ Rectangle {
         onOpened: renameField.forceActiveFocus()
         onAccepted: sidebar.library.renameLabel(labelMenu.labelId, renameField.text)
 
-        TextField {
-            id: renameField
-            width: 300
-            onAccepted: renameDialog.accept()
+        readonly property bool nameTaken: sidebar.library.isLabelNameTaken(labelMenu.labelId, renameField.text)
+        readonly property bool acceptable: renameField.text.trim() !== "" && !nameTaken
+        onAcceptableChanged: allowOk()
+        Component.onCompleted: allowOk()
+
+        function allowOk() {
+            standardButton(Dialog.Ok).enabled = acceptable
+        }
+
+        Column {
+            spacing: 6
+
+            TextField {
+                id: renameField
+                objectName: "renameField"
+                width: 300
+                onAccepted: if (renameDialog.acceptable) renameDialog.accept()
+            }
+            // Keeps its place while empty, so the dialog doesn't change its size during typing.
+            Item {
+                width: 300
+                height: takenNote.implicitHeight
+
+                Label {
+                    id: takenNote
+                    objectName: "nameTaken"
+                    visible: renameDialog.nameTaken
+                    color: Theme.warning
+                    text: labelMenu.category ? qsTr("There is already a category with this name.")
+                                             : qsTr("There is already a tag with this name.")
+                }
+            }
         }
     }
 

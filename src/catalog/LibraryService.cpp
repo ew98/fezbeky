@@ -2,6 +2,7 @@
 #include "catalog/LibraryService.hpp"
 
 #include "core/PictureStrip.hpp"
+#include "db/LibraryStore.hpp"
 #include "db/UserDataBackup.hpp"
 #include "index/WorkerProtocol.hpp"
 #include "library/SourceFile.hpp"
@@ -401,6 +402,28 @@ void LibraryService::createLabel(int kind, const QString& name, const QVariantLi
                               {
                                   writer->createLabel(kind, name, ids);
                               });
+}
+
+bool LibraryService::isLabelNameTaken(qint64 labelId, const QString& name) const
+{
+    if (!snapshot_)
+    {
+        return false;
+    }
+    const auto& labels = snapshot_->labels;
+    const auto renamed = std::find_if(labels.begin(), labels.end(),
+                                      [&](const LabelData& label)
+                                      {
+                                          return label.id == labelId;
+                                      });
+    const QString key = LibraryStore::labelNameKey(name);
+    return renamed != labels.end() &&
+           std::any_of(labels.begin(), labels.end(),
+                       [&](const LabelData& label)
+                       {
+                           return label.id != labelId && label.kind == renamed->kind &&
+                                  LibraryStore::labelNameKey(label.name) == key;
+                       });
 }
 
 void LibraryService::renameLabel(qint64 labelId, const QString& name)

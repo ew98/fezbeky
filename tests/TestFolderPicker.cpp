@@ -133,6 +133,19 @@ private slots:
                  dir_.filePath(QStringLiteral("Films/") + name));
     }
 
+    // Found on 2026-12-24: the button left out the "&" of a folder's name.
+    void theButtonShowsTheNameAsWritten()
+    {
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Films/Me & You")));
+        QTRY_VERIFY(entry(QStringLiteral("Me & You")));
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {},
+                          centre(entry(QStringLiteral("Me & You"))));
+        // Qt shows "&&" as "&" on a button, and leaves out a single one.
+        QCOMPARE(
+            find(view_->contentItem(), QStringLiteral("pickerAdd"))->property("text").toString(),
+            QStringLiteral("Add “Me && You”"));
+    }
+
     void addsTheFolderClicked()
     {
         QSignalSpy chosen(picker_, SIGNAL(chosen(QUrl)));

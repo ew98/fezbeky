@@ -112,7 +112,9 @@ public:
     // video id -> label ids, confirmed only
     QHash<std::int64_t, QList<std::int64_t>> videoLabels();
 
-    // Returns the existing label if one of that kind already has this name, ignoring case.
+    // Names with the same key count as the same: capitals and extra spaces make no difference.
+    static QString labelNameKey(const QString& name);
+    // Returns the existing label if one of that kind already has this name.
     std::int64_t createLabel(LabelKind kind, const QString& name);
     void renameLabel(std::int64_t labelId, const QString& name);
     void deleteLabel(std::int64_t labelId);

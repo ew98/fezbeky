@@ -80,6 +80,8 @@ public:
     Q_INVOKABLE void setLabel(const QVariantList& videoIds, qint64 labelId, bool on);
     // kind: 0 tag, 1 category
     Q_INVOKABLE void createLabel(int kind, const QString& name, const QVariantList& videoIds);
+    // Whether another label of the same kind has this name, so that renaming would fail.
+    Q_INVOKABLE bool isLabelNameTaken(qint64 labelId, const QString& name) const;
     Q_INVOKABLE void renameLabel(qint64 labelId, const QString& name);
     Q_INVOKABLE void deleteLabel(qint64 labelId);
     // For flipping through a video in the grid: pictures of its strip from start to end, each with

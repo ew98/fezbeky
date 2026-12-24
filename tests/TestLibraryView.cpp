@@ -50,6 +50,27 @@ private:
         return nullptr;
     }
 
+    // Whether exactly this text is drawn somewhere in the item.
+    static bool drawn(const QQuickItem* item, const QString& text)
+    {
+        if (!item->isVisible())
+        {
+            return false;
+        }
+        // Qt's label for buttons and check boxes doesn't draw every "&" that its text has.
+        if (item->inherits("QQuickText") && !item->inherits("QQuickMnemonicLabel") &&
+            item->property("text").toString() == text)
+        {
+            return true;
+        }
+        const QList<QQuickItem*> children = item->childItems();
+        return std::any_of(children.begin(), children.end(),
+                           [&](const QQuickItem* child)
+                           {
+                               return drawn(child, text);
+                           });
+    }
+
     // The shown item with this object name, if there is one.
     static QQuickItem* shown(QQuickItem* item, QStringView name)
     {
@@ -376,6 +397,25 @@ private slots:
         QCOMPARE(choices[0].toMap().value(QStringLiteral("name")).toString(),
                  QStringLiteral("Travel"));
         QCOMPARE(choices[0].toMap().value(QStringLiteral("having")).toInt(), 1);
+    }
+
+    // Found on 2026-12-24: the dialog took "&" for the mark of a shortcut key and left it out, and
+    // the heading of a group took "<live>" for formatting.
+    void namesAreShownAsWritten()
+    {
+        const QString both = QStringLiteral("Rock&Roll <live>");
+        auto snapshot = std::make_shared<LibrarySnapshot>(*snapshot_);
+        snapshot->labels.push_back({4, LabelKind::Tag, both, 1});
+        snapshot->videos[0].labelIds = {4};
+        model_->setSnapshot(snapshot);
+        model_->setGroupBy(QStringLiteral("tag"));
+        QTRY_VERIFY(shown(grid_, u"heading") && drawn(shown(grid_, u"heading"), both));
+
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {},
+                          grid_->mapToScene(QPointF(120, 100)).toPoint());
+        QMetaObject::invokeMethod(view_->rootObject(), "editLabels", Q_ARG(QVariant, 0));
+        QTRY_VERIFY(shown(view_->contentItem(), u"labelChoices"));
+        QTRY_VERIFY(drawn(shown(view_->contentItem(), u"labelChoices"), both));
     }
 
     // Taking a category off a video updates its badge.

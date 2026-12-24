@@ -203,8 +203,9 @@ Dialog {
                 objectName: "pickerAdd"
                 Layout.maximumWidth: 420
                 highlighted: true
-                text: picker.changing_ ? qsTr("Use “%1”").arg(picker.nameOf(picker.choice))
-                                       : qsTr("Add “%1”").arg(picker.nameOf(picker.choice))
+                // On a button "&" marks a shortcut key, and "&&" shows one "&".
+                readonly property string name: picker.nameOf(picker.choice).replace(/&/g, "&&")
+                text: picker.changing_ ? qsTr("Use “%1”").arg(name) : qsTr("Add “%1”").arg(name)
                 onClicked: {
                     const folder = picker.choice
                     picker.accept()

@@ -323,6 +323,94 @@ private slots:
         QTRY_VERIFY(service.labels().isEmpty());
     }
 
+    // Found on 2026-12-24: renaming a tag to the name of another closed the dialog and changed
+    // nothing. The reason was only in the log.
+    void renamingToATakenNameSaysSo()
+    {
+        AppSettings settings(dataPath("settings.ini"));
+        LibraryService service(
+            &settings, {dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")},
+            QStringLiteral(WORKER_PROGRAM));
+        LibraryModel model;
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allIndexed(service, kClips), 20000);
+        const qint64 video = service.snapshot()->videos.front().id;
+        service.createLabel(0, QStringLiteral("beach"), {video});
+        service.createLabel(0, QStringLiteral("sea"), {video});
+        service.createLabel(1, QStringLiteral("Travel"), {video});
+        QTRY_COMPARE(service.labels().size(), 3);
+        const auto idOf = [&](const QString& name) -> qint64
+        {
+            for (const QVariant& label : service.labels())
+            {
+                if (label.toMap().value(QStringLiteral("name")).toString() == name)
+                {
+                    return label.toMap().value(QStringLiteral("id")).toLongLong();
+                }
+            }
+            return 0;
+        };
+        const qint64 sea = idOf(QStringLiteral("sea"));
+
+        QQuickView view;
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(1000, 700);
+        view.setInitialProperties({{QStringLiteral("library"), QVariant::fromValue(&service)},
+                                   {QStringLiteral("model"), QVariant::fromValue(&model)}});
+        view.setSource(QUrl::fromLocalFile(QStringLiteral(QML_FOLDER "/Sidebar.qml")));
+        QCOMPARE(view.status(), QQuickView::Ready);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QList<QQuickItem*> entries;
+        collect(view.rootObject(), "Entry", entries);
+        const auto entry = std::find_if(entries.begin(), entries.end(),
+                                        [&](const QQuickItem* item)
+                                        {
+                                            return item->property("labelId").toLongLong() == sea;
+                                        });
+        QVERIFY(entry != entries.end());
+        click(view, *entry, Qt::RightButton);
+        auto* menu = view.rootObject()->findChild<QObject*>(QStringLiteral("labelMenu"));
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QMetaObject::invokeMethod(menu, "close");
+        auto* dialog = view.rootObject()->findChild<QObject*>(QStringLiteral("renameDialog"));
+        auto* field = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("renameField"));
+        auto* taken = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("nameTaken"));
+        QVERIFY(dialog && field && taken);
+        field->setProperty("text", QStringLiteral("sea"));
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!taken->isVisible()); // its own name
+
+        // The database compares names in the same way.
+        for (const QString& name : {QStringLiteral("beach"), QStringLiteral("  BEACH ")})
+        {
+            field->setProperty("text", name);
+            QVERIFY(taken->isVisible());
+            QTest::keyClick(&view, Qt::Key_Return);
+            QVERIFY(dialog->property("opened").toBool());
+        }
+        field->setProperty("text", QStringLiteral("  "));
+        QVERIFY(!taken->isVisible());
+        QTest::keyClick(&view, Qt::Key_Return);
+        QVERIFY(dialog->property("opened").toBool());
+
+        // A category may have the name of a tag, and the other way round.
+        field->setProperty("text", QStringLiteral("travel"));
+        QVERIFY(!taken->isVisible());
+        QTest::keyClick(&view, Qt::Key_Return);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(idOf(QStringLiteral("travel")), sea);
+
+        // The tests after this one expect no labels.
+        for (const QVariant& label : service.labels())
+        {
+            service.deleteLabel(label.toMap().value(QStringLiteral("id")).toLongLong());
+        }
+        QTRY_VERIFY(service.labels().isEmpty());
+    }
+
     // As on a real library grouped by category: give one video a second category in the dialog,
     // then open the dialog for another video. It lists that video's categories, and every badge
     // matches the library.

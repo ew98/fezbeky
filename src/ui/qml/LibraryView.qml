@@ -289,15 +289,26 @@ Item {
                     width: grid.width - Theme.gap * 2
                     height: header ? 44 : view.tileHeight + Theme.gap
 
-                    Label {
+                    Row {
+                        objectName: "heading"
                         visible: rowItem.header
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 8
-                        text: rowItem.heading + "  <font color='" + Theme.dim + "'>" + rowItem.headingCount + "</font>"
-                        textFormat: Text.StyledText
-                        font.pixelSize: 17
-                        font.bold: true
+                        spacing: 8
+
+                        Label {
+                            text: rowItem.heading
+                            textFormat: Text.PlainText // a name can hold "<" or "&"
+                            font.pixelSize: 17
+                            font.bold: true
+                        }
+                        Label {
+                            text: rowItem.headingCount
+                            color: Theme.dim
+                            font.pixelSize: 17
+                            font.bold: true
+                        }
                     }
 
                     Row {

@@ -74,6 +74,7 @@ Dialog {
 
         ListView {
             id: choiceList
+            objectName: "labelChoices"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -84,10 +85,20 @@ Dialog {
             }
 
             delegate: CheckDelegate {
+                id: choice
+
                 required property var modelData
 
                 width: ListView.view.width
                 text: modelData.name
+                // Qt's own label would take "&" for the mark of a shortcut key and leave it out.
+                contentItem: Label {
+                    rightPadding: choice.indicator.width + choice.spacing
+                    text: choice.text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
                 tristate: true
                 checkState: stateOf(modelData)
                 // A click on a partly applied label applies it to all of them.

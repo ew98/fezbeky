@@ -597,6 +597,11 @@ QHash<std::int64_t, QList<std::int64_t>> LibraryStore::videoLabels()
     return result;
 }
 
+QString LibraryStore::labelNameKey(const QString& name)
+{
+    return name.simplified().toCaseFolded();
+}
+
 std::int64_t LibraryStore::createLabel(LabelKind kind, const QString& name)
 {
     const QString trimmed = name.simplified();
@@ -607,14 +612,14 @@ std::int64_t LibraryStore::createLabel(LabelKind kind, const QString& name)
     const QString kindText =
         kind == LabelKind::Category ? QStringLiteral("category") : QStringLiteral("tag");
     Statement find = db_.prepare("SELECT id FROM label WHERE kind = ?1 AND name_folded = ?2");
-    find.bind(1, kindText).bind(2, trimmed.toCaseFolded());
+    find.bind(1, kindText).bind(2, labelNameKey(name));
     if (find.step())
     {
         return find.integer(0);
     }
     Statement add =
         db_.prepare("INSERT INTO label (kind, name, name_folded) VALUES (?1, ?2, ?3) RETURNING id");
-    add.bind(1, kindText).bind(2, trimmed).bind(3, trimmed.toCaseFolded());
+    add.bind(1, kindText).bind(2, trimmed).bind(3, labelNameKey(name));
     add.step();
     return add.integer(0);
 }
@@ -627,7 +632,7 @@ void LibraryStore::renameLabel(std::int64_t labelId, const QString& name)
         throw DatabaseError("A label needs a name");
     }
     Statement rename = db_.prepare("UPDATE label SET name = ?2, name_folded = ?3 WHERE id = ?1");
-    rename.bind(1, labelId).bind(2, trimmed).bind(3, trimmed.toCaseFolded());
+    rename.bind(1, labelId).bind(2, trimmed).bind(3, labelNameKey(name));
     rename.run();
 }
 
