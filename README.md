@@ -3,18 +3,33 @@
 A local video library for Ubuntu. Point it at the folders where your videos are, and it shows them as a grid of thumbnails that you can browse, tag, filter and play.
 
 - **Private:** the app has no network access while it runs. A seccomp filter blocks it, and the Flatpak doesn't have the network permission.
-- **Doesn't change your videos:** video folders are only read. The one exception is the Duplicates tool, which can have files you tick moved to the Trash, after asking you. Tags, categories, thumbnails and playback positions are kept in the app's own data folder.
+- **Doesn't change your videos:** video folders are only read. The one exception is moving videos you choose to the Trash, which Ubuntu's Files app does for it: from the Duplicates tool, after asking you, or from the library, which is off until you allow it in Settings. Tags, categories, thumbnails and playback positions are kept in the app's own folders.
 
-**Status:** version 0.3, in development. What works now:
+**Status:** version 0.4, in development. What works now:
+
+**Library**
 
 - several video folders, on internal or removable drives, kept in sync as files change
-- a grid of thumbnails, grouped by category, tag or folder, with a filter by name or folder
-- tags and categories, and hiding the ones you don't want to see
+- a folder that was renamed or moved can be changed in Settings, and its videos keep their tags and thumbnails
+- a grid of thumbnails in the size you like, grouped by category, tag or folder, with a filter by name or folder
+- tags and categories for one or many videos at once, and hiding the ones you don't want to see
 - a preview in the grid: rest the mouse on a thumbnail to flip through the video
-- a strip of pictures from the whole video in the player, to find a moment by eye and jump to it
-- a player with seeking, speed, subtitles, audio tracks, full screen and keyboard shortcuts (press `?` while playing)
-- finding identical copies and other versions of videos, such as smaller or converted ones, and moving the ones you choose to the Trash (needs Ubuntu's Files app)
-- backup and restore of everything except the videos, from Settings or the command line
+
+**Player**
+
+- seeking, frame by frame too, speeds from a button or the keyboard, volume, subtitles, audio tracks and full screen
+- goes on where you stopped watching
+- a strip of pictures from the whole video, to find a moment by eye and jump to it
+- keyboard shortcuts (press `?` while playing for the list)
+- uses the graphics card when it can, and the processor when the card is too slow or can't do it
+
+**Looking after your videos**
+
+- finding identical copies and other versions of videos, such as smaller or converted ones, and moving the ones you choose to the Trash
+- moving videos to the Trash from the library, with a few seconds to undo it, once you allow it in Settings
+- backup and restore of tags, categories, video folders, playback positions, settings and thumbnails, from Settings or the command line
+
+Moving to the Trash needs Ubuntu's Files app (Nautilus), so it doesn't work on desktops without it.
 
 What's planned next is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -57,7 +72,7 @@ Two more, only if you need them:
 
 ### Libraries
 
-You don't install these yourself. The first build downloads them at fixed versions with [vcpkg](https://github.com/microsoft/vcpkg) and compiles them into `.deps/`, inside the project folder.
+You don't install these yourself. These are the main ones; they bring some smaller ones with them. The first build downloads them at fixed versions with [vcpkg](https://github.com/microsoft/vcpkg) and compiles them into `.deps/`, inside the project folder.
 
 | Library | Used for | Licence |
 |---|---|---|
@@ -149,7 +164,9 @@ flatpak uninstall --user io.github.ew98.Fezbeky
 
 ### First use
 
-Open Settings with the gear button and add your video folders. Thumbnails appear as the videos are read.
+Open Settings with the gear button and add your video folders: type a path, with suggestions as you type, or browse to it. Thumbnails appear as the videos are read. This work waits while a video plays, so that playback stays smooth.
+
+To tag videos, select them and press `T` for tags or `C` for categories, or right-click one.
 
 ### If something goes wrong
 
@@ -163,6 +180,8 @@ Use **Back up** and **Restore** in Settings, or the command line:
 flatpak run io.github.ew98.Fezbeky --backup - > fezbeky-backup.db
 flatpak run io.github.ew98.Fezbeky --restore - < fezbeky-backup.db
 ```
+
+Close Fezbeky before restoring from the command line. A restore replaces the library on that computer; the old one is kept beside it in the app's data folder.
 
 `--help` lists the other options, such as `--map-folder` for videos that are in a different place on the new computer.
 
@@ -178,12 +197,15 @@ docs/
   ARCHITECTURE.md   how it works, the decisions behind it, and what's planned
   ORIGIN.md         the original requirements, trimmed to what was built
 src/
-  core/             paths, network blocking, single-instance lock
+  core/             paths, settings, log, network blocking, single-instance lock
   db/               databases, backup and restore
   ipc/              messages between the processes
   library/          scanning folders, identifying files and drives
   decoder/          reading video details and making thumbnails
   index/, worker/   the background process that scans and makes thumbnails
+  catalog/          the videos and their tags, kept in step with the folders
+  duplicates/       finding identical files and other versions of a video
+  trash/            having the Files app move videos to the Trash
   player/           the playback process
   ui/               the app itself; screens are in ui/qml/
 tests/              one program per area, run by ctest
@@ -201,9 +223,9 @@ Fezbeky runs as three processes: the window, a player and a background worker. A
 
 The version is in the `VERSION` file. The last number goes up for fixes, the middle one for new features. The app shows it at the bottom of Settings and with `--version`, together with the Git commit it was built from, and "modified" if there were changes that weren't committed.
 
-For a release, change `VERSION`, commit, build, and tag the commit, for example `git tag v0.2.0` and `git push origin v0.2.0`.
+For a release, change `VERSION`, commit, build, and tag the commit, for example `git tag v0.5.0` and `git push origin v0.5.0`.
 
-The LGPL of some libraries asks that their source code is offered along with the package. So put these on the release page together, after building the package:
+The LGPL of some libraries asks that their source code is offered along with the package. There are no packages to download on GitHub yet. When you publish one, put these on the release page together, after building the package:
 
 ```
 ./tools/third_party.py notices dist/THIRD-PARTY-NOTICES.txt
@@ -214,4 +236,4 @@ and `dist/fezbeky.flatpak` with its `.sha256` file.
 
 ## Licence
 
-Fezbeky is under the [MIT licence](LICENSE). The libraries keep their own licences, listed above, and are linked so that they can be replaced. The Flatpak includes their licence texts, which the app shows under Settings → About → Licences. The source code of the LGPL libraries is on the [releases page](https://github.com/ew98/fezbeky/releases), next to the package.
+Fezbeky is under the [MIT licence](LICENSE). The libraries keep their own licences, listed above, and are linked so that they can be replaced. The Flatpak includes their licence texts, which the app shows under Settings → About → Licences. When a package is published on the [releases page](https://github.com/ew98/fezbeky/releases), the source code of the LGPL libraries goes next to it.
