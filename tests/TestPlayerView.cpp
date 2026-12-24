@@ -11,9 +11,16 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <limits>
 
 using namespace fezbeky;
 
@@ -114,6 +121,66 @@ private slots:
         QCOMPARE(chosen.count(), 2);
         QVERIFY(!chosen[1][0].toBool());
         QCOMPARE(failed.count(), 0);
+    }
+
+    void memoryOfTheWrongSizeIsRefused_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<qint64>("stride");
+        QTest::addColumn<qint64>("bytes");
+        QTest::addColumn<bool>("locked");
+        QTest::addColumn<bool>("shown");
+        const QSize size(320, 180);
+        const qint64 stride = 320 * 4;
+        const qint64 bytes = stride * 180;
+        QTest::newRow("right") << size << stride << bytes << true << true;
+        QTest::newRow("one byte short") << size << stride << bytes - 1 << true << false;
+        QTest::newRow("empty") << size << stride << qint64{0} << true << false;
+        QTest::newRow("can still shrink") << size << stride << bytes << false << false;
+        QTest::newRow("negative height") << QSize(320, -180) << stride << bytes << true << false;
+        QTest::newRow("rows overlap") << size << stride - 4 << bytes << true << false;
+        QTest::newRow("too large to calculate")
+            << size << std::numeric_limits<qint64>::max() / 4 << bytes << true << false;
+    }
+
+    // Found on 2026-12-24: the window believed the size the player gave, and crashed (SIGBUS) when
+    // the memory was smaller. The player is a process of its own so that it can't do that.
+    void memoryOfTheWrongSizeIsRefused()
+    {
+        QFETCH(const QSize, size);
+        QFETCH(const qint64, stride);
+        QFETCH(const qint64, bytes);
+        QFETCH(const bool, locked);
+        QFETCH(const bool, shown);
+        PlayerSupervisor player(QStringLiteral(PLAYER_PROGRAM)); // never started
+        QQuickWindow window;
+        window.resize(320, 180);
+        VideoItem video(window.contentItem());
+        video.setSize({320, 180});
+        video.setPlayer(&player);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        UniqueFd memory(::memfd_create("picture", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+        const QByteArray white(bytes, '\xff');
+        QCOMPARE(::write(memory.get(), white.constData(), static_cast<size_t>(bytes)), bytes);
+        if (locked)
+        {
+            QCOMPARE(::fcntl(memory.get(), F_ADD_SEALS, F_SEAL_SHRINK), 0);
+        }
+        const auto buffer = std::make_shared<VideoBuffer>();
+        buffer->generation = 1;
+        buffer->size = size;
+        buffer->layout = SharedMemoryLayout{stride};
+        buffer->fds.push_back(std::move(memory));
+        window.setColor(Qt::black);
+        if (!shown)
+        {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^No picture:")));
+        }
+        emit player.bufferAdded(buffer);
+        emit player.frameReady(1, 0);
+        QCOMPARE(window.grabWindow().pixelColor(160, 90), QColor(shown ? Qt::white : Qt::black));
     }
 
     void speedIsChosenFromAList()

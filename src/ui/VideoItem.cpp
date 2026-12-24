@@ -13,7 +13,9 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 
 namespace fezbeky
 {
@@ -108,13 +110,27 @@ public:
 private:
     void openShared(const SharedMemoryLayout& layout)
     {
-        stride_ = layout.stride;
-        bytes_ = static_cast<size_t>(stride_ * buffer_->size.height());
-        if (buffer_->fds.empty() || stride_ < buffer_->size.width() * 4)
+        // The player may have been upset by a damaged video, so what it says is checked. Reading
+        // past the end of the memory would crash the window (SIGBUS). This is done once for each
+        // buffer, not for each picture.
+        const qint64 height = buffer_->size.height();
+        struct stat file = {};
+        if (buffer_->fds.empty() || buffer_->size.isEmpty() ||
+            layout.stride / 4 < buffer_->size.width() ||
+            ::fstat(buffer_->fds[0].get(), &file) != 0 ||
+            file.st_size / height < layout.stride) // dividing can't overflow
         {
             problem_ = QStringLiteral("the window got an incomplete buffer");
             return;
         }
+        const int seals = ::fcntl(buffer_->fds[0].get(), F_GET_SEALS);
+        if (seals < 0 || (seals & F_SEAL_SHRINK) == 0)
+        {
+            problem_ = QStringLiteral("the window got memory that could still shrink");
+            return;
+        }
+        stride_ = layout.stride;
+        bytes_ = static_cast<size_t>(stride_ * height);
         void* mapped = ::mmap(nullptr, bytes_, PROT_READ, MAP_SHARED, buffer_->fds[0].get(), 0);
         if (mapped == MAP_FAILED)
         {
