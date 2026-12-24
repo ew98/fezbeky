@@ -14,6 +14,7 @@ find_package(WebP CONFIG REQUIRED)
 
 fezbeky_test(TestNetworkGuard)
 fezbeky_test(TestAppPaths)
+fezbeky_test(TestDuration)
 fezbeky_test(TestMessageChannel)
 fezbeky_test(TestQuitSignals)
 fezbeky_test(TestAppLog)

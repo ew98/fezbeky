@@ -3,25 +3,29 @@
 
 #include <QString>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace fezbeky
 {
 
+// Writes times the way people read them on a player: 4:05 or 1:02:03.
 class Duration
 {
 public:
-    // Such as 4:05 or 1:02:03; empty if unknown.
+    // How long a video is; empty if unknown.
     static QString text(std::int64_t ms)
     {
-        if (ms <= 0)
-        {
-            return {};
-        }
-        const std::int64_t seconds = ms / 1000;
-        const std::int64_t h = seconds / 3600;
-        const std::int64_t m = seconds / 60 % 60;
-        const std::int64_t s = seconds % 60;
+        return ms > 0 ? position(static_cast<double>(ms) / 1000.0) : QString();
+    }
+
+    // A moment in a video, where 0:00 is the start.
+    static QString position(double seconds)
+    {
+        const auto total = static_cast<std::int64_t>(std::max(0.0, seconds));
+        const std::int64_t h = total / 3600;
+        const std::int64_t m = total / 60 % 60;
+        const std::int64_t s = total % 60;
         return h > 0 ? QStringLiteral("%1:%2:%3")
                            .arg(h)
                            .arg(m, 2, 10, QChar(u'0'))

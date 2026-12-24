@@ -106,6 +106,8 @@ public:
     Q_INVOKABLE void cycleSubtitles();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE void toggleStrip();
+    // Such as 4:05 or 1:02:03.
+    Q_INVOKABLE static QString timeText(double seconds);
     // To the next or previous picture of the strip.
     Q_INVOKABLE void jumpPicture(int direction);
 

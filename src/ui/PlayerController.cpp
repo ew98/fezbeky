@@ -3,6 +3,7 @@
 
 #include "core/AppSettings.hpp"
 #include "core/PictureStrip.hpp"
+#include "ui/Duration.hpp"
 
 #include <QDateTime>
 #include <QDebug>
@@ -18,23 +19,6 @@ namespace fezbeky
 
 namespace
 {
-
-class Clock
-{
-public:
-    static QString text(double seconds)
-    {
-        const auto total = static_cast<qint64>(std::max(0.0, seconds));
-        const qint64 h = total / 3600;
-        const qint64 m = total / 60 % 60;
-        const qint64 s = total % 60;
-        return h > 0 ? QStringLiteral("%1:%2:%3")
-                           .arg(h)
-                           .arg(m, 2, 10, QChar(u'0'))
-                           .arg(s, 2, 10, QChar(u'0'))
-                     : QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QChar(u'0'));
-    }
-};
 
 constexpr std::array<double, 9> kSpeeds = {0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0};
 
@@ -206,6 +190,11 @@ double PlayerController::speed() const
     return speed_;
 }
 
+QString PlayerController::timeText(double seconds)
+{
+    return Duration::position(seconds);
+}
+
 QList<double> PlayerController::speeds()
 {
     return {kSpeeds.begin(), kSpeeds.end()};
@@ -344,7 +333,8 @@ void PlayerController::sendSeek(double target, bool exact)
     supervisor_.command(
         {QStringLiteral("seek"), QString::number(target, 'f', 3),
          exact ? QStringLiteral("absolute+exact") : QStringLiteral("absolute+keyframes")});
-    emit notice(Clock::text(target) + QStringLiteral(" / ") + Clock::text(duration_), true);
+    emit notice(Duration::position(target) + QStringLiteral(" / ") + Duration::position(duration_),
+                true);
 }
 
 void PlayerController::seekRelative(double seconds, bool exact, bool repeat)

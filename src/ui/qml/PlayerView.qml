@@ -32,15 +32,6 @@ Rectangle {
         hideTimer.restart()
     }
 
-    function clock(seconds) {
-        const total = Math.max(0, Math.floor(seconds))
-        const h = Math.floor(total / 3600)
-        const m = Math.floor(total / 60) % 60
-        const s = total % 60
-        const pad = n => (n < 10 ? "0" : "") + n
-        return h > 0 ? h + ":" + pad(m) + ":" + pad(s) : m + ":" + pad(s)
-    }
-
     // Keypad keys with Num Lock off arrive as navigation keys with the keypad flag.
     readonly property var keypadDigits: ({
         [Qt.Key_Insert]: 0, [Qt.Key_End]: 1, [Qt.Key_Down]: 2, [Qt.Key_PageDown]: 3,
@@ -366,7 +357,7 @@ Rectangle {
                         anchors.margins: 4
                         leftPadding: 4
                         rightPadding: 4
-                        text: view.clock(picture.modelData.seconds)
+                        text: view.controller.timeText(picture.modelData.seconds)
                         font.pixelSize: 11
                         color: "white"
                         background: Rectangle {
@@ -379,7 +370,7 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Go to %1").arg(view.clock(picture.modelData.seconds))
+                        Accessible.name: qsTr("Go to %1").arg(view.controller.timeText(picture.modelData.seconds))
                         onClicked: view.controller.seekTo(picture.modelData.seconds, true)
                     }
                 }
@@ -419,7 +410,7 @@ Rectangle {
                 }
 
                 Label {
-                    text: view.clock(seekBar.pressed ? seekBar.value : view.controller.position) + " / " + view.clock(view.controller.duration)
+                    text: view.controller.timeText(seekBar.pressed ? seekBar.value : view.controller.position) + " / " + view.controller.timeText(view.controller.duration)
                     color: "white"
                     font.features: { "tnum": 1 }
                 }
