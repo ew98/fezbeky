@@ -61,6 +61,21 @@ public:
         }
     }
 
+    // Byte for byte, so it works for a damaged database too. The -shm file is left out: SQLite
+    // makes it again from the others.
+    static void copyDatabase(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+        for (const char* suffix : {"", "-wal", "-journal"})
+        {
+            const std::filesystem::path file = from.string() + suffix;
+            if (std::filesystem::exists(file))
+            {
+                std::filesystem::copy_file(file, to.string() + suffix,
+                                           std::filesystem::copy_options::overwrite_existing);
+            }
+        }
+    }
+
     static std::string quoted(const std::filesystem::path& path)
     {
         std::string text = "'";
@@ -322,12 +337,25 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
             Database current(paths_.libraryDb, Database::Mode::ReadOnly);
             current.exec(("VACUUM INTO " + Files::quoted(result.previousLibrary)).c_str());
         }
-        catch (const DatabaseError& failure)
+        catch (const DatabaseError&)
         {
-            Files::removeDatabase(staging);
-            throw BackupError(
-                std::string("The current library could not be kept, so nothing was restored: ") +
-                failure.what());
+            // SQLite can't read a damaged library, and so can't copy it. Stopping here once meant
+            // that a backup couldn't be restored just when it was needed. So the files are kept as
+            // they are, and only a failure of that, such as a full disk, stops the restore.
+            Files::removeDatabase(result.previousLibrary);
+            try
+            {
+                Files::copyDatabase(paths_.libraryDb, result.previousLibrary);
+            }
+            catch (const std::filesystem::filesystem_error& failure)
+            {
+                Files::removeDatabase(result.previousLibrary);
+                Files::removeDatabase(staging);
+                throw BackupError(
+                    std::string(
+                        "The current library could not be kept, so nothing was restored: ") +
+                    failure.what());
+            }
         }
         if (std::filesystem::exists(paths_.settings, error))
         {

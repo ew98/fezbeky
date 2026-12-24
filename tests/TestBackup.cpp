@@ -267,6 +267,43 @@ private slots:
         QCOMPARE(std::filesystem::file_size(machine.data() / "library.db"), before);
     }
 
+    // Found on 2026-12-24: a restore refused to replace a damaged library, because SQLite can't
+    // make a copy of one to keep. So the backup couldn't be used just when it was needed.
+    void replacesADamagedLibraryAndKeepsItAsItIs()
+    {
+        Machine machine;
+        std::filesystem::create_directories(machine.data());
+        const auto write = [&](const char* name, const QByteArray& bytes)
+        {
+            QFile file(QFile::decodeName((machine.data() / name).c_str()));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        const QByteArray damaged(9000, 'x');
+        const QByteArray journal("changes not yet in library.db");
+        QVERIFY(write("library.db", damaged));
+        QVERIFY(write("library.db-wal", journal));
+
+        const Run run =
+            fezbeky(machine, {QStringLiteral("--restore"), QStringLiteral("-")}, backup_);
+        QVERIFY2(run.code == 0, qPrintable(run.messages));
+        QCOMPARE(LibraryStore(machine.data() / "library.db").videos().size(), std::size_t{2});
+
+        QByteArray kept;
+        QByteArray keptJournal;
+        for (const auto& entry : std::filesystem::directory_iterator(machine.data()))
+        {
+            const QString name = QFile::decodeName(entry.path().filename().c_str());
+            QFile file(QFile::decodeName(entry.path().c_str()));
+            if (name.startsWith(QStringLiteral("library.db.before-restore-")))
+            {
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                (name.endsWith(QStringLiteral("-wal")) ? keptJournal : kept) = file.readAll();
+            }
+        }
+        QCOMPARE(kept, damaged);
+        QCOMPARE(keptJournal, journal);
+    }
+
     void refusesWhileTheAppIsOpen()
     {
         Machine machine;
