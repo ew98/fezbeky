@@ -320,6 +320,12 @@ void PlayerHost::fileLoaded()
 {
     output_.startFile();
     send(PlayerProtocol::Loaded{});
+    // mpv doesn't always report it if the file before was just as long.
+    double duration = 0;
+    if (mpv_get_property(mpv_.get(), "duration", MPV_FORMAT_DOUBLE, &duration) >= 0)
+    {
+        send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"), duration});
+    }
 }
 
 void PlayerHost::seekingChanged(bool seeking)

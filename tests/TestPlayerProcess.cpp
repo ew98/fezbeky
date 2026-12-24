@@ -513,6 +513,38 @@ private slots:
         }
     }
 
+    // mpv doesn't always report the duration if the file before was just as long. That is rare, so
+    // this checks that the player sends it by itself, before anything mpv reports.
+    void everyFileComesWithItsDuration()
+    {
+        QStringList afterLoading;
+        double duration = 0;
+        bool loaded = false;
+        connect(player_.get(), &PlayerSupervisor::loaded, this,
+                [&]
+                {
+                    loaded = true;
+                    afterLoading.clear();
+                });
+        connect(player_.get(), &PlayerSupervisor::propertyChanged, this,
+                [&](const QString& name, const QVariant& value)
+                {
+                    if (loaded && afterLoading.isEmpty())
+                    {
+                        duration = value.toDouble();
+                    }
+                    afterLoading.append(name);
+                });
+        for (int file = 0; file < 3; ++file)
+        {
+            loaded = false;
+            play(clip_);
+            QTRY_VERIFY(loaded && !afterLoading.isEmpty());
+            QCOMPARE(afterLoading.first(), QStringLiteral("duration"));
+            QVERIFY(duration > 19);
+        }
+    }
+
     void survivesACrash()
     {
         QSignalSpy frames(player_.get(), &PlayerSupervisor::frameReady);
