@@ -172,6 +172,44 @@ private slots:
         waitForPosition(30);
     }
 
+    void needsQuietFromOpeningUntilItStops()
+    {
+        const auto wait = [this](bool quiet)
+        {
+            return QTest::qWaitFor(
+                [this, quiet]
+                {
+                    return player_->needsQuiet() == quiet;
+                },
+                10000);
+        };
+        QVERIFY(player_->needsQuiet());
+        player_->togglePause();
+        QVERIFY(wait(false));
+        player_->togglePause();
+        QVERIFY(wait(true));
+        player_->seekPercent(100);
+        QVERIFY(wait(false)); // at the end
+        player_->close();
+        QVERIFY(!player_->needsQuiet());
+
+        // From the first moment, before the player process even runs.
+        bool atOnce = false;
+        const auto connection = connect(player_.get(), &PlayerController::fileChanged, this,
+                                        [&]
+                                        {
+                                            atOnce = player_->needsQuiet();
+                                        });
+        player_->open(clip_.toStdString(), 7, 0);
+        QVERIFY(atOnce);
+        disconnect(connection);
+
+        // Not while a message says that a video can't be played.
+        player_->open(dir_.filePath(QStringLiteral("missing.mkv")).toStdString(), 7, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!player_->problem().isEmpty(), 10000);
+        QVERIFY(!player_->needsQuiet());
+    }
+
     void volumeIsLimitedAndRemembered()
     {
         QSignalSpy notices(player_.get(), &PlayerController::notice);

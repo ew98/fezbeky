@@ -53,6 +53,7 @@ add_library(fezbeky_decoder STATIC decoder/VideoReader.cpp decoder/VideoReader.h
 target_link_libraries(fezbeky_decoder PUBLIC fezbeky_library PkgConfig::FFMPEG WebP::webp)
 
 add_library(fezbeky_worker_tasks STATIC
+    worker/PauseGate.hpp
     worker/ScanTask.cpp worker/ScanTask.hpp
     worker/IndexTask.cpp worker/IndexTask.hpp
     worker/LookTask.cpp worker/LookTask.hpp

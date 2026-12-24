@@ -29,6 +29,9 @@ public:
     void stop();
     // Dropped if the worker is not running; callers resend after restarted().
     void send(const QCborMap& message);
+    // While paused, the worker neither scans nor reads videos. It stops within moments and goes on
+    // where it was. Remembered for the next worker process.
+    void setPaused(bool paused);
     bool isRunning() const;
     qint64 processId() const;
 
@@ -56,6 +59,7 @@ private:
     QElapsedTimer sinceFileStarted_;
     bool busyWithFile_ = false;
     QByteArray currentFile_;
+    bool paused_ = false;
     bool wanted_ = false;
     bool everStarted_ = false;
     int pingTimeout_ = 10000;

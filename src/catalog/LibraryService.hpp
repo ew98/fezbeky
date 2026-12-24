@@ -43,6 +43,9 @@ public:
     ~LibraryService() override;
 
     void start();
+    // Scanning and reading videos stand still while paused, so that they don't disturb a video
+    // that is playing.
+    void setPaused(bool paused);
 
     QString status() const;
     bool busy() const;

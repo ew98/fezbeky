@@ -141,14 +141,15 @@ int main(int argc, char* argv[])
     controller.setThumbnailFolder(AppPaths::thumbnailDir());
     QObject::connect(&library, &LibraryService::stripReady, &controller,
                      &PlayerController::stripMade);
-    // A search for duplicates gives way to a video that is playing.
-    const auto giveWay = [&controller, &duplicates]
+    // A search for duplicates and the indexer give way to a video that is playing.
+    const auto giveWay = [&controller, &duplicates, &library]
     {
-        duplicates.setPaused(controller.isPlaying() && !controller.hasEnded() &&
-                             !controller.fileName().isEmpty());
+        duplicates.setPaused(controller.needsQuiet());
+        library.setPaused(controller.needsQuiet());
     };
     QObject::connect(&controller, &PlayerController::stateChanged, &duplicates, giveWay);
     QObject::connect(&controller, &PlayerController::fileChanged, &duplicates, giveWay);
+    QObject::connect(&controller, &PlayerController::problemChanged, &duplicates, giveWay);
     QObject::connect(&duplicates, &DuplicateFinder::playRequested, &controller,
                      &PlayerController::preview);
     QObject::connect(&model, &LibraryModel::playRequested, &controller, &PlayerController::open);

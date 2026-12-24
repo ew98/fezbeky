@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "index/WorkerSupervisor.hpp"
 
+#include "index/WorkerProtocol.hpp"
+
 #include <QCoreApplication>
 
 #include <fcntl.h>
@@ -67,6 +69,17 @@ void WorkerSupervisor::send(const QCborMap& message)
     }
 }
 
+void WorkerSupervisor::setPaused(bool paused)
+{
+    if (paused == paused_)
+    {
+        return;
+    }
+    paused_ = paused;
+    sinceFileStarted_.start(); // the pause isn't the file's fault
+    send(WorkerProtocol::pause(paused));
+}
+
 void WorkerSupervisor::launch()
 {
     if (!wanted_ || channel_)
@@ -116,6 +129,10 @@ void WorkerSupervisor::launch()
     QCborMap configure = configure_;
     configure.insert(QStringLiteral("previousCrashed"), everStarted_);
     channel_->send(configure);
+    if (paused_)
+    {
+        channel_->send(WorkerProtocol::pause(true));
+    }
     if (everStarted_)
     {
         emit restarted(lastReason_);
@@ -156,7 +173,7 @@ void WorkerSupervisor::checkAlive()
     {
         died(QStringLiteral("stopped answering"));
     }
-    else if (busyWithFile_ && sinceFileStarted_.elapsed() > fileTimeout_)
+    else if (busyWithFile_ && !paused_ && sinceFileStarted_.elapsed() > fileTimeout_)
     {
         // The file is blamed when the new worker finds it still marked as running.
         died(QStringLiteral("stuck on one file"));

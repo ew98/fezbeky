@@ -66,7 +66,8 @@ public:
 
 } // namespace
 
-ScanTask::ScanTask(std::filesystem::path libraryDb) : libraryDb_(std::move(libraryDb))
+ScanTask::ScanTask(std::filesystem::path libraryDb, PauseGate& gate)
+    : libraryDb_(std::move(libraryDb)), gate_(gate)
 {
 }
 
@@ -78,6 +79,7 @@ void ScanTask::cancel()
 void ScanTask::scan(const ScanRequest& request)
 {
     cancel_ = false;
+    gate_.waitWhilePaused();
     const QByteArray prefix = Relative::to(request.mountPoint, request.folder);
     QHash<QByteArray, Known::File> known;
     try
@@ -97,6 +99,7 @@ void ScanTask::scan(const ScanRequest& request)
         request.folder, now,
         [&](const FolderScanner::Found& file)
         {
+            gate_.waitWhilePaused();
             ScanEntry entry;
             entry.relPath = Relative::to(request.mountPoint, file.path);
             entry.size = file.size;

@@ -170,6 +170,11 @@ LibraryService::~LibraryService()
     thread_.wait();
 }
 
+void LibraryService::setPaused(bool paused)
+{
+    worker_.setPaused(paused);
+}
+
 void LibraryService::start()
 {
     thread_.start();

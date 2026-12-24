@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "worker/PauseGate.hpp"
+
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -45,7 +47,9 @@ public:
     static constexpr int kStripSide = 192;
     static constexpr int kMaxAttempts = 5;
 
-    explicit IndexTask(Paths paths);
+    // gate: held up here between files, and between the pictures of a strip. It has to outlive
+    // this.
+    IndexTask(Paths paths, PauseGate& gate);
 
     // volume id -> where it is mounted now
     void run(const QHash<std::int64_t, QByteArray>& mounts);
@@ -69,6 +73,7 @@ private:
     void removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>& videoIds) const;
 
     Paths paths_;
+    PauseGate& gate_;
     std::atomic<bool> cancel_{false};
     std::atomic<bool> hurry_{false};
     bool recovered_ = false;

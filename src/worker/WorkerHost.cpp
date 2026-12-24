@@ -69,6 +69,7 @@ WorkerHost::~WorkerHost()
     {
         lookTask_->expect(0);
     }
+    gate_.setPaused(false); // so that they see it
     lookThread_.quit();
     scanThread_.quit();
     indexThread_.quit();
@@ -125,6 +126,10 @@ void WorkerHost::handle(const QCborMap& message)
                                       task->run(job, file, times);
                                   });
     }
+    else if (type == u"pause")
+    {
+        gate_.setPaused(message[QStringLiteral("on")].toBool());
+    }
     else if (type == u"watch")
     {
         watch(message[QStringLiteral("folders")].toArray());
@@ -142,8 +147,8 @@ void WorkerHost::configure(const QCborMap& message)
     paths.derivedDb = WorkerProtocol::path(message[QStringLiteral("derived")]);
     paths.thumbnails = WorkerProtocol::path(message[QStringLiteral("thumbnails")]);
     paths.previousCrashed = message[QStringLiteral("previousCrashed")].toBool();
-    scanTask_ = std::make_unique<ScanTask>(paths.libraryDb);
-    indexTask_ = std::make_unique<IndexTask>(paths);
+    scanTask_ = std::make_unique<ScanTask>(paths.libraryDb, gate_);
+    indexTask_ = std::make_unique<IndexTask>(paths, gate_);
     scanTask_->moveToThread(&scanThread_);
     indexTask_->moveToThread(&indexThread_);
     lookTask_ = std::make_unique<LookTask>();

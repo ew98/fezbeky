@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/ScanEntry.hpp"
+#include "worker/PauseGate.hpp"
 
 #include <QByteArray>
 #include <QList>
@@ -32,7 +33,8 @@ class ScanTask : public QObject
 public:
     static constexpr int kBatch = 200;
 
-    explicit ScanTask(std::filesystem::path libraryDb);
+    // gate: held up here between files. It has to outlive this.
+    ScanTask(std::filesystem::path libraryDb, PauseGate& gate);
 
     void scan(const fezbeky::ScanRequest& request);
     void cancel();
@@ -46,6 +48,7 @@ signals:
 
 private:
     std::filesystem::path libraryDb_;
+    PauseGate& gate_;
     std::atomic<bool> cancel_{false};
 };
 

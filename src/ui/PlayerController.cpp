@@ -166,6 +166,11 @@ bool PlayerController::hasEnded() const
     return ended_;
 }
 
+bool PlayerController::needsQuiet() const
+{
+    return !file_.empty() && problem_.isEmpty() && (!loaded_ || (playing_ && !ended_));
+}
+
 double PlayerController::position() const
 {
     return position_;

@@ -525,7 +525,7 @@ VideoReader::strip(int maxSide, const std::function<bool()>& keepGoing)
     const std::int64_t startUs =
         input_->format->start_time != AV_NOPTS_VALUE ? input_->format->start_time : 0;
     const std::int64_t interval = PictureStrip::intervalMs(durationMs);
-    const auto giveUp = Clock::now() + std::chrono::minutes(5);
+    auto giveUp = Clock::now() + std::chrono::minutes(5);
     // Where keyframes are further apart than the pictures, decoding on from one gives the
     // pictures between them, for as long as this lasts.
     auto extraDecoding = std::chrono::duration_cast<Clock::duration>(std::chrono::seconds(30));
@@ -538,10 +538,12 @@ VideoReader::strip(int maxSide, const std::function<bool()>& keepGoing)
     int failures = 0;
     for (std::int64_t wanted = 0; wanted < durationMs; wanted += interval)
     {
+        const auto asked = Clock::now();
         if (!keepGoing())
         {
             return std::nullopt;
         }
+        giveUp += Clock::now() - asked; // it may wait there while the user watches a video
         if (Clock::now() > giveUp || failures > 10)
         {
             break; // keep what there is

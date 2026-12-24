@@ -4,6 +4,7 @@
 #include "ipc/MessageChannel.hpp"
 #include "worker/IndexTask.hpp"
 #include "worker/LookTask.hpp"
+#include "worker/PauseGate.hpp"
 #include "worker/ScanTask.hpp"
 
 #include <QObject>
@@ -46,6 +47,7 @@ private:
     void flushChanges();
 
     MessageChannel channel_;
+    PauseGate gate_; // before the tasks, which use it
     QThread scanThread_;
     QThread indexThread_;
     QThread lookThread_;

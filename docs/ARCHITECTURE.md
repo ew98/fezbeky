@@ -159,7 +159,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
 ## Processes and threads
 
 - **`fezbeky` (UI process):** the GUI thread, Qt's render thread, one thread that writes `library.db`, and one that searches for duplicates.
-- **`fezbeky-worker`:** scans and hashes files, reads video details and makes thumbnails. It is the only writer of `derived.db`. Runs at nice 19 with idle I/O priority.
+- **`fezbeky-worker`:** scans and hashes files, reads video details and makes thumbnails. It is the only writer of `derived.db`. Runs at nice 19 with idle I/O priority. Stands still while a video is opened or plays, between files and between the pictures of a strip.
 - **`fezbeky-player`:** runs libmpv and its audio output at normal priority. It draws through the render API into GPU buffers and passes them to the UI as dma-buf handles. If the graphics driver can't share buffers, it falls back to shared memory, which is slower.
 - **Player failure:** if the process exits or stops answering, the UI shows "This video can't be played; the file may be damaged" with Try again and Back to library, then starts a fresh player process. Ordinary decode errors show a similar dialog without a restart.
 - **IPC:** unnamed Unix socket pairs (`MessageChannel`), where one packet is one CBOR message. They can also pass file descriptors, which video frames need. Messages cover jobs, progress, discovered files, cancel, heartbeat.

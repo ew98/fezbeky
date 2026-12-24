@@ -52,6 +52,11 @@ public:
                 {QStringLiteral("mounts"), list}};
     }
 
+    static QCborMap pause(bool on)
+    {
+        return {{QStringLiteral("type"), QStringLiteral("pause")}, {QStringLiteral("on"), on}};
+    }
+
     static QCborMap watch(const QList<QByteArray>& folders)
     {
         QCborArray list;

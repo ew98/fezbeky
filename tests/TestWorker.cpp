@@ -9,6 +9,7 @@
 
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -268,6 +269,87 @@ private slots:
                                                            videoAt("Videos/Trips/testsrc.mkv"))),
             20000);
         index();
+    }
+
+    // As while the user watches a video, which can take longer than one file is allowed to.
+    void pausedWorkerStandsStillAndIsNotBlamed()
+    {
+        const auto strips = [this]
+        {
+            int count = 0;
+            for (const char* rel : {"Videos/red.mp4", "Videos/Trips/testsrc.mkv"})
+            {
+                count += std::filesystem::exists(
+                             PictureStrip::file(dataPath("thumbnails"), videoAt(rel)))
+                             ? 1
+                             : 0;
+            }
+            return count;
+        };
+        for (const char* rel : {"Videos/red.mp4", "Videos/Trips/testsrc.mkv"})
+        {
+            QVERIFY(
+                std::filesystem::remove(PictureStrip::file(dataPath("thumbnails"), videoAt(rel))));
+        }
+        QSignalSpy restarted(worker_.get(), &WorkerSupervisor::restarted);
+        worker_->setHangTimeout(10000, 1000);
+        const auto restore = qScopeGuard(
+            [this]
+            {
+                worker_->setPaused(false);
+                worker_->setHangTimeout(10000, 120000);
+            });
+
+        // Before it begins.
+        messages_.clear();
+        worker_->setPaused(true);
+        worker_->send(WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}}));
+        worker_->send(WorkerProtocol::scan(nextJob_++, volume_, root_, folder_));
+        QTest::qWait(1500);
+        for (const QCborMap& message : std::as_const(messages_))
+        {
+            QVERIFY(message[QStringLiteral("type")].toString() == u"changed"); // the watcher
+        }
+
+        // In the middle of the first strip.
+        const auto connection =
+            connect(worker_.get(), &WorkerSupervisor::received, this,
+                    [this](const QCborMap& message)
+                    {
+                        if (message[QStringLiteral("type")].toString() == u"stripping")
+                        {
+                            worker_->setPaused(true);
+                        }
+                    });
+        worker_->setPaused(false);
+        QTest::qWait(3500); // past the time for one file, and the checks
+        disconnect(connection);
+        QVERIFY(strips() < 2);
+        QCOMPARE(restarted.count(), 0);
+
+        worker_->setPaused(false);
+        QTRY_COMPARE_WITH_TIMEOUT(strips(), 2, 20000);
+        index();
+        QCOMPARE(restarted.count(), 0);
+    }
+
+    void pauseHoldsForTheNextWorkerProcess()
+    {
+        const auto worker = secondWorker();
+        QStringList types;
+        connect(worker.get(), &WorkerSupervisor::received, this,
+                [&types](const QCborMap& message)
+                {
+                    types.append(message[QStringLiteral("type")].toString());
+                });
+        worker->setPaused(true);
+        worker->start();
+        worker->send(WorkerProtocol::scan(1, volume_, root_, folder_));
+        QTRY_VERIFY_WITH_TIMEOUT(types.contains(QStringLiteral("hello")), 10000);
+        QTest::qWait(700);
+        QVERIFY(!types.contains(QStringLiteral("scanned")));
+        worker->setPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(types.contains(QStringLiteral("scanned")), 10000);
     }
 
     void filesOfForgottenVideosAreRemoved()

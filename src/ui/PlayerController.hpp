@@ -58,6 +58,9 @@ public:
     QString problem() const;
     bool isPlaying() const;
     bool hasEnded() const;
+    // Whether a video is being opened or is playing, so that nothing else should use the disk and
+    // the processor. Changes with fileChanged, stateChanged and problemChanged.
+    bool needsQuiet() const;
     double position() const;
     double duration() const;
     int volume() const;

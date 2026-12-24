@@ -52,7 +52,7 @@ public:
 
 } // namespace
 
-IndexTask::IndexTask(Paths paths) : paths_(std::move(paths))
+IndexTask::IndexTask(Paths paths, PauseGate& gate) : paths_(std::move(paths)), gate_(gate)
 {
 }
 
@@ -69,6 +69,7 @@ void IndexTask::setHurry(bool hurry)
 void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
 {
     cancel_ = false;
+    gate_.waitWhilePaused();
     int recovered = 0;
     int done = 0;
     int unreachable = 0;
@@ -103,6 +104,7 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
         removeLeftovers(derived, inLibrary);
         for (const IndexCandidate& video : candidates)
         {
+            gate_.waitWhilePaused();
             if (cancel_)
             {
                 break;
@@ -224,6 +226,7 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
     int left = static_cast<int>(wanted.size());
     for (const IndexCandidate* video : wanted)
     {
+        gate_.waitWhilePaused();
         if (cancel_ || hurry_)
         {
             return;
@@ -245,6 +248,7 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
             const auto pictures = reader.strip(kStripSide,
                                                [&]
                                                {
+                                                   gate_.waitWhilePaused();
                                                    if (sinceReport.elapsed() > 5000)
                                                    {
                                                        sinceReport.restart();
