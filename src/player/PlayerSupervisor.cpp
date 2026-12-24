@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "player/PlayerSupervisor.hpp"
 
-#include <QCborArray>
+#include <type_traits>
+#include <utility>
 
 #include <fcntl.h>
 
@@ -33,11 +34,9 @@ void PlayerSupervisor::setRenderNode(const QByteArray& node)
 void PlayerSupervisor::setVideoSize(QSize size)
 {
     videoSize_ = size;
-    if (channel_ && !size.isEmpty())
+    if (!size.isEmpty())
     {
-        channel_->send({{QStringLiteral("type"), QStringLiteral("resize")},
-                        {QStringLiteral("width"), size.width()},
-                        {QStringLiteral("height"), size.height()}});
+        send(PlayerProtocol::Resize{size});
     }
 }
 
@@ -45,38 +44,30 @@ void PlayerSupervisor::load(const std::filesystem::path& file, double startSecon
 {
     if (ensureRunning())
     {
-        channel_->send({{QStringLiteral("type"), QStringLiteral("load")},
-                        {QStringLiteral("path"), QByteArray::fromStdString(file.native())},
-                        {QStringLiteral("start"), startSeconds}});
+        send(PlayerProtocol::Load{QByteArray::fromStdString(file.native()), startSeconds});
     }
 }
 
 void PlayerSupervisor::command(const QStringList& args)
 {
-    if (channel_)
-    {
-        channel_->send({{QStringLiteral("type"), QStringLiteral("command")},
-                        {QStringLiteral("args"), QCborArray::fromStringList(args)}});
-    }
+    send(PlayerProtocol::Command{args});
 }
 
 void PlayerSupervisor::setProperty(const QString& name, const QString& value)
 {
-    if (channel_)
-    {
-        channel_->send({{QStringLiteral("type"), QStringLiteral("set")},
-                        {QStringLiteral("name"), name},
-                        {QStringLiteral("value"), value}});
-    }
+    send(PlayerProtocol::SetProperty{name, value});
 }
 
 void PlayerSupervisor::releaseBuffer(int generation, int index)
 {
+    send(PlayerProtocol::ReleaseBuffer{generation, index});
+}
+
+void PlayerSupervisor::send(const PlayerProtocol::ToPlayer& message)
+{
     if (channel_)
     {
-        channel_->send({{QStringLiteral("type"), QStringLiteral("release")},
-                        {QStringLiteral("generation"), generation},
-                        {QStringLiteral("buffer"), index}});
+        channel_->send(PlayerProtocol::encode(message));
     }
 }
 
@@ -122,7 +113,7 @@ bool PlayerSupervisor::ensureRunning()
                                            : QStringLiteral("exit code %1").arg(code));
             });
     channel_ = std::make_unique<MessageChannel>(std::move(ours));
-    connect(channel_.get(), &MessageChannel::received, this, &PlayerSupervisor::handle);
+    connect(channel_.get(), &MessageChannel::received, this, &PlayerSupervisor::receive);
     process_->start(program_, {QString::number(fd)});
     if (!channel_)
     {
@@ -130,52 +121,74 @@ bool PlayerSupervisor::ensureRunning()
     }
     unansweredChecks_ = 0;
     watchdog_.start();
-    channel_->send({{QStringLiteral("type"), QStringLiteral("start")},
-                    {QStringLiteral("renderNode"), cardUnusable_ ? QByteArray() : renderNode_}});
+    send(PlayerProtocol::Start{cardUnusable_ ? QByteArray() : renderNode_});
     setVideoSize(videoSize_);
     return true;
 }
 
-void PlayerSupervisor::handle(const QCborMap& message,
-                              const std::shared_ptr<MessageChannel::Fds>& fds)
+void PlayerSupervisor::receive(const QCborMap& map, const std::shared_ptr<MessageChannel::Fds>& fds)
 {
     unansweredChecks_ = 0;
-    const QString type = message[QStringLiteral("type")].toString();
-    if (type == QLatin1String("frame"))
+    const std::optional<PlayerProtocol::ToWindow> received = PlayerProtocol::decodeToWindow(map);
+    if (!received)
     {
-        emit frameReady(static_cast<int>(message[QStringLiteral("generation")].toInteger()),
-                        static_cast<int>(message[QStringLiteral("buffer")].toInteger()));
+        qWarning("The player sent an unknown message");
+        return;
     }
-    else if (type == QLatin1String("property"))
-    {
-        emit propertyChanged(message[QStringLiteral("name")].toString(),
-                             message[QStringLiteral("value")].toVariant());
-    }
-    else if (type == QLatin1String("buffer"))
-    {
-        auto buffer = std::make_shared<VideoBuffer>();
-        buffer->generation = static_cast<int>(message[QStringLiteral("generation")].toInteger());
-        buffer->index = static_cast<int>(message[QStringLiteral("buffer")].toInteger());
-        buffer->size = {static_cast<int>(message[QStringLiteral("width")].toInteger()),
-                        static_cast<int>(message[QStringLiteral("height")].toInteger())};
-        buffer->description = message;
-        buffer->fds = std::move(*fds);
-        emit bufferAdded(buffer);
-    }
-    else if (type == QLatin1String("renderer"))
-    {
-        cardUnusable_ = cardUnusable_ || message[QStringLiteral("cardUnusable")].toBool();
-        emit rendererChosen(message[QStringLiteral("gpu")].toBool(),
-                            message[QStringLiteral("reason")].toString());
-    }
-    else if (type == QLatin1String("loaded"))
-    {
-        emit loaded();
-    }
-    else if (type == QLatin1String("ended"))
-    {
-        emit failed(Failure::Unplayable, message[QStringLiteral("error")].toString());
-    }
+    std::visit(
+        [this, &fds](const auto& message)
+        {
+            if constexpr (std::is_same_v<decltype(message), const PlayerProtocol::BufferAdded&>)
+            {
+                handle(message, *fds);
+            }
+            else
+            {
+                handle(message);
+            }
+        },
+        *received);
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::Hello&)
+{
+    // Like every message, it shows that the player is alive.
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::Pong&)
+{
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::BufferAdded& message, MessageChannel::Fds& fds)
+{
+    emit bufferAdded(std::make_shared<VideoBuffer>(VideoBuffer{
+        message.generation, message.index, message.size, message.description, std::move(fds)}));
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::RendererChosen& message)
+{
+    cardUnusable_ = cardUnusable_ || message.cardUnusable;
+    emit rendererChosen(message.gpu, message.reason);
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::FrameReady& message)
+{
+    emit frameReady(message.generation, message.index);
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::Loaded&)
+{
+    emit loaded();
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::Failed& message)
+{
+    emit failed(Failure::Unplayable, message.error);
+}
+
+void PlayerSupervisor::handle(const PlayerProtocol::PropertyChanged& message)
+{
+    emit propertyChanged(message.name, message.value.toVariant());
 }
 
 void PlayerSupervisor::checkAlive()
@@ -189,7 +202,7 @@ void PlayerSupervisor::checkAlive()
     else if (channel_)
     {
         ++unansweredChecks_;
-        channel_->send({{QStringLiteral("type"), QStringLiteral("ping")}});
+        send(PlayerProtocol::Ping{});
     }
 }
 

@@ -4,6 +4,7 @@
 #include "ipc/MessageChannel.hpp"
 #include "player/DrawingPace.hpp"
 #include "player/FrameRenderer.hpp"
+#include "player/PlayerProtocol.hpp"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -38,8 +39,15 @@ private:
     };
 
     void createMpv();
-    void handle(const QCborMap& message);
-    void startRenderer(const QCborMap& message);
+    void receive(const QCborMap& map);
+    // One for every message in PlayerProtocol::ToPlayer, or it doesn't compile.
+    void handle(const PlayerProtocol::Start& message);
+    void handle(const PlayerProtocol::Load& message);
+    void handle(const PlayerProtocol::Resize& message);
+    void handle(const PlayerProtocol::Command& message);
+    void handle(const PlayerProtocol::SetProperty& message);
+    void handle(const PlayerProtocol::ReleaseBuffer& message);
+    void handle(const PlayerProtocol::Ping& message);
     // Lets mpv tell when renderer_ has a frame to draw.
     void watchRenderer();
     // The graphics card can't do it, so the processor prepares the pictures from now on. reason:
@@ -50,7 +58,6 @@ private:
     bool reachedEnd() const;
     // Empty if it has no value now.
     QByteArray propertyText(const char* name) const;
-    void resize(QSize size);
     // The size frames are drawn at: the video's own size, or the window's if that is smaller.
     // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more
     // than a small window.
@@ -62,13 +69,10 @@ private:
     void explainDecoding();
     // The graphics card began to decode this file and then failed.
     void decodeOnProcessor();
-    void load(const QCborMap& message);
     static bool allowed(const std::vector<QByteArray>& words);
-    void runCommand(const QCborMap& message);
-    void setProperty(const QCborMap& message);
     void drainEvents();
     void renderIfReady();
-    void send(const QString& type, QCborMap fields = {});
+    void send(const PlayerProtocol::ToWindow& message, MessageChannel::Fds fds = {});
 
     MessageChannel channel_;
     std::unique_ptr<mpv_handle, MpvDeleter> mpv_;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ipc/MessageChannel.hpp"
+#include "player/PlayerProtocol.hpp"
 #include "player/VideoBuffer.hpp"
 
 #include <QObject>
@@ -57,7 +58,17 @@ signals:
 
 private:
     bool ensureRunning();
-    void handle(const QCborMap& message, const std::shared_ptr<MessageChannel::Fds>& fds);
+    void send(const PlayerProtocol::ToPlayer& message);
+    void receive(const QCborMap& map, const std::shared_ptr<MessageChannel::Fds>& fds);
+    // One for every message in PlayerProtocol::ToWindow, or it doesn't compile.
+    void handle(const PlayerProtocol::Hello& message);
+    void handle(const PlayerProtocol::Pong& message);
+    void handle(const PlayerProtocol::RendererChosen& message);
+    void handle(const PlayerProtocol::BufferAdded& message, MessageChannel::Fds& fds);
+    void handle(const PlayerProtocol::FrameReady& message);
+    void handle(const PlayerProtocol::Loaded& message);
+    void handle(const PlayerProtocol::Failed& message);
+    void handle(const PlayerProtocol::PropertyChanged& message);
     void fail(Failure failure, const QString& detail);
     void checkAlive();
 

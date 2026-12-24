@@ -89,15 +89,19 @@ add_library(fezbeky_trash STATIC
     trash/TrashMover.cpp trash/TrashMover.hpp)
 target_link_libraries(fezbeky_trash PUBLIC fezbeky_library)
 
+# What the window and the player process say to each other.
+add_library(fezbeky_player_protocol STATIC player/PlayerProtocol.cpp player/PlayerProtocol.hpp)
+target_link_libraries(fezbeky_player_protocol PUBLIC fezbeky_core)
+
 # The UI's side of the player. It must not link libmpv.
 add_library(fezbeky_player_client STATIC
     player/PlayerSupervisor.cpp player/PlayerSupervisor.hpp player/VideoBuffer.hpp)
-target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core)
+target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core fezbeky_player_protocol)
 
 add_executable(fezbeky-player
     player/main.cpp player/PlayerHost.cpp player/PlayerHost.hpp player/PlaybackStats.hpp player/DrawingPace.hpp
     player/FrameRenderer.hpp player/GpuFrameRenderer.cpp player/SharedFrameRenderer.cpp)
-target_link_libraries(fezbeky-player PRIVATE fezbeky_core PkgConfig::MPV PkgConfig::EGL PkgConfig::GLES PkgConfig::GBM)
+target_link_libraries(fezbeky-player PRIVATE fezbeky_core fezbeky_player_protocol PkgConfig::MPV PkgConfig::EGL PkgConfig::GLES PkgConfig::GBM)
 
 set_target_properties(fezbeky-player PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")

@@ -25,7 +25,7 @@ PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
 {
     clock_.start();
     createMpv();
-    connect(&channel_, &MessageChannel::received, this, &PlayerHost::handle);
+    connect(&channel_, &MessageChannel::received, this, &PlayerHost::receive);
     connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStats);
     statsTimer_.start(2000);
     decodingTimer_.setSingleShot(true);
@@ -33,7 +33,7 @@ PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
     connect(&decodingTimer_, &QTimer::timeout, this, &PlayerHost::explainDecoding);
     // The UI has gone, so there is nobody left to play for.
     connect(&channel_, &MessageChannel::closed, this, &QCoreApplication::quit);
-    send(QStringLiteral("hello"), {{QStringLiteral("version"), MessageChannel::kVersion}});
+    send(PlayerProtocol::Hello{MessageChannel::kVersion});
 }
 
 void PlayerHost::createMpv()
@@ -110,56 +110,46 @@ void PlayerHost::createMpv()
         this);
 }
 
-void PlayerHost::send(const QString& type, QCborMap fields)
+void PlayerHost::send(const PlayerProtocol::ToWindow& message, MessageChannel::Fds fds)
 {
-    fields[QStringLiteral("type")] = type;
-    channel_.send(fields);
+    channel_.send(PlayerProtocol::encode(message), std::move(fds));
 }
 
-void PlayerHost::handle(const QCborMap& message)
+void PlayerHost::receive(const QCborMap& map)
 {
-    const QString type = message[QStringLiteral("type")].toString();
-    if (type == QLatin1String("start"))
+    const std::optional<PlayerProtocol::ToPlayer> received = PlayerProtocol::decodeToPlayer(map);
+    if (!received)
     {
-        startRenderer(message);
+        qWarning("The window sent an unknown message");
+        return;
     }
-    else if (type == QLatin1String("resize"))
-    {
-        resize({static_cast<int>(message[QStringLiteral("width")].toInteger()),
-                static_cast<int>(message[QStringLiteral("height")].toInteger())});
-    }
-    else if (type == QLatin1String("release"))
-    {
-        const auto index = static_cast<size_t>(message[QStringLiteral("buffer")].toInteger());
-        if (message[QStringLiteral("generation")].toInteger() == generation_ &&
-            index < busy_.size())
+    std::visit(
+        [this](const auto& message)
         {
-            busy_[index] = false;
-            renderIfReady();
-        }
-    }
-    else if (type == QLatin1String("load"))
+            handle(message);
+        },
+        *received);
+}
+
+void PlayerHost::handle(const PlayerProtocol::Ping&)
+{
+    send(PlayerProtocol::Pong{});
+}
+
+void PlayerHost::handle(const PlayerProtocol::ReleaseBuffer& message)
+{
+    const auto index = static_cast<size_t>(message.index);
+    if (message.generation == generation_ && index < busy_.size())
     {
-        load(message);
-    }
-    else if (type == QLatin1String("command"))
-    {
-        runCommand(message);
-    }
-    else if (type == QLatin1String("set"))
-    {
-        setProperty(message);
-    }
-    else if (type == QLatin1String("ping"))
-    {
-        send(QStringLiteral("pong"));
+        busy_[index] = false;
+        renderIfReady();
     }
 }
 
-void PlayerHost::startRenderer(const QCborMap& message)
+void PlayerHost::handle(const PlayerProtocol::Start& message)
 {
     renderer_.reset();
-    const std::string node = message[QStringLiteral("renderNode")].toByteArray().toStdString();
+    const std::string node = message.renderNode.toStdString();
     QString reason;
     if (!node.empty())
     {
@@ -179,8 +169,7 @@ void PlayerHost::startRenderer(const QCborMap& message)
         renderer_ = FrameRenderer::createShared(mpv_.get());
     }
     watchRenderer();
-    send(QStringLiteral("renderer"),
-         {{QStringLiteral("gpu"), gpu_}, {QStringLiteral("reason"), reason}});
+    send(PlayerProtocol::RendererChosen{gpu_, false, reason});
     size_ = QSize();
     applySize();
 }
@@ -232,9 +221,7 @@ void PlayerHost::switchToProcessor(const QString& reason)
     updateStats();
     watchRenderer();
     mpv_set_property_string(mpv_.get(), "vid", video.constData());
-    send(QStringLiteral("renderer"), {{QStringLiteral("gpu"), false},
-                                      {QStringLiteral("cardUnusable"), true},
-                                      {QStringLiteral("reason"), reason}});
+    send(PlayerProtocol::RendererChosen{false, true, reason});
     size_ = QSize();
     applySize();
 }
@@ -251,8 +238,7 @@ void PlayerHost::finishSwitch()
     {
         ended_ = true;
         updateStats();
-        send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("eof-reached")},
-                                          {QStringLiteral("value"), true}});
+        send(PlayerProtocol::PropertyChanged{QStringLiteral("eof-reached"), true});
     }
 }
 
@@ -275,9 +261,9 @@ QByteArray PlayerHost::propertyText(const char* name) const
     return QByteArray(text.get());
 }
 
-void PlayerHost::resize(QSize size)
+void PlayerHost::handle(const PlayerProtocol::Resize& message)
 {
-    requested_ = size.boundedTo(QSize(7680, 4320));
+    requested_ = message.size.boundedTo(QSize(7680, 4320));
     applySize();
 }
 
@@ -330,13 +316,9 @@ void PlayerHost::applySize()
     stats_.disturb(clock_.nsecsElapsed());
     for (size_t i = 0; i < buffers.size(); ++i)
     {
-        QCborMap message = buffers[i].description;
-        message[QStringLiteral("type")] = QStringLiteral("buffer");
-        message[QStringLiteral("generation")] = generation_;
-        message[QStringLiteral("buffer")] = static_cast<qint64>(i);
-        message[QStringLiteral("width")] = size.width();
-        message[QStringLiteral("height")] = size.height();
-        channel_.send(message, std::move(buffers[i].fds));
+        send(PlayerProtocol::BufferAdded{generation_, static_cast<int>(i), size,
+                                         buffers[i].description},
+             std::move(buffers[i].fds));
     }
     frameWaiting_ = true;
     renderIfReady();
@@ -384,26 +366,22 @@ void PlayerHost::renderIfReady()
     }
     drawn_ = true;
     *free = true;
-    send(QStringLiteral("frame"),
-         {{QStringLiteral("generation"), generation_}, {QStringLiteral("buffer"), index}});
+    send(PlayerProtocol::FrameReady{generation_, index});
 }
 
-void PlayerHost::load(const QCborMap& message)
+void PlayerHost::handle(const PlayerProtocol::Load& message)
 {
     // Only absolute local paths, so mpv can never read this as a URL.
-    const QByteArray path = message[QStringLiteral("path")].toByteArray();
-    if (!path.startsWith('/'))
+    if (!message.path.startsWith('/'))
     {
-        send(QStringLiteral("ended"),
-             {{QStringLiteral("error"), QStringLiteral("not a local file")}});
+        send(PlayerProtocol::Failed{QStringLiteral("not a local file")});
         return;
     }
-    const QByteArray start =
-        QByteArray::number(message[QStringLiteral("start")].toDouble(), 'f', 3);
+    const QByteArray start = QByteArray::number(message.startSeconds, 'f', 3);
     mpv_set_property_string(mpv_.get(), "start", start.constData());
     mpv_set_property_string(mpv_.get(), "hwdec", kDecoding);
     decodingExplained_ = false;
-    const char* command[] = {"loadfile", path.constData(), "replace", nullptr};
+    const char* command[] = {"loadfile", message.path.constData(), "replace", nullptr};
     mpv_command_async(mpv_.get(), 0, command);
 }
 
@@ -430,8 +408,7 @@ void PlayerHost::sendStats()
             .arg(switched_ ? QStringLiteral("the switch") : QStringLiteral("it was opened"))
             .arg(dropped)
             .arg(decoderDropped);
-    send(QStringLiteral("property"), {{QStringLiteral("name"), QStringLiteral("fezbeky-stats")},
-                                      {QStringLiteral("value"), text}});
+    send(PlayerProtocol::PropertyChanged{QStringLiteral("fezbeky-stats"), text});
 }
 
 void PlayerHost::updateStats()
@@ -483,12 +460,12 @@ bool PlayerHost::allowed(const std::vector<QByteArray>& words)
     return true;
 }
 
-void PlayerHost::runCommand(const QCborMap& message)
+void PlayerHost::handle(const PlayerProtocol::Command& message)
 {
     std::vector<QByteArray> words;
-    for (const QCborValue word : message[QStringLiteral("args")].toArray())
+    for (const QString& word : message.words)
     {
-        words.push_back(word.toString().toUtf8());
+        words.push_back(word.toUtf8());
     }
     if (!allowed(words))
     {
@@ -504,10 +481,10 @@ void PlayerHost::runCommand(const QCborMap& message)
     mpv_command_async(mpv_.get(), 0, raw.data());
 }
 
-void PlayerHost::setProperty(const QCborMap& message)
+void PlayerHost::handle(const PlayerProtocol::SetProperty& message)
 {
-    const QByteArray name = message[QStringLiteral("name")].toString().toUtf8();
-    const QByteArray value = message[QStringLiteral("value")].toString().toUtf8();
+    const QByteArray name = message.name.toUtf8();
+    const QByteArray value = message.value.toUtf8();
     if (!allowed({"set", name}))
     {
         qWarning("Refused player property %s", name.constData());
@@ -533,7 +510,7 @@ void PlayerHost::drainEvents()
             drawn_ = false;
             switched_ = false;
             updateStats();
-            send(QStringLiteral("loaded"));
+            send(PlayerProtocol::Loaded{});
             break;
         case MPV_EVENT_SEEK:
         case MPV_EVENT_PLAYBACK_RESTART:
@@ -546,8 +523,7 @@ void PlayerHost::drainEvents()
             const auto* end = static_cast<mpv_event_end_file*>(event->data);
             if (end->reason == MPV_END_FILE_REASON_ERROR)
             {
-                send(QStringLiteral("ended"),
-                     {{QStringLiteral("error"), QString::fromUtf8(mpv_error_string(end->error))}});
+                send(PlayerProtocol::Failed{QString::fromUtf8(mpv_error_string(end->error))});
             }
             break;
         }
@@ -622,9 +598,7 @@ void PlayerHost::drainEvents()
             {
                 value = QString::fromUtf8(*static_cast<char**>(property->data));
             }
-            send(QStringLiteral("property"),
-                 {{QStringLiteral("name"), QString::fromUtf8(property->name)},
-                  {QStringLiteral("value"), value}});
+            send(PlayerProtocol::PropertyChanged{QString::fromUtf8(property->name), value});
             break;
         }
         default:
