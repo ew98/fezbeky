@@ -5,6 +5,9 @@
 
 #include <array>
 #include <cstring>
+#include <initializer_list>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 
 #include <EGL/egl.h>
@@ -19,53 +22,218 @@
 namespace fezbeky
 {
 
+namespace
+{
+
+template <typename Function> Function load(const char* name)
+{
+    return reinterpret_cast<Function>(eglGetProcAddress(name));
+}
+
+struct GbmDeleter
+{
+    void operator()(gbm_device* device) const
+    {
+        gbm_device_destroy(device);
+    }
+};
+using GbmDevice = std::unique_ptr<gbm_device, GbmDeleter>;
+
+// The connection to the graphics driver, without a window or screen.
+class GlDisplay
+{
+public:
+    GlDisplay(gbm_device* device, const std::string& renderNode)
+        : display_(eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, device, nullptr))
+    {
+        if (display_ == EGL_NO_DISPLAY || !eglInitialize(display_, nullptr, nullptr))
+        {
+            throw std::runtime_error("cannot start EGL on " + renderNode);
+        }
+    }
+    ~GlDisplay()
+    {
+        eglTerminate(display_);
+    }
+    GlDisplay(const GlDisplay&) = delete;
+    GlDisplay& operator=(const GlDisplay&) = delete;
+
+    EGLDisplay get() const
+    {
+        return display_;
+    }
+
+    void require(std::initializer_list<const char*> needed) const
+    {
+        const char* extensions = eglQueryString(display_, EGL_EXTENSIONS);
+        for (const char* name : needed)
+        {
+            if (!extensions || !std::strstr(extensions, name))
+            {
+                throw std::runtime_error(std::string("graphics driver lacks ") + name);
+            }
+        }
+    }
+
+private:
+    EGLDisplay display_;
+};
+
+// OpenGL's state, in use on this thread as long as this lives. All OpenGL calls need it.
+class GlContext
+{
+public:
+    explicit GlContext(EGLDisplay display) : display_(display)
+    {
+        eglBindAPI(EGL_OPENGL_ES_API);
+        const EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+        context_ = eglCreateContext(display_, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attributes);
+        if (context_ == EGL_NO_CONTEXT ||
+            !eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, context_))
+        {
+            destroy(); // the destructor doesn't run if the constructor throws
+            throw std::runtime_error("cannot create an OpenGL ES 3 context");
+        }
+    }
+    ~GlContext()
+    {
+        eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        destroy();
+    }
+    GlContext(const GlContext&) = delete;
+    GlContext& operator=(const GlContext&) = delete;
+
+    EGLContext get() const
+    {
+        return context_;
+    }
+
+private:
+    void destroy()
+    {
+        if (context_ != EGL_NO_CONTEXT)
+        {
+            eglDestroyContext(display_, context_);
+        }
+    }
+
+    EGLDisplay display_;
+    EGLContext context_ = EGL_NO_CONTEXT;
+};
+
+class GlTexture
+{
+public:
+    GlTexture()
+    {
+        glGenTextures(1, &name_);
+    }
+    ~GlTexture()
+    {
+        glDeleteTextures(1, &name_);
+    }
+    GlTexture(const GlTexture&) = delete;
+    GlTexture& operator=(const GlTexture&) = delete;
+
+    GLuint name() const
+    {
+        return name_;
+    }
+
+private:
+    GLuint name_ = 0;
+};
+
+class GlFramebuffer
+{
+public:
+    GlFramebuffer()
+    {
+        glGenFramebuffers(1, &name_);
+    }
+    ~GlFramebuffer()
+    {
+        glDeleteFramebuffers(1, &name_);
+    }
+    GlFramebuffer(const GlFramebuffer&) = delete;
+    GlFramebuffer& operator=(const GlFramebuffer&) = delete;
+
+    GLuint name() const
+    {
+        return name_;
+    }
+
+private:
+    GLuint name_ = 0;
+};
+
+// A texture that mpv can draw into.
+class Target
+{
+public:
+    explicit Target(QSize size)
+    {
+        glBindTexture(GL_TEXTURE_2D, texture_.name());
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, size.width(), size.height());
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_.name());
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_.name(),
+                               0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            throw std::runtime_error("cannot create a video framebuffer");
+        }
+    }
+
+    GLuint texture() const
+    {
+        return texture_.name();
+    }
+    GLuint framebuffer() const
+    {
+        return framebuffer_.name();
+    }
+
+private:
+    GlTexture texture_;
+    GlFramebuffer framebuffer_;
+};
+
+} // namespace
+
 // mpv draws with OpenGL into textures whose memory is shared with the UI as dma-bufs.
 class GpuFrameRenderer : public FrameRenderer
 {
 public:
     GpuFrameRenderer(mpv_handle* mpv, const std::string& renderNode)
+        : node_(openNode(renderNode)), decodingNode_(openNode(renderNode)),
+          gbm_(openDevice(node_, renderNode)), display_(gbm_.get(), renderNode),
+          gl_(withNeededExtensions(display_))
     {
-        try
-        {
-            openDisplay(renderNode);
-            createMpvContext(mpv);
-        }
-        catch (...)
-        {
-            release();
-            throw;
-        }
-    }
-
-    ~GpuFrameRenderer() override
-    {
-        release();
+        createImage_ = load<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
+        destroyImage_ = load<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
+        queryExport_ = load<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>("eglExportDMABUFImageQueryMESA");
+        export_ = load<PFNEGLEXPORTDMABUFIMAGEMESAPROC>("eglExportDMABUFImageMESA");
+        prepareMarks();
+        createMpvContext(mpv);
     }
 
     mpv_render_context* context() const override
     {
-        return context_;
+        return context_.get();
     }
 
     std::vector<BufferInfo> resize(QSize size) override
     {
-        deleteTargets();
+        for (std::optional<Target>& target : targets_)
+        {
+            target.reset(); // all of them first, to need less memory at once
+        }
         size_ = size;
         std::vector<BufferInfo> result;
-        for (Target& target : targets_)
+        for (std::optional<Target>& target : targets_)
         {
-            glGenTextures(1, &target.texture);
-            glBindTexture(GL_TEXTURE_2D, target.texture);
-            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, size.width(), size.height());
-            glGenFramebuffers(1, &target.framebuffer);
-            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   target.texture, 0);
-            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-            {
-                throw std::runtime_error("cannot create a video framebuffer");
-            }
-            result.push_back(exportTexture(target.texture));
+            target.emplace(size);
+            result.push_back(exportTexture(target->texture()));
         }
         return result;
     }
@@ -73,8 +241,8 @@ public:
     PlaybackStats::Drawing render(int buffer) override
     {
         mpv_opengl_fbo target{
-            static_cast<int>(targets_.at(static_cast<size_t>(buffer)).framebuffer), size_.width(),
-            size_.height(), 0};
+            static_cast<int>(targets_.at(static_cast<size_t>(buffer)).value().framebuffer()),
+            size_.width(), size_.height(), 0};
         int flip = 0;
         int dontWait = 0;
         mpv_render_param params[] = {
@@ -86,7 +254,7 @@ public:
         QElapsedTimer timer;
         timer.start();
         markTime(0);
-        mpv_render_context_render(context_, params);
+        mpv_render_context_render(context_.get(), params);
         markTime(1);
         PlaybackStats::Drawing drawing;
         drawing.prepareNs = timer.nsecsElapsed();
@@ -98,11 +266,32 @@ public:
     }
 
 private:
-    struct Target
+    static UniqueFd openNode(const std::string& renderNode)
     {
-        GLuint texture = 0;
-        GLuint framebuffer = 0;
-    };
+        UniqueFd node(::open(renderNode.c_str(), O_RDWR | O_CLOEXEC));
+        if (!node.isValid())
+        {
+            throw std::runtime_error("cannot open graphics device " + renderNode);
+        }
+        return node;
+    }
+
+    static GbmDevice openDevice(const UniqueFd& node, const std::string& renderNode)
+    {
+        GbmDevice device(gbm_create_device(node.get()));
+        if (!device)
+        {
+            throw std::runtime_error("cannot open graphics device " + renderNode);
+        }
+        return device;
+    }
+
+    static EGLDisplay withNeededExtensions(const GlDisplay& display)
+    {
+        display.require({"EGL_MESA_image_dma_buf_export", "EGL_KHR_gl_texture_2D_image",
+                         "EGL_KHR_surfaceless_context", "EGL_KHR_no_config_context"});
+        return display.get();
+    }
 
     // The card notes the time when it gets to this point of its work. Not a query of the elapsed
     // time: mpv uses those, and only one can run at once.
@@ -152,48 +341,6 @@ private:
         }
     }
 
-    template <typename Function> static Function load(const char* name)
-    {
-        return reinterpret_cast<Function>(eglGetProcAddress(name));
-    }
-
-    void openDisplay(const std::string& renderNode)
-    {
-        node_.reset(::open(renderNode.c_str(), O_RDWR | O_CLOEXEC));
-        decodingNode_.reset(::open(renderNode.c_str(), O_RDWR | O_CLOEXEC));
-        gbm_ = node_.isValid() ? gbm_create_device(node_.get()) : nullptr;
-        if (!gbm_ || !decodingNode_.isValid())
-        {
-            throw std::runtime_error("cannot open graphics device " + renderNode);
-        }
-        display_ = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gbm_, nullptr);
-        if (display_ == EGL_NO_DISPLAY || !eglInitialize(display_, nullptr, nullptr))
-        {
-            throw std::runtime_error("cannot start EGL on " + renderNode);
-        }
-        const char* extensions = eglQueryString(display_, EGL_EXTENSIONS);
-        for (const char* needed : {"EGL_MESA_image_dma_buf_export", "EGL_KHR_gl_texture_2D_image",
-                                   "EGL_KHR_surfaceless_context", "EGL_KHR_no_config_context"})
-        {
-            if (!std::strstr(extensions, needed))
-            {
-                throw std::runtime_error(std::string("graphics driver lacks ") + needed);
-            }
-        }
-        eglBindAPI(EGL_OPENGL_ES_API);
-        const EGLint attributes[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
-        gl_ = eglCreateContext(display_, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attributes);
-        if (gl_ == EGL_NO_CONTEXT || !eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, gl_))
-        {
-            throw std::runtime_error("cannot create an OpenGL ES 3 context");
-        }
-        createImage_ = load<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
-        destroyImage_ = load<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
-        queryExport_ = load<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>("eglExportDMABUFImageQueryMESA");
-        export_ = load<PFNEGLEXPORTDMABUFIMAGEMESAPROC>("eglExportDMABUFImageMESA");
-        prepareMarks();
-    }
-
     void createMpvContext(mpv_handle* mpv)
     {
         mpv_opengl_init_params init{[](void*, const char* name)
@@ -209,17 +356,19 @@ private:
             {MPV_RENDER_PARAM_DRM_DISPLAY_V2, &drm},
             {MPV_RENDER_PARAM_INVALID, nullptr},
         };
-        if (const int error = mpv_render_context_create(&context_, mpv, params); error < 0)
+        mpv_render_context* context = nullptr;
+        if (const int error = mpv_render_context_create(&context, mpv, params); error < 0)
         {
             throw std::runtime_error(std::string("OpenGL renderer: ") + mpv_error_string(error));
         }
+        context_.reset(context);
     }
 
     BufferInfo exportTexture(GLuint texture)
     {
         const auto buffer = reinterpret_cast<EGLClientBuffer>(static_cast<quintptr>(texture));
         const EGLImageKHR image =
-            createImage_(display_, gl_, EGL_GL_TEXTURE_2D_KHR, buffer, nullptr);
+            createImage_(display_.get(), gl_.get(), EGL_GL_TEXTURE_2D_KHR, buffer, nullptr);
         if (image == EGL_NO_IMAGE_KHR)
         {
             throw std::runtime_error("cannot share a video texture");
@@ -230,10 +379,10 @@ private:
         std::array<int, MessageChannel::kMaxFds> fds{-1, -1, -1, -1};
         std::array<EGLint, MessageChannel::kMaxFds> strides{};
         std::array<EGLint, MessageChannel::kMaxFds> offsets{};
-        bool ok = queryExport_(display_, image, &fourcc, &planes, &modifier) && planes >= 1 &&
+        bool ok = queryExport_(display_.get(), image, &fourcc, &planes, &modifier) && planes >= 1 &&
                   planes <= MessageChannel::kMaxFds;
-        ok = ok && export_(display_, image, fds.data(), strides.data(), offsets.data());
-        destroyImage_(display_, image);
+        ok = ok && export_(display_.get(), image, fds.data(), strides.data(), offsets.data());
+        destroyImage_(display_.get(), image);
         if (!ok)
         {
             throw std::runtime_error("cannot export a video texture");
@@ -255,47 +404,17 @@ private:
         return info;
     }
 
-    void deleteTargets()
-    {
-        for (Target& target : targets_)
-        {
-            glDeleteFramebuffers(1, &target.framebuffer);
-            glDeleteTextures(1, &target.texture);
-            target = {};
-        }
-    }
-
-    void release()
-    {
-        if (context_)
-        {
-            mpv_render_context_free(context_);
-        }
-        if (gl_ != EGL_NO_CONTEXT)
-        {
-            deleteTargets();
-            eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            eglDestroyContext(display_, gl_);
-        }
-        if (display_ != EGL_NO_DISPLAY)
-        {
-            eglTerminate(display_);
-        }
-        if (gbm_)
-        {
-            gbm_device_destroy(gbm_);
-        }
-    }
-
+    // Freed from the last to the first, so each comes after what it needs. mpv and the targets need
+    // gl_ to free what they hold.
     UniqueFd node_;
     // Opened separately for the decoding driver. The kernel numbers a card's memory per open file,
     // so with one file for both, the drawing driver could free pictures still being decoded.
     UniqueFd decodingNode_;
-    gbm_device* gbm_ = nullptr;
-    EGLDisplay display_ = EGL_NO_DISPLAY;
-    EGLContext gl_ = EGL_NO_CONTEXT;
-    mpv_render_context* context_ = nullptr;
-    std::array<Target, kBufferCount> targets_{};
+    GbmDevice gbm_;
+    GlDisplay display_;
+    GlContext gl_;
+    std::array<std::optional<Target>, kBufferCount> targets_;
+    MpvRenderContext context_;
     QSize size_;
     std::array<GLuint, 2> marks_{};                   // freed with the context
     PFNGLQUERYCOUNTEREXTPROC queryCounter_ = nullptr; // null if the card can't tell the time

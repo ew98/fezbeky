@@ -27,7 +27,6 @@ class PlayerHost : public QObject
 
 public:
     explicit PlayerHost(UniqueFd socket, QObject* parent = nullptr);
-    ~PlayerHost() override;
 
 private:
     struct MpvDeleter
@@ -49,6 +48,8 @@ private:
     // The new renderer has its first frame.
     void finishSwitch();
     bool reachedEnd() const;
+    // Empty if it has no value now.
+    QByteArray propertyText(const char* name) const;
     void resize(QSize size);
     // The size frames are drawn at: the video's own size, or the window's if that is smaller.
     // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more

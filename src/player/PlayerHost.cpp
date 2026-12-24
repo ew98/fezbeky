@@ -36,11 +36,6 @@ PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
     send(QStringLiteral("hello"), {{QStringLiteral("version"), MessageChannel::kVersion}});
 }
 
-PlayerHost::~PlayerHost()
-{
-    renderer_.reset();
-}
-
 void PlayerHost::createMpv()
 {
     mpv_.reset(mpv_create());
@@ -225,9 +220,7 @@ void PlayerHost::switchToProcessor(const QString& reason)
     // sound. Not waiting for that here: mpv may need this thread for it, which freeing the
     // renderer allows for. The sound plays on meanwhile, and the window keeps the last picture
     // until there is a new one.
-    char* track = mpv_get_property_string(mpv_.get(), "vid");
-    const QByteArray video(track);
-    mpv_free(track);
+    const QByteArray video = propertyText("vid");
     const char* off[] = {"set", "vid", "no", nullptr};
     mpv_command_async(mpv_.get(), 0, off);
     renderer_.reset();
@@ -267,6 +260,19 @@ bool PlayerHost::reachedEnd() const
 {
     int ended = 0;
     return mpv_get_property(mpv_.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended != 0;
+}
+
+QByteArray PlayerHost::propertyText(const char* name) const
+{
+    struct Deleter
+    {
+        void operator()(char* text) const
+        {
+            mpv_free(text);
+        }
+    };
+    const std::unique_ptr<char, Deleter> text(mpv_get_property_string(mpv_.get(), name));
+    return QByteArray(text.get());
 }
 
 void PlayerHost::resize(QSize size)
@@ -435,10 +441,7 @@ void PlayerHost::updateStats()
 
 void PlayerHost::explainDecoding()
 {
-    char* decoder = mpv_get_property_string(mpv_.get(), "hwdec-current");
-    const QByteArray name(decoder);
-    mpv_free(decoder);
-    if (!decodingExplained_ && name == "no")
+    if (!decodingExplained_ && propertyText("hwdec-current") == "no")
     {
         decodingExplained_ = true;
         qInfo("The graphics card can't decode this video, so the processor does it. This is "

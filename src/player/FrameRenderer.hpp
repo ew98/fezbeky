@@ -12,11 +12,19 @@
 #include <string>
 #include <vector>
 
-struct mpv_handle;
-struct mpv_render_context;
+#include <mpv/render.h>
 
 namespace fezbeky
 {
+
+struct MpvRenderContextDeleter
+{
+    void operator()(mpv_render_context* context) const
+    {
+        mpv_render_context_free(context);
+    }
+};
+using MpvRenderContext = std::unique_ptr<mpv_render_context, MpvRenderContextDeleter>;
 
 // Draws mpv's video into a small set of buffers that the UI process can also see.
 // Used in the player process only.
