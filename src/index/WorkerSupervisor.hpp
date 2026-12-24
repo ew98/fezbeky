@@ -52,7 +52,7 @@ private:
     std::unique_ptr<MessageChannel> channel_;
     QTimer watchdog_;
     QTimer restartTimer_;
-    QElapsedTimer sincePong_;
+    int unansweredChecks_ = 0; // since the worker's last message
     QElapsedTimer sinceFileStarted_;
     bool busyWithFile_ = false;
     QByteArray currentFile_;

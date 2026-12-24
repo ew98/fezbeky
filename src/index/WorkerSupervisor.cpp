@@ -109,7 +109,7 @@ void WorkerSupervisor::launch()
         return;
     }
     busyWithFile_ = false;
-    sincePong_.start();
+    unansweredChecks_ = 0;
     watchdog_.start();
     // A file left running counts against it only if the last worker died on its own, not when
     // the app stopped it.
@@ -125,7 +125,7 @@ void WorkerSupervisor::launch()
 
 void WorkerSupervisor::handle(const QCborMap& message)
 {
-    sincePong_.restart();
+    unansweredChecks_ = 0;
     const QString type = message[QStringLiteral("type")].toString();
     if (type == u"pong")
     {
@@ -150,7 +150,9 @@ void WorkerSupervisor::handle(const QCborMap& message)
 
 void WorkerSupervisor::checkAlive()
 {
-    if (sincePong_.elapsed() > pingTimeout_)
+    // Counted rather than timed, so that the worker isn't blamed while the window itself is stuck
+    // and answers wait unread. See PlayerSupervisor.
+    if (unansweredChecks_ * watchdog_.interval() >= pingTimeout_)
     {
         died(QStringLiteral("stopped answering"));
     }
@@ -161,6 +163,7 @@ void WorkerSupervisor::checkAlive()
     }
     else if (channel_)
     {
+        ++unansweredChecks_;
         channel_->send({{QStringLiteral("type"), QStringLiteral("ping")}});
     }
 }

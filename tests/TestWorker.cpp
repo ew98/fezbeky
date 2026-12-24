@@ -12,6 +12,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QTimer>
 
 #include <csignal>
 #include <ctime>
@@ -41,6 +43,16 @@ private:
     std::filesystem::path dataPath(const char* name) const
     {
         return std::filesystem::path(data_.path().toStdString()) / name;
+    }
+
+    // Not started yet, with results of its own.
+    std::unique_ptr<WorkerSupervisor> secondWorker() const
+    {
+        auto worker = std::make_unique<WorkerSupervisor>(QStringLiteral(WORKER_PROGRAM));
+        worker->setConfiguration(WorkerProtocol::configure(
+            dataPath("library.db"), dataPath("second.db"), dataPath("thumbnails")));
+        worker->setRestartDelay(100, 1000);
+        return worker;
     }
 
     void makeClip(const std::filesystem::path& path, const char* source, int seconds)
@@ -315,6 +327,49 @@ private slots:
                         }),
             10000);
         std::filesystem::remove_all(folder_ / "New");
+    }
+
+    void hungWorkerIsRestarted()
+    {
+        const auto worker = secondWorker();
+        QSignalSpy received(worker.get(), &WorkerSupervisor::received);
+        QSignalSpy restarted(worker.get(), &WorkerSupervisor::restarted);
+        worker->setHangTimeout(2000, 120000);
+        worker->start();
+        QTRY_VERIFY_WITH_TIMEOUT(!received.isEmpty(), 10000);
+        QCOMPARE(::kill(static_cast<pid_t>(worker->processId()), SIGSTOP), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(restarted.count(), 1, 10000);
+        QCOMPARE(restarted[0][0].toString(), QStringLiteral("stopped answering"));
+    }
+
+    // A window that is stuck itself can't tell whether the worker answers.
+    void busyWindowDoesNotBlameTheWorker()
+    {
+        const auto worker = secondWorker();
+        QSignalSpy received(worker.get(), &WorkerSupervisor::received);
+        QSignalSpy restarted(worker.get(), &WorkerSupervisor::restarted);
+        worker->setHangTimeout(2000, 120000);
+        bool wasStuck = false;
+        // Just before a check: Qt lets timers with the same interval fire together, in the order
+        // they were started.
+        QTimer together;
+        connect(&together, &QTimer::timeout, this,
+                [&]
+                {
+                    if (!received.isEmpty() && !wasStuck)
+                    {
+                        QThread::msleep(3000);
+                        wasStuck = true;
+                    }
+                });
+        together.start(1000);
+        worker->start();
+        QTRY_VERIFY_WITH_TIMEOUT(wasStuck, 15000);
+        const qint64 process = worker->processId();
+        QTest::qWait(2500); // past the next checks, and a restart
+        QCOMPARE(restarted.count(), 0);
+        QVERIFY(process != 0);
+        QCOMPARE(worker->processId(), process);
     }
 
     void crashedWorkerIsRestarted()
