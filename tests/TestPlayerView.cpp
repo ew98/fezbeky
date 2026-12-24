@@ -253,6 +253,103 @@ private slots:
         QVERIFY(player.problem().isEmpty());
     }
 
+    // Found on 2026-12-24: the first click of a double-click paused the video, and it stayed paused
+    // in full screen.
+    void doubleClickKeepsPlaying()
+    {
+        const QString clip = dir_.filePath(QStringLiteral("double.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              QStringLiteral("-y -v error -f lavfi -i testsrc=size=160x90:rate=25:"
+                                             "duration=20 -g 25 -c:v libx264 -pix_fmt yuv420p")
+                                      .split(u' ')
+                                  << clip),
+            0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        QSignalSpy fullScreen(view.rootObject(), SIGNAL(fullScreenToggled()));
+        const QPoint middle(view.width() / 2, view.height() / 2);
+        const auto click = [&]
+        {
+            // The simulated mouse has a clock of its own. Without this the click could count as the
+            // second one of a double-click.
+            QTest::mouseMove(&view, middle, 1000);
+            QTest::mouseClick(&view, Qt::LeftButton, {}, middle, 10);
+        };
+        const auto doubleClick = [&]
+        {
+            click();
+            QTest::mouseClick(&view, Qt::LeftButton, {}, middle, 60);
+        };
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+
+        doubleClick();
+        QCOMPARE(fullScreen.count(), 1);
+        QTest::qWait(500); // the player answers later
+        QVERIFY(player.isPlaying());
+
+        // A single click still pauses, and a double-click then leaves it paused.
+        click();
+        QTRY_VERIFY(!player.isPlaying());
+        doubleClick();
+        QCOMPARE(fullScreen.count(), 2);
+        QTest::qWait(500);
+        QVERIFY(!player.isPlaying());
+
+        // At the end it plays from the start.
+        player.seekPercent(100);
+        player.togglePause();
+        QTRY_VERIFY_WITH_TIMEOUT(player.hasEnded(), 10000);
+        doubleClick();
+        QCOMPARE(fullScreen.count(), 3);
+        QTest::qWait(500);
+        QVERIFY(player.isPlaying());
+        QVERIFY(player.position() < 5);
+    }
+
+    // Found on 2026-12-24: Esc did nothing while this message was showing, and a "<b>" in the
+    // file's name was taken for formatting.
+    void escapeLeavesAVideoThatCannotBePlayed()
+    {
+        const QString name = QStringLiteral("a <b>b<i> & c.mkv");
+        QFile file(dir_.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("not a video");
+        file.close();
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        QSignalSpy closed(view.rootObject(), SIGNAL(closed()));
+        auto* dialog = view.rootObject()->findChild<QObject*>(QStringLiteral("problemDialog"));
+        QVERIFY(dialog);
+
+        // Twice, because the message must come again for the next one.
+        for (int time = 1; time <= 2; ++time)
+        {
+            player.open(file.fileName().toStdString(), 1, 0);
+            QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), 10000);
+            const auto* title = dialog->property("header").value<QQuickItem*>();
+            QVERIFY(title);
+            QCOMPARE(title->property("text").toString(), name);
+            QCOMPARE(title->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
+            const QString picture = qEnvironmentVariable("FEZBEKY_SCREENSHOT_PROBLEM");
+            if (!picture.isEmpty())
+            {
+                QVERIFY(view.grabWindow().save(picture));
+            }
+            QTest::keyClick(&view, Qt::Key_Escape);
+            QTRY_COMPARE(closed.count(), time);
+            player.close(); // as the window does then
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+        }
+    }
+
     void speedIsChosenFromAList()
     {
         const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));

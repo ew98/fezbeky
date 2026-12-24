@@ -42,6 +42,7 @@ private:
     {
         End,
         Duration,
+        Tracks,
         FrameRate
     };
 
@@ -76,6 +77,7 @@ private:
     void fileEnded(const mpv_event_end_file& end);
     void logged(const mpv_event_log_message& message);
     void propertyChanged(const mpv_event_property& property);
+    void tracksChanged(const mpv_node& tracks);
     void numberChanged(QLatin1StringView name, double value);
     void flagChanged(QLatin1StringView name, bool on);
     // The video's width or height.

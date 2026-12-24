@@ -104,6 +104,7 @@ PlayerHost::Mpv PlayerHost::createMpv()
     mpv_observe_property(mpv.get(), 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv.get(), 0, "hwdec-current", MPV_FORMAT_STRING);
     mpv_observe_property(mpv.get(), 0, "container-fps", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "track-list", MPV_FORMAT_NODE);
     mpv_observe_property(mpv.get(), 0, "sid", MPV_FORMAT_STRING);
     mpv_observe_property(mpv.get(), 0, "aid", MPV_FORMAT_STRING);
     mpv_observe_property(mpv.get(), 0, "current-tracks/sub/title", MPV_FORMAT_STRING);
@@ -152,6 +153,9 @@ void PlayerHost::ask(Question question)
     case Question::Duration:
         mpv_get_property_async(mpv_.get(), number, "duration", MPV_FORMAT_DOUBLE);
         break;
+    case Question::Tracks:
+        mpv_get_property_async(mpv_.get(), number, "track-list", MPV_FORMAT_NODE);
+        break;
     case Question::FrameRate:
         mpv_get_property_async(mpv_.get(), number, "container-fps", MPV_FORMAT_DOUBLE);
         break;
@@ -172,6 +176,12 @@ void PlayerHost::answered(const mpv_event& reply)
         {
             send(PlayerProtocol::PropertyChanged{QStringLiteral("duration"),
                                                  *static_cast<const double*>(value)});
+        }
+        break;
+    case Question::Tracks:
+        if (value)
+        {
+            tracksChanged(*static_cast<const mpv_node*>(value));
         }
         break;
     case Question::FrameRate:
@@ -383,6 +393,7 @@ void PlayerHost::fileLoaded()
     // mpv doesn't always report these if they were the same for the file before.
     ask(Question::FrameRate);
     ask(Question::Duration);
+    ask(Question::Tracks);
 }
 
 void PlayerHost::seekingChanged(bool seeking)
@@ -431,10 +442,32 @@ void PlayerHost::propertyChanged(const mpv_event_property& property)
         send(PlayerProtocol::PropertyChanged{
             name, QString::fromUtf8(*static_cast<char* const*>(property.data))});
         break;
+    case MPV_FORMAT_NODE:
+        tracksChanged(*static_cast<const mpv_node*>(property.data));
+        break;
     default: // it has no value now
         send(PlayerProtocol::PropertyChanged{name, {}});
         break;
     }
+}
+
+void PlayerHost::tracksChanged(const mpv_node& tracks)
+{
+    // The window only needs to know how many there are.
+    qint64 subtitles = 0;
+    qint64 audio = 0;
+    if (tracks.format == MPV_FORMAT_NODE_ARRAY)
+    {
+        const mpv_node_list& list = *tracks.u.list;
+        for (int i = 0; i < list.num; ++i)
+        {
+            const QByteArray type = MpvProperty::field(list.values[i], "type");
+            subtitles += type == "sub" ? 1 : 0;
+            audio += type == "audio" ? 1 : 0;
+        }
+    }
+    send(PlayerProtocol::PropertyChanged{QStringLiteral("fezbeky-subtitle-tracks"), subtitles});
+    send(PlayerProtocol::PropertyChanged{QStringLiteral("fezbeky-audio-tracks"), audio});
 }
 
 void PlayerHost::numberChanged(QLatin1StringView name, double value)

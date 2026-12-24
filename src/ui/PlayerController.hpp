@@ -155,6 +155,9 @@ private:
     QTimer seekSettle_;
     QHash<QString, QString> tracks_;
     QString pendingTrackNotice_;
+    // Not known until the player has told them.
+    std::optional<int> subtitleTracks_;
+    std::optional<int> audioTracks_;
     std::filesystem::path thumbnails_;
     QList<double> stripTimes_;
     QVariantList strip_;

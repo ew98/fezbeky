@@ -20,6 +20,24 @@ public:
         return QByteArray(text.get());
     }
 
+    // The text called `name` in one entry of a list; empty if there is none.
+    static QByteArray field(const mpv_node& entry, const char* name)
+    {
+        if (entry.format == MPV_FORMAT_NODE_MAP)
+        {
+            const mpv_node_list& fields = *entry.u.list;
+            for (int i = 0; i < fields.num; ++i)
+            {
+                if (qstrcmp(fields.keys[i], name) == 0 &&
+                    fields.values[i].format == MPV_FORMAT_STRING)
+                {
+                    return fields.values[i].u.string;
+                }
+            }
+        }
+        return {};
+    }
+
 private:
     struct Deleter
     {

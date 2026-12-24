@@ -112,6 +112,14 @@ PlayerController::PlayerController(QString playerProgram, AppSettings* settings,
                 {
                     emit stateChanged();
                 }
+                else if (name == u"fezbeky-subtitle-tracks")
+                {
+                    subtitleTracks_ = value.toInt();
+                }
+                else if (name == u"fezbeky-audio-tracks")
+                {
+                    audioTracks_ = value.toInt();
+                }
                 else if (name == u"hwdec-current")
                 {
                     qInfo() << "Hardware decoding:" << value.toString();
@@ -239,6 +247,10 @@ void PlayerController::load(const std::filesystem::path& file, std::int64_t vide
     loaded_ = false;
     ended_ = false;
     seekTarget_.reset();
+    // Found on 2026-12-24: a message still waiting for its track appeared in the next video.
+    pendingTrackNotice_.clear();
+    subtitleTracks_.reset();
+    audioTracks_.reset();
     emit fileChanged();
     emit stateChanged();
     loadStrip();
@@ -433,12 +445,31 @@ void PlayerController::setSpeed(double speed)
 
 void PlayerController::cycleSubtitles()
 {
+    if (!loaded_)
+    {
+        return;
+    }
+    if (subtitleTracks_ == 0)
+    {
+        // Nothing changes then, so mpv would never report a new track to tell about.
+        emit notice(tr("No subtitles"), false);
+        return;
+    }
     pendingTrackNotice_ = QStringLiteral("sub");
     supervisor_.command({QStringLiteral("cycle"), QStringLiteral("sid")});
 }
 
 void PlayerController::cycleAudio()
 {
+    if (!loaded_)
+    {
+        return;
+    }
+    if (audioTracks_ == 0)
+    {
+        emit notice(tr("No audio"), false);
+        return;
+    }
     pendingTrackNotice_ = QStringLiteral("audio");
     supervisor_.command({QStringLiteral("cycle"), QStringLiteral("aid")});
 }

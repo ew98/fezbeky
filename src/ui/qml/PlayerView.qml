@@ -17,6 +17,7 @@ Rectangle {
     readonly property bool controlsShown: controlsVisible || !controller.playing || seekBar.pressed
                                           || volumeSlider.pressed || bar.hovered || speedMenu.visible
     property bool controlsVisible: true
+    property bool clickCanBeUndone: false
 
     color: "black"
     onVisibleChanged: {
@@ -136,9 +137,18 @@ Rectangle {
         onPositionChanged: view.poke()
         onClicked: {
             video.forceActiveFocus()
+            // At the end a click plays from the start, and that stays so.
+            view.clickCanBeUndone = !view.controller.ended
             view.controller.togglePause()
         }
-        onDoubleClicked: view.fullScreenToggled()
+        // Found on 2026-12-24: the first click of the two has already paused the video, and it
+        // stayed paused in full screen.
+        onDoubleClicked: {
+            if (view.clickCanBeUndone)
+                view.controller.togglePause()
+            view.clickCanBeUndone = false
+            view.fullScreenToggled()
+        }
         cursorShape: view.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
     }
 
@@ -210,6 +220,7 @@ Rectangle {
                 id: osdText
                 anchors.horizontalCenter: parent.horizontalCenter
                 font.pixelSize: 20
+                textFormat: Text.PlainText // it can hold a track's title, from the file
                 color: "white"
             }
 
@@ -547,7 +558,7 @@ Rectangle {
             ["[ / ]", qsTr("Slower / faster")],
             ["S / A", qsTr("Next subtitle / audio track")],
             ["F, double-click", qsTr("Full screen")],
-            ["Esc", qsTr("Leave full screen, then back to the library")],
+            ["Esc", qsTr("Leave full screen, then go back")],
             ["?", qsTr("This list")]
         ]
 
@@ -583,12 +594,26 @@ Rectangle {
     }
 
     Dialog {
+        id: problemDialog
+        objectName: "problemDialog"
         anchors.centerIn: parent
         width: Math.min(parent.width - 40, 440)
         modal: true
-        closePolicy: Popup.NoAutoClose
+        // Found on 2026-12-24: Esc did nothing here, though it goes back everywhere else.
+        closePolicy: Popup.CloseOnEscape
+        onRejected: view.closed()
         visible: view.visible && view.controller.problem !== ""
         title: view.controller.fileName
+
+        // Like the usual one, but a file name can hold "<" or "&".
+        header: Label {
+            objectName: "problemTitle"
+            text: problemDialog.title
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            font.bold: true
+            padding: 12
+        }
 
         Label {
             width: parent.width

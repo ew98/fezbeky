@@ -316,6 +316,65 @@ private slots:
         QVERIFY(qAbs(stopped.first().at(1).toDouble() - 20) < 1);
     }
 
+    // Found on 2026-12-24: S said nothing in a video without subtitles, and its message appeared
+    // in the next video. The same went for A and the sound.
+    void missingTracksAreToldAtOnce()
+    {
+        QSignalSpy notice(player_.get(), &PlayerController::notice);
+        const auto press = [&](void (PlayerController::*cycle)())
+        {
+            notice.clear();
+            (player_.get()->*cycle)();
+            return notice.isEmpty() ? QString() : notice[0][0].toString();
+        };
+        QTRY_COMPARE(press(&PlayerController::cycleSubtitles), QStringLiteral("No subtitles"));
+        QTRY_COMPARE(press(&PlayerController::cycleAudio), QStringLiteral("No audio"));
+
+        // Known again for the next video, though it has the same tracks: none.
+        const auto openNext = [&](const QString& file)
+        {
+            player_->open(file.toStdString(), 8, 0);
+            notice.clear();
+            QTRY_VERIFY_WITH_TIMEOUT(player_->position() > 0.3, 10000);
+            QTest::qWait(400);
+            QCOMPARE(notice.count(), 0); // nothing left over
+        };
+        openNext(clip_);
+        QCOMPARE(press(&PlayerController::cycleSubtitles), QStringLiteral("No subtitles"));
+
+        // One with subtitles and sound tells which.
+        const QString words = dir_.filePath(QStringLiteral("words.srt"));
+        QFile file(words);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("1\n00:00:01,000 --> 00:00:30,000\nHello\n");
+        file.close();
+        const QString talking = dir_.filePath(QStringLiteral("talking.mkv"));
+        QCOMPARE(QProcess::execute(
+                     QStringLiteral("ffmpeg"),
+                     {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
+                      QStringLiteral("-i"), clip_, QStringLiteral("-f"), QStringLiteral("lavfi"),
+                      QStringLiteral("-i"), QStringLiteral("sine=duration=40"),
+                      QStringLiteral("-i"), words, QStringLiteral("-c:v"), QStringLiteral("copy"),
+                      QStringLiteral("-metadata:s:s:0"), QStringLiteral("title=Plain"), talking}),
+                 0);
+        openNext(talking);
+        notice.clear();
+        player_->cycleSubtitles();
+        QTRY_VERIFY(!notice.isEmpty());
+        const QString first = notice[0][0].toString();
+        notice.clear();
+        player_->cycleSubtitles();
+        QTRY_VERIFY(!notice.isEmpty());
+        const QStringList both{first, notice[0][0].toString()};
+        QVERIFY2(both.contains(QStringLiteral("Subtitles off")), qPrintable(both.join(u'|')));
+        QVERIFY2(both.filter(QStringLiteral("Subtitles: Plain")).size() == 1,
+                 qPrintable(both.join(u'|')));
+
+        // Closed before the player has answered: nothing is left for the next one.
+        player_->cycleSubtitles();
+        openNext(clip_);
+    }
+
     void refusesCommandsOutsidePlayback()
     {
         // Sent straight to the process, as a compromised app would.
