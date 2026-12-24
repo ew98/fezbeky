@@ -248,6 +248,7 @@ void PlayerSupervisor::stop()
             connect(process, &QProcess::finished, process, &QObject::deleteLater);
             process->kill(); // it holds nothing that needs saving
         }
+        emit stopped();
     }
 }
 

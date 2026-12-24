@@ -61,6 +61,8 @@ signals:
     void loaded();
     void propertyChanged(const QString& name, const QVariant& value);
     void failed(fezbeky::PlayerSupervisor::Failure failure, const QString& detail);
+    // The player process has ended, for whatever reason. Its buffers mean nothing to the next one.
+    void stopped();
 
 private:
     bool ensureRunning();

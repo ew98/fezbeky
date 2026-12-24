@@ -334,6 +334,15 @@ void VideoItem::setPlayer(PlayerSupervisor* player)
                     ofThisFile_ = true;
                     update();
                 });
+        connect(player_, &PlayerSupervisor::stopped, this,
+                [this]
+                {
+                    // The next player counts from 1 again, and would take an answer about one of
+                    // these for its own. The picture on screen stays.
+                    buffers_.clear();
+                    ++generation_;
+                    pending_ = -1;
+                });
         connect(player_, &PlayerSupervisor::loaded, this,
                 [this]
                 {
@@ -484,9 +493,10 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             qWarning().noquote() << "No picture:" << open->problem();
             QMetaObject::invokeMethod(
                 this,
-                [this, generation = open->info().generation, reason = open->problem()]
+                [this, current = generation_, generation = open->info().generation,
+                 reason = open->problem()]
                 {
-                    if (player_)
+                    if (player_ && current == generation_)
                     {
                         player_->rejectBuffers(generation, reason);
                     }
@@ -514,9 +524,9 @@ QSGNode* VideoItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
             const int generation = open->info().generation;
             QMetaObject::invokeMethod(
                 this,
-                [this, generation, previous]
+                [this, current = generation_, generation, previous]
                 {
-                    if (player_)
+                    if (player_ && current == generation_)
                     {
                         player_->releaseBuffer(generation, previous);
                     }

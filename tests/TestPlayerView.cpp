@@ -219,6 +219,12 @@ private slots:
                                      buffer->fds.clear();
                                  });
         }
+        std::shared_ptr<VideoBuffer> last;
+        connect(supervisor, &PlayerSupervisor::bufferAdded, this,
+                [&last](const std::shared_ptr<VideoBuffer>& buffer)
+                {
+                    last = buffer;
+                });
         QSignalSpy failed(supervisor, &PlayerSupervisor::failed);
         QQuickView view;
         show(view, player);
@@ -229,6 +235,15 @@ private slots:
                  PlayerSupervisor::Failure::NoPictures);
         QVERIFY2(player.problem().contains(QStringLiteral("system resources")),
                  qPrintable(player.problem()));
+
+        if (refused)
+        {
+            // Found on 2026-12-24: a picture of the old player that wasn't drawn yet was refused
+            // only after Try again, and the new player could take that for its own.
+            QVERIFY(last);
+            QTest::failOnWarning(QRegularExpression(QStringLiteral("^No picture:")));
+            emit supervisor->frameReady(last->generation, last->index);
+        }
 
         // Try again plays it once there is memory.
         disconnect(connection);
