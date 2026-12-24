@@ -350,6 +350,64 @@ private slots:
         }
     }
 
+    // The controls hide while a video plays, but not while someone is using them.
+    void controlsHideUnlessTheyAreUsed()
+    {
+        const QString clip = dir_.filePath(QStringLiteral("hide.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              QStringLiteral("-y -v error -f lavfi -i testsrc=size=160x90:rate=25:"
+                                             "duration=60 -g 25 -c:v libx264 -pix_fmt yuv420p")
+                                      .split(u' ')
+                                  << clip),
+            0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        const auto* button =
+            view.rootObject()->findChild<QQuickItem*>(QStringLiteral("playButton"));
+        QVERIFY(button);
+        const QPoint onTheVideo(view.width() / 2, 150);
+        const QPoint onTheBar =
+            button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        // Hiding them by mistake puts the mouse over the video, which shows them again at once. So
+        // it isn't enough to look at the end.
+        QSignalSpy changed(view.rootObject(), SIGNAL(controlsShownChanged()));
+        const auto stay = [&]
+        {
+            changed.clear();
+            QTest::qWait(3000); // they hide after 2.5 seconds
+            return changed.isEmpty() && button->isVisible();
+        };
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+
+        QTest::mouseMove(&view, onTheVideo);
+        QVERIFY(button->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!button->isVisible(), 5000);
+
+        QTest::mouseMove(&view, onTheVideo + QPoint(20, 0));
+        QTRY_VERIFY(button->isVisible());
+        QTest::mouseMove(&view, onTheBar);
+        QVERIFY(stay());
+
+        // Held down, the position bar keeps them, wherever the mouse goes.
+        const QPoint onThePosition(view.width() / 2, onTheBar.y() - 44);
+        QTest::mousePress(&view, Qt::LeftButton, {}, onThePosition);
+        QTRY_VERIFY(qAbs(player.position() - 30) < 2); // the middle of the video
+        QTest::mouseMove(&view, onTheVideo);
+        QVERIFY(stay());
+        QTest::mouseRelease(&view, Qt::LeftButton, {}, onTheVideo);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && !button->isVisible(), 10000);
+
+        // Paused, they stay.
+        player.togglePause();
+        QTRY_VERIFY(button->isVisible());
+        QVERIFY(stay());
+    }
+
     void speedIsChosenFromAList()
     {
         const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));

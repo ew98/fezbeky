@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import Fezbeky
 
 Rectangle {
@@ -14,8 +13,7 @@ Rectangle {
     signal closed
     signal fullScreenToggled
 
-    readonly property bool controlsShown: controlsVisible || !controller.playing || seekBar.pressed
-                                          || volumeSlider.pressed || bar.hovered || speedMenu.visible
+    readonly property bool controlsShown: controlsVisible || !controller.playing || controls.inUse
     property bool controlsVisible: true
     property bool clickCanBeUndone: false
 
@@ -204,275 +202,20 @@ Rectangle {
         }
     }
 
-    Control {
-        id: bar
+    PlayerControls {
+        id: controls
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        controller: view.controller
         opacity: view.controlsShown ? 1 : 0
         visible: opacity > 0
-        hoverEnabled: true
-        padding: 12
-        topPadding: 28
+        onHelpRequested: help.open()
+        onFullScreenToggled: view.fullScreenToggled()
+        onSpeedMenuClosed: video.forceActiveFocus()
         Behavior on opacity {
             NumberAnimation {
                 duration: 200
-            }
-        }
-
-        background: Rectangle {
-            gradient: Gradient {
-                GradientStop {
-                    position: 0
-                    color: "#00000000"
-                }
-                GradientStop {
-                    position: 1
-                    color: "#dd000000"
-                }
-            }
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 4
-
-            // Pictures from the whole video, to find a moment by eye.
-            ListView {
-                id: strip
-                objectName: "strip"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 76
-                Layout.bottomMargin: 4
-                visible: view.controller.stripShown && count > 0
-                orientation: ListView.Horizontal
-                spacing: 6
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: view.controller.strip
-
-                function follow() {
-                    // Not while someone is looking through it.
-                    if (!stripHover.hovered && view.controller.stripIndex >= 0)
-                        positionViewAtIndex(view.controller.stripIndex, ListView.Center)
-                }
-
-                onCountChanged: Qt.callLater(follow)
-                onVisibleChanged: Qt.callLater(follow)
-                onWidthChanged: Qt.callLater(follow)
-                Connections {
-                    target: view.controller
-                    function onStripIndexChanged() {
-                        strip.follow()
-                    }
-                }
-                HoverHandler {
-                    id: stripHover
-                }
-                WheelHandler {
-                    target: null
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onWheel: event => {
-                        const pixels = event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y
-                        const notches = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                        const dx = pixels !== 0 ? pixels : notches / 120 * 252
-                        const last = Math.max(strip.originX, strip.originX + strip.contentWidth - strip.width)
-                        strip.contentX = Math.min(last, Math.max(strip.originX, strip.contentX - dx))
-                        event.accepted = true
-                    }
-                }
-
-                delegate: Rectangle {
-                    id: picture
-
-                    required property var modelData
-                    required property int index
-                    readonly property bool current: index === view.controller.stripIndex
-
-                    width: 120
-                    height: 76
-                    color: "#c0000000"
-                    border.width: current || pictureArea.containsMouse ? 2 : 0
-                    border.color: current ? Theme.accent : "#a0ffffff"
-
-                    Image {
-                        anchors.fill: parent
-                        anchors.margins: 3
-                        source: picture.modelData.source
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                    }
-                    Label {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 4
-                        leftPadding: 4
-                        rightPadding: 4
-                        text: view.controller.timeText(picture.modelData.seconds)
-                        font.pixelSize: 11
-                        color: "white"
-                        background: Rectangle {
-                            color: "#b0000000"
-                            radius: 3
-                        }
-                    }
-                    MouseArea {
-                        id: pictureArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Go to %1").arg(view.controller.timeText(picture.modelData.seconds))
-                        onClicked: view.controller.seekTo(picture.modelData.seconds, true)
-                    }
-                }
-            }
-
-            AccentSlider {
-                id: seekBar
-                focusPolicy: Qt.NoFocus
-                Layout.fillWidth: true
-                from: 0
-                to: Math.max(view.controller.duration, 0.001)
-                Accessible.name: qsTr("Position")
-                Binding on value {
-                    when: !seekBar.pressed
-                    value: view.controller.position
-                }
-                onMoved: view.controller.seekTo(value, false)
-                onPressedChanged: if (!pressed) view.controller.seekTo(value, true)
-            }
-
-            RowLayout {
-                spacing: 8
-
-                ToolButton {
-                    objectName: "playButton"
-                    readonly property string purpose: view.controller.ended ? qsTr("Replay")
-                                                     : view.controller.playing ? qsTr("Pause") : qsTr("Play")
-                    icon.source: view.controller.ended ? "icons/replay.svg"
-                                 : view.controller.playing ? "icons/pause.svg" : "icons/playw.svg"
-                    icon.width: 26
-                    icon.height: 26
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: purpose
-                    ToolTip.visible: hovered
-                    ToolTip.text: purpose + " (Space)"
-                    onClicked: view.controller.togglePause()
-                }
-
-                Label {
-                    text: view.controller.timeText(seekBar.pressed ? seekBar.value : view.controller.position) + " / " + view.controller.timeText(view.controller.duration)
-                    color: "white"
-                    font.features: { "tnum": 1 }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                ToolButton {
-                    icon.source: view.controller.muted || view.controller.volume === 0 ? "icons/muted.svg" : "icons/volume.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Mute")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Mute (M)")
-                    onClicked: view.controller.toggleMute()
-                }
-
-                AccentSlider {
-                    id: volumeSlider
-                    focusPolicy: Qt.NoFocus
-                    Layout.preferredWidth: 110
-                    from: 0
-                    to: view.controller.maxVolume
-                    stepSize: 1
-                    Accessible.name: qsTr("Volume")
-                    Binding on value {
-                        when: !volumeSlider.pressed
-                        value: view.controller.muted ? 0 : view.controller.volume
-                    }
-                    onMoved: view.controller.setVolume(Math.round(value))
-                }
-
-                ToolButton {
-                    id: speedButton
-                    objectName: "speedButton"
-                    // As wide as the longest, so that nothing beside it moves.
-                    Layout.preferredWidth: widestSpeed.width + 20
-                    text: view.controller.speed + "×"
-                    palette.buttonText: view.controller.speed === 1 ? "white" : Theme.warning
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Speed %1").arg(text)
-                    ToolTip.visible: hovered && !speedMenu.visible
-                    ToolTip.text: qsTr("Speed ([ and ])")
-                    onClicked: speedMenu.popup(speedButton, 0, -speedMenu.height)
-
-                    TextMetrics {
-                        id: widestSpeed
-                        font: speedButton.font
-                        text: "0.25×"
-                    }
-
-                    Menu {
-                        id: speedMenu
-                        objectName: "speedMenu"
-                        width: 100
-                        // A click beside it only closes it, and doesn't pause the video.
-                        modal: true
-                        dim: false
-                        onClosed: video.forceActiveFocus()
-
-                        Instantiator {
-                            model: view.controller.speeds
-                            delegate: MenuItem {
-                                required property double modelData
-                                text: modelData + "×"
-                                checkable: true
-                                autoExclusive: true
-                                checked: modelData === view.controller.speed
-                                onTriggered: view.controller.setSpeed(modelData)
-                            }
-                            onObjectAdded: (index, item) => speedMenu.insertItem(index, item)
-                            onObjectRemoved: (index, item) => speedMenu.removeItem(item)
-                        }
-                    }
-                }
-
-                ToolButton {
-                    objectName: "stripButton"
-                    icon.source: "icons/strip.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    opacity: view.controller.stripShown ? 1 : 0.5
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: view.controller.stripShown ? qsTr("Hide pictures") : qsTr("Show pictures")
-                    ToolTip.visible: hovered
-                    ToolTip.text: (view.controller.stripShown ? qsTr("Hide pictures") : qsTr("Show pictures")) + " (P)"
-                    onClicked: view.controller.toggleStrip()
-                }
-
-                ToolButton {
-                    icon.source: "icons/help.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Keyboard shortcuts")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Keyboard shortcuts (?)")
-                    onClicked: help.open()
-                }
-
-                ToolButton {
-                    icon.source: "icons/fullscreen.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Full screen")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Full screen (F)")
-                    onClicked: view.fullScreenToggled()
-                }
             }
         }
     }
