@@ -2,6 +2,9 @@
 #include "TreeSnapshot.hpp"
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
+#include "db/Database.hpp"
+#include "db/LibraryStore.hpp"
+#include "db/UserDataBackup.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/PosterProvider.hpp"
 
@@ -528,6 +531,55 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(restored.count(), 0);
         QVERIFY(!service.backupBusy());
+    }
+
+    void aRestoreRescuesALibraryThatCantBeOpened_data()
+    {
+        QTest::addColumn<bool>("damaged");
+        QTest::newRow("made by a newer version") << false;
+        QTest::newRow("damaged") << true;
+    }
+
+    // Found on 2026-12-24: the message that the library can't be opened stayed on the screen after
+    // a restore had put a good one in its place. A damaged library couldn't be replaced at all.
+    void aRestoreRescuesALibraryThatCantBeOpened()
+    {
+        QFETCH(const bool, damaged);
+        QTemporaryDir folder;
+        const std::filesystem::path root(folder.path().toStdString());
+        const LibraryWriter::Paths paths{root / "library.db", root / "derived.db",
+                                         root / "thumbnails"};
+        LibraryStore(paths.libraryDb).createLabel(LabelKind::Tag, QStringLiteral("beach"));
+        UserDataBackup({paths.libraryDb, paths.derivedDb, paths.thumbnails, root / "settings.ini"})
+            .create(root / "backup.db", false);
+        if (damaged)
+        {
+            QFile library(QFile::decodeName(paths.libraryDb.c_str()));
+            QVERIFY(library.open(QIODevice::WriteOnly));
+            library.write(QByteArray(9000, 'x'));
+        }
+        else
+        {
+            Database(paths.libraryDb, Database::Mode::ReadWrite).exec("PRAGMA user_version = 999");
+        }
+
+        AppSettings settings(root / "settings.ini");
+        LibraryService service(&settings, paths, QStringLiteral(WORKER_PROGRAM));
+        service.start();
+        QTRY_VERIFY(!service.problem().isEmpty());
+        QSignalSpy problemChanged(&service, &LibraryService::problemChanged);
+
+        const QString backup = folder.filePath(QStringLiteral("backup.db"));
+        QVERIFY(service.inspectBackup(QUrl::fromLocalFile(backup).toString())
+                    .value(QStringLiteral("ok"))
+                    .toBool());
+        QSignalSpy restored(&service, &LibraryService::restoreFinished);
+        service.restoreBackup();
+        QTRY_COMPARE_WITH_TIMEOUT(restored.count(), 1, 20000);
+        QVERIFY2(restored[0][0].toBool(), qPrintable(restored[0][1].toString()));
+        QTRY_COMPARE(service.labels().size(), 1);
+        QCOMPARE(service.problem(), QString());
+        QCOMPARE(problemChanged.count(), 1);
     }
 
     void addingAFolderTwiceIsRefused()

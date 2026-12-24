@@ -60,6 +60,13 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                     emit problemChanged();
                     return;
                 }
+                // A restore can put a good library in the place of one that couldn't be opened.
+                // Without this, the message stayed over the working library until the next start.
+                if (!problem_.isEmpty())
+                {
+                    problem_.clear();
+                    emit problemChanged();
+                }
                 worker_.start();
                 sync();
             });
