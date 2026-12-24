@@ -17,6 +17,13 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent)
 
 void LibraryModel::setSnapshot(std::shared_ptr<const LibrarySnapshot> snapshot)
 {
+    // After a restore the same number can mean another video or label.
+    if (snapshot_ && snapshot->generation != snapshot_->generation)
+    {
+        selected_.clear();
+        currentVideo_ = 0;
+        filterLabel_ = 0;
+    }
     snapshot_ = std::move(snapshot);
     // A deleted label can't stay hidden: nothing in the sidebar would show it.
     QSet<qint64> known;

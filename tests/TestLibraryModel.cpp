@@ -378,6 +378,33 @@ private slots:
         model.setSnapshot(library());
         QCOMPARE(model.currentId(), current);
     }
+
+    void restoreClearsWhatWasChosen()
+    {
+        LibraryModel model;
+        model.setColumns(5);
+        model.setSnapshot(library());
+        model.setFilterLabel(kTravel);
+        model.setSearch(QStringLiteral("a"));
+        model.click(0, 0, 0);
+        QCOMPARE(model.selectionCount(), 1);
+
+        // An ordinary update keeps it all.
+        model.setSnapshot(library());
+        QCOMPARE(model.selectionCount(), 1);
+        QVERIFY(model.currentId() != 0);
+        QCOMPARE(model.filterLabel(), qint64{kTravel});
+
+        // The same numbers, but in another library.
+        const auto restored = library();
+        restored->generation = 1;
+        model.setSnapshot(restored);
+        QCOMPARE(model.selectionCount(), 0);
+        QCOMPARE(model.currentId(), qint64{0});
+        QVERIFY(model.targetIds().isEmpty());
+        QCOMPARE(model.filterLabel(), qint64{0});
+        QCOMPARE(model.search(), QStringLiteral("a")); // doesn't depend on numbers
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLibraryModel)
