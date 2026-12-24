@@ -299,8 +299,10 @@ private slots:
         QQuickItem* view = view_->rootObject();
         auto* dialog = view->findChild<QObject*>(QStringLiteral("confirmRestore"));
         QVERIFY(dialog);
+        auto* backup = view->findChild<QObject*>(QStringLiteral("backupSettings"));
+        QVERIFY(backup);
 
-        QVERIFY(QMetaObject::invokeMethod(view, "checkBackup", Q_ARG(QVariant, file)));
+        QVERIFY(QMetaObject::invokeMethod(backup, "check", Q_ARG(QVariant, file)));
         QTRY_VERIFY(dialog->property("opened").toBool());
         QCOMPARE(copies(), 1);
         QTest::keyClick(view_.get(), Qt::Key_Escape); // as Cancel
@@ -309,7 +311,7 @@ private slots:
 
         // Leaving Settings during the check: no question over another screen.
         QSignalSpy inspected(library_.get(), &LibraryService::backupInspected);
-        QVERIFY(QMetaObject::invokeMethod(view, "checkBackup", Q_ARG(QVariant, file)));
+        QVERIFY(QMetaObject::invokeMethod(backup, "check", Q_ARG(QVariant, file)));
         view->setVisible(false);
         QTRY_COMPARE(inspected.count(), 1);
         QVERIFY(!dialog->property("visible").toBool());
