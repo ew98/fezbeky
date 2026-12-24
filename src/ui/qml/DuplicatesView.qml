@@ -108,7 +108,7 @@ Rectangle {
                 Label {
                     text: qsTr("How alike")
                 }
-                Slider {
+                AccentSlider {
                     objectName: "alikeSlider"
                     Layout.preferredWidth: 240
                     from: 30

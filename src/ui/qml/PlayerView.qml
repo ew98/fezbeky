@@ -112,15 +112,6 @@ Rectangle {
         event.accepted = true
     }
 
-    // Over the video: the part behind the handle stands out, the rest is dim.
-    component BarSlider: Slider {
-        focusPolicy: Qt.NoFocus
-        palette.dark: Theme.accent // the filled part
-        palette.midlight: "#55ffffff" // the rest
-        palette.window: "white" // the handle
-        palette.light: "#cfe4ff" // the handle while it is held
-    }
-
     VideoItem {
         id: video
         anchors.fill: parent
@@ -383,8 +374,9 @@ Rectangle {
                 }
             }
 
-            BarSlider {
+            AccentSlider {
                 id: seekBar
+                focusPolicy: Qt.NoFocus
                 Layout.fillWidth: true
                 from: 0
                 to: Math.max(view.controller.duration, 0.001)
@@ -436,8 +428,9 @@ Rectangle {
                     onClicked: view.controller.toggleMute()
                 }
 
-                BarSlider {
+                AccentSlider {
                     id: volumeSlider
+                    focusPolicy: Qt.NoFocus
                     Layout.preferredWidth: 110
                     from: 0
                     to: view.controller.maxVolume

@@ -87,7 +87,7 @@ ToolBar {
             color: Theme.dim
         }
 
-        Slider {
+        AccentSlider {
             Layout.fillWidth: true
             Layout.preferredWidth: 120
             Layout.minimumWidth: 70
