@@ -227,6 +227,8 @@ private slots:
         view_->rootObject()->setVisible(false);
         QCOMPARE(settings_->videoFolders(), QStringList());
         view_->rootObject()->setVisible(true);
+        // Coming back, a path can be typed at once.
+        QTRY_VERIFY(findShown(view_->rootObject(), QStringLiteral("addPath"))->hasActiveFocus());
     }
 
     // Found on 2026-12-24: when the 5 seconds of one folder were over, the list was rebuilt. That

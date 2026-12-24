@@ -16,7 +16,7 @@ Dialog {
     property url selected: ""
     readonly property url choice: selected.toString() !== "" ? selected : folder
 
-    property bool changing_: false // for a folder being changed, not added
+    property bool replacing: false // for a folder being changed, not added
     signal chosen(url folder)
 
     function pathOf(url) {
@@ -184,7 +184,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.dim
-            text: picker.changing_
+            text: picker.replacing
                 ? qsTr("Type a path above, or double-click a folder to go into it. The button uses the folder you are in, or the one you clicked.")
                 : qsTr("Type a path above, or double-click a folder to go into it. The button adds the folder you are in, or the one you clicked.")
         }
@@ -205,7 +205,7 @@ Dialog {
                 highlighted: true
                 // On a button "&" marks a shortcut key, and "&&" shows one "&".
                 readonly property string name: picker.nameOf(picker.choice).replace(/&/g, "&&")
-                text: picker.changing_ ? qsTr("Use “%1”").arg(name) : qsTr("Add “%1”").arg(name)
+                text: picker.replacing ? qsTr("Use “%1”").arg(name) : qsTr("Add “%1”").arg(name)
                 onClicked: {
                     const folder = picker.choice
                     picker.accept()
