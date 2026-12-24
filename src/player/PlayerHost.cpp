@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "player/PlayerHost.hpp"
 
+#include "player/MpvProperty.hpp"
+
 #include <QCoreApplication>
 #include <QDebug>
 #include <QSet>
-#include <QThread>
 
-#include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
-
-#include <mpv/render.h>
 
 namespace fezbeky
 {
@@ -23,12 +20,24 @@ using namespace Qt::StringLiterals;
 static constexpr const char* kDecoding = "auto-safe";
 
 PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
-    : QObject(parent), channel_(std::move(socket))
+    : QObject(parent), channel_(std::move(socket)), mpv_(createMpv()),
+      output_(mpv_.get(),
+              [this](const PlayerProtocol::ToWindow& message, MessageChannel::Fds fds)
+              {
+                  send(message, std::move(fds));
+              })
 {
-    clock_.start();
-    createMpv();
+    mpv_set_wakeup_callback(
+        mpv_.get(),
+        [](void* self)
+        {
+            QMetaObject::invokeMethod(static_cast<PlayerHost*>(self), &PlayerHost::drainEvents,
+                                      Qt::QueuedConnection);
+        },
+        this);
+    connect(&output_, &VideoOutput::switchFinished, this, &PlayerHost::reportEndAfterSwitch);
     connect(&channel_, &MessageChannel::received, this, &PlayerHost::receive);
-    connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStats);
+    connect(&statsTimer_, &QTimer::timeout, this, &PlayerHost::sendStatistics);
     statsTimer_.start(2000);
     decodingTimer_.setSingleShot(true);
     decodingTimer_.setInterval(500);
@@ -38,10 +47,10 @@ PlayerHost::PlayerHost(UniqueFd socket, QObject* parent)
     send(PlayerProtocol::Hello{MessageChannel::kVersion});
 }
 
-void PlayerHost::createMpv()
+PlayerHost::Mpv PlayerHost::createMpv()
 {
-    mpv_.reset(mpv_create());
-    if (!mpv_)
+    Mpv mpv(mpv_create());
+    if (!mpv)
     {
         throw std::runtime_error("cannot create mpv");
     }
@@ -74,42 +83,35 @@ void PlayerHost::createMpv()
     };
     for (const auto& [name, value] : kOptions)
     {
-        if (const int error = mpv_set_option_string(mpv_.get(), name, value); error < 0)
+        if (const int error = mpv_set_option_string(mpv.get(), name, value); error < 0)
         {
             throw std::runtime_error(std::string("mpv option ") + name + ": " +
                                      mpv_error_string(error));
         }
     }
-    mpv_request_log_messages(mpv_.get(), "warn");
-    if (const int error = mpv_initialize(mpv_.get()); error < 0)
+    mpv_request_log_messages(mpv.get(), "warn");
+    if (const int error = mpv_initialize(mpv.get()); error < 0)
     {
         throw std::runtime_error(std::string("mpv: ") + mpv_error_string(error));
     }
-    mpv_observe_property(mpv_.get(), 0, "time-pos", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv_.get(), 0, "duration", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv_.get(), 0, "volume", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv_.get(), 0, "speed", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv_.get(), 0, "pause", MPV_FORMAT_FLAG);
-    mpv_observe_property(mpv_.get(), 0, "mute", MPV_FORMAT_FLAG);
-    mpv_observe_property(mpv_.get(), 0, "eof-reached", MPV_FORMAT_FLAG);
-    mpv_observe_property(mpv_.get(), 0, "hwdec-current", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "container-fps", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv_.get(), 0, "sid", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "aid", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "current-tracks/sub/title", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "current-tracks/sub/lang", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "current-tracks/audio/title", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "current-tracks/audio/lang", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv_.get(), 0, "video-params/dw", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv_.get(), 0, "video-params/dh", MPV_FORMAT_INT64);
-    mpv_set_wakeup_callback(
-        mpv_.get(),
-        [](void* self)
-        {
-            QMetaObject::invokeMethod(static_cast<PlayerHost*>(self), &PlayerHost::drainEvents,
-                                      Qt::QueuedConnection);
-        },
-        this);
+    mpv_observe_property(mpv.get(), 0, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "volume", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "speed", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv.get(), 0, "mute", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv.get(), 0, "eof-reached", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv.get(), 0, "hwdec-current", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "container-fps", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv.get(), 0, "sid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "aid", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "current-tracks/sub/title", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "current-tracks/sub/lang", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "current-tracks/audio/title", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "current-tracks/audio/lang", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv.get(), 0, "video-params/dw", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv.get(), 0, "video-params/dh", MPV_FORMAT_INT64);
+    return mpv;
 }
 
 void PlayerHost::send(const PlayerProtocol::ToWindow& message, MessageChannel::Fds fds)
@@ -138,108 +140,13 @@ void PlayerHost::handle(const PlayerProtocol::Ping&)
     send(PlayerProtocol::Pong{});
 }
 
-void PlayerHost::handle(const PlayerProtocol::ReleaseBuffer& message)
+void PlayerHost::reportEndAfterSwitch()
 {
-    const auto index = static_cast<size_t>(message.index);
-    if (message.generation == generation_ && index < busy_.size())
-    {
-        busy_[index] = false;
-        renderIfReady();
-    }
-}
-
-void PlayerHost::handle(const PlayerProtocol::Start& message)
-{
-    renderer_.reset();
-    const std::string node = message.renderNode.toStdString();
-    QString reason;
-    if (!node.empty())
-    {
-        try
-        {
-            renderer_ = FrameRenderer::createGpu(mpv_.get(), node);
-        }
-        catch (const std::exception& error)
-        {
-            reason = QString::fromLocal8Bit(error.what());
-            qWarning("Using the slower shared-memory video path: %s", error.what());
-        }
-    }
-    gpu_ = renderer_ != nullptr;
-    if (!gpu_)
-    {
-        renderer_ = FrameRenderer::createShared(mpv_.get());
-    }
-    watchRenderer();
-    send(PlayerProtocol::RendererChosen{gpu_, false, reason});
-    size_ = QSize();
-    applySize();
-}
-
-void PlayerHost::watchRenderer()
-{
-    mpv_render_context_set_update_callback(
-        renderer_->context(),
-        [](void* self)
-        {
-            QMetaObject::invokeMethod(
-                static_cast<PlayerHost*>(self),
-                [host = static_cast<PlayerHost*>(self)]
-                {
-                    if (host->renderer_ && (mpv_render_context_update(host->renderer_->context()) &
-                                            MPV_RENDER_UPDATE_FRAME))
-                    {
-                        host->finishSwitch();
-                        host->frameWaiting_ = true;
-                        host->renderIfReady();
-                    }
-                },
-                Qt::QueuedConnection);
-        },
-        this);
-}
-
-void PlayerHost::switchToProcessor(const QString& reason)
-{
-    if (!gpu_)
-    {
-        return;
-    }
-    qInfo().noquote() << "The processor prepares the pictures from now on:" << reason
-                      << "- until now:" << stats_.text(videoRate_);
-    // The video track has to be off while the renderer is replaced, or mpv ends a file without
-    // sound. Not waiting for that here: mpv may need this thread for it, which freeing the
-    // renderer allows for. The sound plays on meanwhile, and the window keeps the last picture
-    // until there is a new one.
-    const QByteArray video = propertyText("vid");
-    const char* off[] = {"set", "vid", "no", nullptr};
-    mpv_command_async(mpv_.get(), 0, off);
-    renderer_.reset();
-    renderer_ = FrameRenderer::createShared(mpv_.get());
-    gpu_ = false;
-    switching_ = true;
-    switched_ = true;
-    stats_ = {};
-    updateStats();
-    watchRenderer();
-    mpv_set_property_string(mpv_.get(), "vid", video.constData());
-    send(PlayerProtocol::RendererChosen{false, true, reason});
-    size_ = QSize();
-    applySize();
-}
-
-void PlayerHost::finishSwitch()
-{
-    if (!switching_)
-    {
-        return;
-    }
-    switching_ = false;
-    // In case the video really ended meanwhile.
+    // Not reported during the switch, see flagChanged.
     if (reachedEnd())
     {
         ended_ = true;
-        updateStats();
+        updatePlaying();
         send(PlayerProtocol::PropertyChanged{QStringLiteral("eof-reached"), true});
     }
 }
@@ -250,124 +157,19 @@ bool PlayerHost::reachedEnd() const
     return mpv_get_property(mpv_.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended != 0;
 }
 
-QByteArray PlayerHost::propertyText(const char* name) const
+void PlayerHost::handle(const PlayerProtocol::Start& message)
 {
-    struct Deleter
-    {
-        void operator()(char* text) const
-        {
-            mpv_free(text);
-        }
-    };
-    const std::unique_ptr<char, Deleter> text(mpv_get_property_string(mpv_.get(), name));
-    return QByteArray(text.get());
+    output_.start(message.renderNode.toStdString());
 }
 
 void PlayerHost::handle(const PlayerProtocol::Resize& message)
 {
-    requested_ = message.size.boundedTo(QSize(7680, 4320));
-    applySize();
+    output_.setWindowSize(message.size);
 }
 
-QSize PlayerHost::drawSize() const
+void PlayerHost::handle(const PlayerProtocol::ReleaseBuffer& message)
 {
-    if (requested_.isEmpty() || video_.isEmpty())
-    {
-        return requested_;
-    }
-    // How much mpv would enlarge the video to fit the window. Enlarging is left to the UI.
-    const double enlarge = std::min(double(requested_.width()) / video_.width(),
-                                    double(requested_.height()) / video_.height());
-    if (enlarge <= 1.0)
-    {
-        return requested_;
-    }
-    return QSize(std::max(1, int(std::lround(requested_.width() / enlarge))),
-                 std::max(1, int(std::lround(requested_.height() / enlarge))));
-}
-
-void PlayerHost::applySize()
-{
-    const QSize size = drawSize();
-    if (size.isEmpty() || size == size_ || !renderer_)
-    {
-        return;
-    }
-    std::vector<FrameRenderer::BufferInfo> buffers;
-    try
-    {
-        if (gpu_ && ++bufferSets_ == failingBuffers_)
-        {
-            throw std::runtime_error("the graphics card fails for a test");
-        }
-        buffers = renderer_->resize(size);
-    }
-    catch (const std::exception& error)
-    {
-        if (!gpu_)
-        {
-            throw; // nothing left to try
-        }
-        switchToProcessor(QString::fromLocal8Bit(error.what())); // which comes back here
-        return;
-    }
-    size_ = size;
-    ++generation_;
-    busy_.fill(false);
-    blockedSince_ = -1;
-    stats_.disturb(clock_.nsecsElapsed());
-    for (size_t i = 0; i < buffers.size(); ++i)
-    {
-        send(PlayerProtocol::BufferAdded{generation_, static_cast<int>(i), size, buffers[i].layout},
-             std::move(buffers[i].fds));
-    }
-    frameWaiting_ = true;
-    renderIfReady();
-}
-
-void PlayerHost::renderIfReady()
-{
-    const auto free = std::find(busy_.begin(), busy_.end(), false);
-    if (!renderer_ || size_.isEmpty() || !frameWaiting_ || switching_)
-    {
-        return;
-    }
-    const qint64 now = clock_.nsecsElapsed();
-    if (free == busy_.end())
-    {
-        if (blockedSince_ < 0)
-        {
-            blockedSince_ = now;
-        }
-        return;
-    }
-    const qint64 waited = blockedSince_ < 0 ? 0 : now - blockedSince_;
-    blockedSince_ = -1;
-    const auto index = static_cast<int>(free - busy_.begin());
-    frameWaiting_ = false;
-    PlaybackStats::Drawing drawing = renderer_->render(index);
-    if (gpu_ && slowCardMs_ > 0)
-    {
-        QThread::msleep(static_cast<unsigned long>(slowCardMs_));
-        drawing.finishNs += slowCardMs_ * qint64(1'000'000);
-    }
-    if (!stats_.addFrame(now, drawing, waited))
-    {
-        pace_.reset();
-    }
-    else if (gpu_ && pace_.tooSlow(drawing.prepareNs + drawing.finishNs, videoRate_))
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this]
-            {
-                switchToProcessor(QStringLiteral("the graphics card is too slow"));
-            },
-            Qt::QueuedConnection);
-    }
-    drawn_ = true;
-    *free = true;
-    send(PlayerProtocol::FrameReady{generation_, index});
+    output_.release(message.generation, message.index);
 }
 
 void PlayerHost::handle(const PlayerProtocol::Load& message)
@@ -386,40 +188,24 @@ void PlayerHost::handle(const PlayerProtocol::Load& message)
     mpv_command_async(mpv_.get(), 0, command);
 }
 
-void PlayerHost::sendStats()
+void PlayerHost::sendStatistics()
 {
     // The app logs the last of these when playback closes. This process is stopped without
     // warning, so it can't log them itself.
-    if (!drawn_)
+    if (const QString text = output_.statistics(); !text.isEmpty())
     {
-        return;
+        send(PlayerProtocol::PropertyChanged{QStringLiteral("fezbeky-stats"), text});
     }
-    std::int64_t dropped = 0;
-    std::int64_t decoderDropped = 0;
-    mpv_get_property(mpv_.get(), "frame-drop-count", MPV_FORMAT_INT64, &dropped);
-    mpv_get_property(mpv_.get(), "decoder-frame-drop-count", MPV_FORMAT_INT64, &decoderDropped);
-    const QString text =
-        QStringLiteral("%1; %2x%3 drawn at %4x%5; since %6, dropped %7 frames while "
-                       "showing and %8 while decoding")
-            .arg(stats_.text(videoRate_))
-            .arg(video_.width())
-            .arg(video_.height())
-            .arg(size_.width())
-            .arg(size_.height())
-            .arg(switched_ ? QStringLiteral("the switch") : QStringLiteral("it was opened"))
-            .arg(dropped)
-            .arg(decoderDropped);
-    send(PlayerProtocol::PropertyChanged{QStringLiteral("fezbeky-stats"), text});
 }
 
-void PlayerHost::updateStats()
+void PlayerHost::updatePlaying()
 {
-    stats_.setPlaying(!paused_ && !ended_ && !seeking_ && speed_ == 1, clock_.nsecsElapsed());
+    output_.setPlaying(!paused_ && !ended_ && !seeking_ && speed_ == 1);
 }
 
 void PlayerHost::explainDecoding()
 {
-    if (!decodingExplained_ && propertyText("hwdec-current") == "no")
+    if (!decodingExplained_ && MpvProperty::text(mpv_.get(), "hwdec-current") == "no")
     {
         decodingExplained_ = true;
         qInfo("The graphics card can't decode this video, so the processor does it. This is "
@@ -532,18 +318,15 @@ void PlayerHost::drainEvents()
 
 void PlayerHost::fileLoaded()
 {
-    stats_ = {};
-    drawn_ = false;
-    switched_ = false;
-    updateStats();
+    output_.startFile();
     send(PlayerProtocol::Loaded{});
 }
 
 void PlayerHost::seekingChanged(bool seeking)
 {
     seeking_ = seeking;
-    stats_.disturb(clock_.nsecsElapsed());
-    updateStats();
+    output_.disturb();
+    updatePlaying();
 }
 
 void PlayerHost::fileEnded(const mpv_event_end_file& end)
@@ -595,13 +378,13 @@ void PlayerHost::numberChanged(QLatin1StringView name, double value)
 {
     if (name == "container-fps"_L1)
     {
-        videoRate_ = value;
+        output_.setVideoRate(value);
         return; // only used here
     }
     if (name == "speed"_L1)
     {
         speed_ = value;
-        updateStats();
+        updatePlaying();
     }
     send(PlayerProtocol::PropertyChanged{name, value});
 }
@@ -611,17 +394,17 @@ void PlayerHost::flagChanged(QLatin1StringView name, bool on)
     if (name == "pause"_L1)
     {
         paused_ = on;
-        updateStats();
+        updatePlaying();
     }
     else if (name == "eof-reached"_L1)
     {
         // A video without sound seems to have ended while its picture is off.
-        if (on && (switching_ || !reachedEnd()))
+        if (on && (output_.isSwitching() || !reachedEnd()))
         {
             return;
         }
         ended_ = on;
-        updateStats();
+        updatePlaying();
     }
     send(PlayerProtocol::PropertyChanged{name, on});
 }
@@ -630,13 +413,13 @@ void PlayerHost::videoSizeChanged(QLatin1StringView name, std::int64_t value)
 {
     if (name == "video-params/dw"_L1)
     {
-        video_.setWidth(static_cast<int>(value));
+        videoSize_.setWidth(static_cast<int>(value));
     }
     else
     {
-        video_.setHeight(static_cast<int>(value));
+        videoSize_.setHeight(static_cast<int>(value));
     }
-    applySize();
+    output_.setVideoSize(videoSize_);
 }
 
 } // namespace fezbeky

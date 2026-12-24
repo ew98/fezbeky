@@ -100,7 +100,8 @@ add_library(fezbeky_player_client STATIC
 target_link_libraries(fezbeky_player_client PUBLIC fezbeky_core fezbeky_player_protocol)
 
 add_executable(fezbeky-player
-    player/main.cpp player/PlayerHost.cpp player/PlayerHost.hpp player/PlaybackStats.hpp player/DrawingPace.hpp
+    player/main.cpp player/PlayerHost.cpp player/PlayerHost.hpp player/MpvProperty.hpp
+    player/VideoOutput.cpp player/VideoOutput.hpp player/PlaybackStats.hpp player/DrawingPace.hpp
     player/FrameRenderer.hpp player/GpuFrameRenderer.cpp player/SharedFrameRenderer.cpp)
 target_link_libraries(fezbeky-player PRIVATE fezbeky_core fezbeky_player_protocol PkgConfig::MPV PkgConfig::EGL PkgConfig::GLES PkgConfig::GBM)
 
