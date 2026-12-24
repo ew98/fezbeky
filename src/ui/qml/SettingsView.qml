@@ -171,16 +171,12 @@ Rectangle {
                     Layout.preferredHeight: 8
                 }
 
-                Label {
+                SettingsHeading {
+                    Layout.topMargin: 0
                     text: qsTr("Video folders")
-                    font.pixelSize: 20
-                    font.bold: true
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: qsTr("Fezbeky shows every video in these folders and the folders inside them. It only reads them and keeps its own information in its own folder. Only videos you choose are moved to the Trash: in Duplicates, or in the library if you allow it below.")
                 }
 
@@ -336,11 +332,8 @@ Rectangle {
                     }
                 }
 
-                Label {
+                SettingsText {
                     visible: view.library.notFound.length > 0
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
                     text: qsTr("A folder that isn't found keeps its videos, dimmed, while its drive is connected. If it was renamed or moved, use Change… to give its new place, and its videos keep their tags, thumbnails and duplicate results. Remove takes them out of the library.")
                 }
 
@@ -391,17 +384,12 @@ Rectangle {
                     color: Theme.danger
                 }
 
-                Label {
-                    Layout.topMargin: Theme.gap
+                SettingsHeading {
+                    minor: true
                     text: qsTr("Keeping up to date")
-                    font.pixelSize: 16
-                    font.bold: true
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: qsTr("Changes are noticed within seconds while Fezbeky is open, and every folder is checked when it starts and when a drive is connected. A full check also runs regularly, to catch changes on network and USB drives that are easy to miss. Videos whose files are gone leave the library. Their tags return if the file comes back.")
                 }
 
@@ -460,17 +448,11 @@ Rectangle {
                     }
                 }
 
-                Label {
-                    Layout.topMargin: Theme.gap * 2
+                SettingsHeading {
                     text: qsTr("Moving videos to the Trash")
-                    font.pixelSize: 20
-                    font.bold: true
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: qsTr("Otherwise Fezbeky never changes your video folders. When this is on, videos chosen in the library go to the Trash with the Delete key or Move to Trash in the right-click menu, after 5 seconds in which Undo takes them back. Only the file a video plays from is moved: other copies of it stay where they are. The Files app does the moving, and can put videos back from its Trash.")
                 }
 
@@ -481,17 +463,11 @@ Rectangle {
                     onClicked: view.settings.trashAllowed = checked
                 }
 
-                Label {
-                    Layout.topMargin: Theme.gap * 2
+                SettingsHeading {
                     text: qsTr("Backup")
-                    font.pixelSize: 20
-                    font.bold: true
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: qsTr("Saves your tags, categories, video folders, watch positions, settings and thumbnails in one file, to keep them safe or to move them to another computer. The videos themselves are not included. After a restore, videos are recognised by their content, so they get their tags back even if they were moved or renamed.")
                 }
 
@@ -537,17 +513,11 @@ Rectangle {
                     color: ok ? Theme.text : Theme.danger
                 }
 
-                Label {
-                    Layout.topMargin: Theme.gap * 2
+                SettingsHeading {
                     text: qsTr("Log")
-                    font.pixelSize: 20
-                    font.bold: true
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: qsTr("Fezbeky notes problems and crashes in a log, to help find their cause. It names video files and folders. It stays on this computer, only your user account can read it, and it is not part of backups.")
                 }
 
@@ -581,11 +551,8 @@ Rectangle {
                     }
                 }
 
-                Label {
-                    Layout.topMargin: Theme.gap * 2
+                SettingsHeading {
                     text: qsTr("About")
-                    font.pixelSize: 20
-                    font.bold: true
                 }
 
                 // Can be selected, to be copied into a report.
@@ -602,10 +569,7 @@ Rectangle {
                           + "\n" + qsTr("Built %1").arg(view.about.built)
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.dim
+                SettingsText {
                     text: view.about.copyright + "\n" + qsTr("Free software under the MIT License.")
                           + "\n" + qsTr("Uses Qt, FFmpeg, mpv, libplacebo and FriBidi under the GNU Lesser General Public License, and other libraries under their own licences.")
                 }
@@ -665,49 +629,10 @@ Rectangle {
         onAccepted: view.checkBackup(selectedFile.toString())
     }
 
-    Dialog {
+    LicencesDialog {
         id: licences
         objectName: "licences"
-
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(view.width - 80, 800)
-        height: view.height - 80
-        modal: true
-        title: qsTr("Licences of the included libraries")
-        standardButtons: Dialog.Close
-        onAboutToShow: if (notices.count === 0) notices.model = view.notices.lines()
-        onOpened: notices.forceActiveFocus()
-
-        ListView {
-            id: notices
-            objectName: "notices"
-            anchors.fill: parent
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            WheelScroll {
-                view: notices
-                step: notices.height / 2 // it is very long
-            }
-            Keys.onPressed: event => {
-                const page = event.key === Qt.Key_PageDown ? height : event.key === Qt.Key_PageUp ? -height : 0
-                if (page !== 0) {
-                    contentY = Math.max(originY, Math.min(contentY + page, originY + contentHeight - height))
-                    event.accepted = true
-                }
-            }
-
-            delegate: Label {
-                required property string modelData
-                width: ListView.view.width - 16
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                font.family: "monospace"
-                font.pixelSize: 12
-                text: modelData
-            }
-        }
+        notices: view.notices
     }
 
     Dialog {
