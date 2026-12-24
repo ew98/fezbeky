@@ -112,18 +112,22 @@ private:
         disconnect(connection);
     }
 
+    // Whether the indexer has said that it has nothing left to do.
+    static bool isIdle(const QSignalSpy& received)
+    {
+        return std::any_of(
+            received.cbegin(), received.cend(),
+            [](const QList<QVariant>& args)
+            {
+                return args[0].value<QCborMap>()[QStringLiteral("type")].toString() == u"indexIdle";
+            });
+    }
+
     void index()
     {
         QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
         worker_->send(WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}}));
-        QTRY_VERIFY_WITH_TIMEOUT(
-            std::any_of(received.cbegin(), received.cend(),
-                        [](const QList<QVariant>& args)
-                        {
-                            return args[0].value<QCborMap>()[QStringLiteral("type")].toString() ==
-                                   u"indexIdle";
-                        }),
-            60000);
+        QTRY_VERIFY_WITH_TIMEOUT(isIdle(received), 60000);
     }
 
     std::int64_t videoAt(const char* rel)
@@ -260,14 +264,17 @@ private slots:
                 std::filesystem::remove(PictureStrip::file(dataPath("thumbnails"), videoAt(rel))));
         }
         const QCborMap request = WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}});
+        QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
         worker_->send(request);
         worker_->send(request);
-        QTRY_VERIFY_WITH_TIMEOUT(
-            std::filesystem::exists(
-                PictureStrip::file(dataPath("thumbnails"), videoAt("Videos/red.mp4"))) &&
-                std::filesystem::exists(PictureStrip::file(dataPath("thumbnails"),
-                                                           videoAt("Videos/Trips/testsrc.mkv"))),
-            20000);
+        // Both end with one answer. Waiting only for the files left it for index() below, which
+        // then returned too early, and the next test got the answer meant for index().
+        QTRY_VERIFY_WITH_TIMEOUT(isIdle(received), 20000);
+        for (const char* rel : {"Videos/red.mp4", "Videos/Trips/testsrc.mkv"})
+        {
+            QVERIFY(
+                std::filesystem::exists(PictureStrip::file(dataPath("thumbnails"), videoAt(rel))));
+        }
         index();
     }
 
@@ -308,7 +315,8 @@ private slots:
         QTest::qWait(1500);
         for (const QCborMap& message : std::as_const(messages_))
         {
-            QVERIFY(message[QStringLiteral("type")].toString() == u"changed"); // the watcher
+            QVERIFY2(message[QStringLiteral("type")].toString() == u"changed", // the watcher
+                     qPrintable(QCborValue(message).toDiagnosticNotation()));
         }
 
         // In the middle of the first strip.
