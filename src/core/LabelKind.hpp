@@ -4,7 +4,7 @@
 namespace fezbeky
 {
 
-// The QML screens use these numbers.
+// QML gets the same values from LabelKindForQml.
 enum class LabelKind
 {
     Tag = 0,

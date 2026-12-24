@@ -2,6 +2,7 @@
 #include "FakeTrash.hpp"
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
+#include "ui/LabelKindForQml.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/VideoTrash.hpp"
 
@@ -91,9 +92,7 @@ private slots:
     {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
         qmlRegisterSingletonType(qml("Theme.qml"), "Fezbeky", 1, 0, "Theme");
-        qmlRegisterType(qml("Tile.qml"), "Fezbeky", 1, 0, "Tile");
-        qmlRegisterType(qml("Sidebar.qml"), "Fezbeky", 1, 0, "Sidebar");
-        qmlRegisterType(qml("LabelEditor.qml"), "Fezbeky", 1, 0, "LabelEditor");
+        qmlRegisterUncreatableType<LabelKindForQml>("Fezbeky", 1, 0, "LabelKind", {});
         qmlRegisterUncreatableType<LibraryModel>("Fezbeky", 1, 0, "LibraryModel", {});
         qmlRegisterUncreatableType<LibraryService>("Fezbeky", 1, 0, "LibraryService", {});
         qmlRegisterUncreatableType<AppSettings>("Fezbeky", 1, 0, "AppSettings", {});

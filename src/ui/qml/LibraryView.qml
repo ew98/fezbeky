@@ -260,9 +260,9 @@ Item {
                         if (view.model.currentId > 0)
                             view.playRequested(view.model.currentId)
                     } else if (event.key === Qt.Key_T && !ctrl) {
-                        view.editLabels(0)
+                        view.editLabels(LabelKind.Tag)
                     } else if (event.key === Qt.Key_C && !ctrl) {
-                        view.editLabels(1)
+                        view.editLabels(LabelKind.Category)
                     } else if (event.key === Qt.Key_Delete && view.canTrash) {
                         view.trashChosen()
                     } else if (event.key === Qt.Key_A && ctrl) {
@@ -378,11 +378,11 @@ Item {
         }
         MenuItem {
             text: qsTr("Tags…  (T)")
-            onTriggered: view.editLabels(0)
+            onTriggered: view.editLabels(LabelKind.Tag)
         }
         MenuItem {
             text: qsTr("Categories…  (C)")
-            onTriggered: view.editLabels(1)
+            onTriggered: view.editLabels(LabelKind.Category)
         }
         MenuItem {
             objectName: "trashItem"

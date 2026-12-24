@@ -10,8 +10,7 @@ Dialog {
     required property LibraryService library
     required property LibraryModel model
 
-    // 0 tags, 1 categories
-    property int kind: 0
+    property int kind: LabelKind.Tag
     property var targets: []
     property var choices: []
 
@@ -20,7 +19,7 @@ Dialog {
     width: Math.min(parent.width - 80, 420)
     height: Math.min(parent.height - 80, 520)
     modal: true
-    title: (kind === 0 ? qsTr("Tags") : qsTr("Categories")) + " — " +
+    title: (kind === LabelKind.Tag ? qsTr("Tags") : qsTr("Categories")) + " — " +
            (targets.length === 1 ? editor.model.titleOf(targets[0]) : qsTr("%1 videos").arg(targets.length))
     standardButtons: Dialog.Close
 
@@ -55,7 +54,7 @@ Dialog {
             TextField {
                 id: newName
                 Layout.fillWidth: true
-                placeholderText: editor.kind === 0 ? qsTr("New tag, e.g. beach") : qsTr("New category, e.g. Travel")
+                placeholderText: editor.kind === LabelKind.Tag ? qsTr("New tag, e.g. beach") : qsTr("New category, e.g. Travel")
                 onAccepted: add()
                 function add() {
                     if (text.trim() === "")
@@ -126,7 +125,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.dim
-            text: editor.kind === 0 ? qsTr("No tags yet. Type one above and press Enter.")
+            text: editor.kind === LabelKind.Tag ? qsTr("No tags yet. Type one above and press Enter.")
                                     : qsTr("No categories yet. Type one above and press Enter.")
         }
     }

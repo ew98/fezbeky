@@ -138,7 +138,7 @@ Rectangle {
             }
 
             Repeater {
-                model: sidebar.library.labels.filter(label => label.kind === 1)
+                model: sidebar.library.labels.filter(label => label.kind === LabelKind.Category)
 
                 Entry {
                     required property var modelData
@@ -152,7 +152,7 @@ Rectangle {
             }
 
             Label {
-                visible: !sidebar.library.labels.some(label => label.kind === 1)
+                visible: !sidebar.library.labels.some(label => label.kind === LabelKind.Category)
                 leftPadding: 16
                 width: parent.width
                 wrapMode: Text.Wrap
@@ -166,7 +166,7 @@ Rectangle {
             }
 
             Repeater {
-                model: sidebar.library.labels.filter(label => label.kind === 0)
+                model: sidebar.library.labels.filter(label => label.kind === LabelKind.Tag)
 
                 Entry {
                     required property var modelData
@@ -179,7 +179,7 @@ Rectangle {
             }
 
             Label {
-                visible: !sidebar.library.labels.some(label => label.kind === 0)
+                visible: !sidebar.library.labels.some(label => label.kind === LabelKind.Tag)
                 leftPadding: 16
                 width: parent.width
                 wrapMode: Text.Wrap

@@ -42,7 +42,8 @@ target_sources(TestPlayerController PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/Player
 target_compile_definitions(TestPlayerController PRIVATE PLAYER_PROGRAM="$<TARGET_FILE:fezbeky-player>")
 add_dependencies(TestPlayerController fezbeky-player)
 fezbeky_test(TestLibraryService fezbeky_catalog Qt6::Quick Qt6::QuickControls2 WebP::webp)
-target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
+target_sources(TestLibraryService PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp" "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/LabelKindForQml.hpp")
 target_compile_definitions(TestLibraryService PRIVATE WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>"
                            QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 add_dependencies(TestLibraryService fezbeky-worker)
@@ -51,10 +52,11 @@ target_compile_definitions(TestBackup PRIVATE FEZBEKY_PROGRAM="$<TARGET_FILE:fez
 add_dependencies(TestBackup fezbeky)
 fezbeky_test(TestLibraryView fezbeky_catalog Qt6::Quick Qt6::QuickControls2 WebP::webp)
 target_sources(TestLibraryView PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
-               "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp")
+               "${PROJECT_SOURCE_DIR}/src/ui/PosterProvider.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LabelKindForQml.hpp")
 target_compile_definitions(TestLibraryView PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml")
 fezbeky_test(TestVideoTrash fezbeky_catalog fezbeky_trash Qt6::Quick Qt6::QuickControls2 WebP::webp)
-target_sources(TestVideoTrash PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/VideoTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp")
+target_sources(TestVideoTrash PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/VideoTrash.cpp" "${PROJECT_SOURCE_DIR}/src/ui/LibraryModel.cpp"
+               "${PROJECT_SOURCE_DIR}/src/ui/LabelKindForQml.hpp")
 target_compile_definitions(TestVideoTrash PRIVATE QML_FOLDER="${PROJECT_SOURCE_DIR}/src/ui/qml"
                            WORKER_PROGRAM="$<TARGET_FILE:fezbeky-worker>")
 add_dependencies(TestVideoTrash fezbeky-worker)
