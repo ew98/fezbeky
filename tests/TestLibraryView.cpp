@@ -11,6 +11,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -455,6 +456,46 @@ private slots:
             QTest::qWait(200);
             QCOMPARE(badgeMismatch(*snapshot), QString());
         }
+    }
+
+    // The toolbar and the grid pass the keyboard to each other.
+    void theToolbarWorksWithTheGrid()
+    {
+        QQuickItem* root = view_->rootObject();
+        grid_->forceActiveFocus();
+        QTest::keyClick(view_.get(), Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(!grid_->hasActiveFocus());
+        for (const char key : {'p', 'i', 'c', 't', 'u', 'r', 'e', ' ', '7'})
+        {
+            QTest::keyClick(view_.get(), key);
+        }
+        QTRY_COMPARE(model_->videoCount(), 11); // 7 and 70 to 79
+        QTest::keyClick(view_.get(), Qt::Key_Down);
+        QVERIFY(grid_->hasActiveFocus());
+        QCOMPARE(model_->videoCount(), 11);
+        QTest::keyClick(view_.get(), Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(view_.get(), Qt::Key_Escape);
+        QVERIFY(grid_->hasActiveFocus());
+        QTRY_COMPARE(model_->videoCount(), 80);
+
+        // The button for work elsewhere is there only while there is some.
+        QVERIFY(!shown(root, u"activity"));
+        root->setProperty("activity", QStringLiteral("Finding duplicates: 5%"));
+        QTRY_VERIFY(shown(root, u"activity"));
+        QSignalSpy duplicates(root, SIGNAL(duplicatesRequested()));
+        QSignalSpy settings(root, SIGNAL(settingsRequested()));
+        for (const char* name : {"activity", "settingsButton"})
+        {
+            QTRY_VERIFY(shown(root, QString::fromLatin1(name)));
+            QQuickItem* button = shown(root, QString::fromLatin1(name));
+            QTest::qWait(50); // for its place in the row
+            QTest::mouseClick(
+                view_.get(), Qt::LeftButton, {},
+                button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        }
+        QCOMPARE(duplicates.count(), 1);
+        QCOMPARE(settings.count(), 1);
+        QVERIFY(grid_->hasActiveFocus());
     }
 
     // Right-clicking a tile that isn't selected selects it and opens the menu.

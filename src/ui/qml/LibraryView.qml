@@ -55,129 +55,16 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        ToolBar {
+        LibraryToolBar {
+            id: toolBar
             Layout.fillWidth: true
-            background: Rectangle {
-                color: Theme.panel
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.gap
-                anchors.rightMargin: 4
-                spacing: Theme.gap
-
-                Label {
-                    text: Application.displayName
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-
-                TextField {
-                    id: search
-                    // In a narrow window this, the slider and the status give way to the buttons.
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 260
-                    Layout.minimumWidth: 110
-                    Layout.maximumWidth: 260
-                    placeholderText: qsTr("Filter by name or folder")
-                    onTextChanged: view.model.search = text
-                    Keys.onEscapePressed: {
-                        text = ""
-                        grid.forceActiveFocus()
-                    }
-                    Keys.onDownPressed: grid.forceActiveFocus()
-                }
-
-                Label {
-                    visible: view.width >= 1000
-                    text: qsTr("Group by")
-                    color: Theme.dim
-                }
-
-                ComboBox {
-                    id: groupBox
-                    textRole: "text"
-                    valueRole: "value"
-                    model: [
-                        { value: "none", text: qsTr("None") },
-                        { value: "category", text: qsTr("Category") },
-                        { value: "tag", text: qsTr("Tag") },
-                        { value: "folder", text: qsTr("Folder") }
-                    ]
-                    Component.onCompleted: currentIndex = Math.max(0, indexOfValue(view.settings.groupBy))
-                    onActivated: {
-                        view.settings.groupBy = currentValue
-                        view.model.groupBy = currentValue
-                        grid.forceActiveFocus()
-                    }
-                    Accessible.name: qsTr("Group by")
-                    focusPolicy: Qt.NoFocus
-                }
-
-                Label {
-                    visible: view.width >= 1000
-                    text: qsTr("Size")
-                    color: Theme.dim
-                }
-
-                Slider {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 120
-                    Layout.minimumWidth: 70
-                    Layout.maximumWidth: 120
-                    from: 140
-                    to: 420
-                    stepSize: 20
-                    value: view.settings.tileWidth
-                    onMoved: view.settings.tileWidth = value
-                    focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("Thumbnail size")
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                ToolButton {
-                    objectName: "activity"
-                    visible: view.activity !== ""
-                    focusPolicy: Qt.NoFocus
-                    text: view.activity
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Open Duplicates")
-                    onClicked: view.duplicatesRequested()
-                }
-
-                BusyIndicator {
-                    Layout.preferredWidth: 24
-                    Layout.preferredHeight: 24
-                    running: view.library.busy
-                    visible: running
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.maximumWidth: implicitWidth
-                    elide: Text.ElideRight
-                    text: view.model.videoCount === view.model.totalCount
-                          ? view.library.status
-                          : qsTr("%1 of %2").arg(view.model.videoCount).arg(view.model.totalCount)
-                    color: Theme.dim
-                }
-
-                ToolButton {
-                    icon.source: "icons/settings.svg"
-                    icon.width: 22
-                    icon.height: 22
-                    Accessible.name: qsTr("Settings")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Settings")
-                    onClicked: view.settingsRequested()
-                    focusPolicy: Qt.NoFocus
-                }
-            }
+            library: view.library
+            model: view.model
+            settings: view.settings
+            activity: view.activity
+            onDone: grid.forceActiveFocus()
+            onDuplicatesRequested: view.duplicatesRequested()
+            onSettingsRequested: view.settingsRequested()
         }
 
         RowLayout {
@@ -268,7 +155,7 @@ Item {
                     } else if (event.key === Qt.Key_A && ctrl) {
                         view.model.selectAll()
                     } else if (event.key === Qt.Key_F && ctrl) {
-                        search.forceActiveFocus()
+                        toolBar.startSearch()
                     } else if (event.key === Qt.Key_Escape) {
                         view.model.clearSelection()
                     } else {
