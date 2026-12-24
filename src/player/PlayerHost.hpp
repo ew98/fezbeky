@@ -70,7 +70,17 @@ private:
     // The graphics card began to decode this file and then failed.
     void decodeOnProcessor();
     static bool allowed(const std::vector<QByteArray>& words);
+    // Handles everything mpv has to tell.
     void drainEvents();
+    void fileLoaded();
+    void seekingChanged(bool seeking);
+    void fileEnded(const mpv_event_end_file& end);
+    void logged(const mpv_event_log_message& message);
+    void propertyChanged(const mpv_event_property& property);
+    void numberChanged(QLatin1StringView name, double value);
+    void flagChanged(QLatin1StringView name, bool on);
+    // The video's width or height.
+    void videoSizeChanged(QLatin1StringView name, std::int64_t value);
     void renderIfReady();
     void send(const PlayerProtocol::ToWindow& message, MessageChannel::Fds fds = {});
 

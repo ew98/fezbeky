@@ -17,6 +17,8 @@
 namespace fezbeky
 {
 
+using namespace Qt::StringLiterals;
+
 // On the graphics card if it can, with the methods mpv trusts.
 static constexpr const char* kDecoding = "auto-safe";
 
@@ -505,105 +507,136 @@ void PlayerHost::drainEvents()
             QCoreApplication::quit();
             return;
         case MPV_EVENT_FILE_LOADED:
-            stats_ = {};
-            drawn_ = false;
-            switched_ = false;
-            updateStats();
-            send(PlayerProtocol::Loaded{});
+            fileLoaded();
             break;
         case MPV_EVENT_SEEK:
+            seekingChanged(true);
+            break;
         case MPV_EVENT_PLAYBACK_RESTART:
-            seeking_ = event->event_id == MPV_EVENT_SEEK;
-            stats_.disturb(clock_.nsecsElapsed());
-            updateStats();
+            seekingChanged(false);
             break;
         case MPV_EVENT_END_FILE:
-        {
-            const auto* end = static_cast<mpv_event_end_file*>(event->data);
-            if (end->reason == MPV_END_FILE_REASON_ERROR)
-            {
-                send(PlayerProtocol::Failed{QString::fromUtf8(mpv_error_string(end->error))});
-            }
+            fileEnded(*static_cast<const mpv_event_end_file*>(event->data));
             break;
-        }
         case MPV_EVENT_LOG_MESSAGE:
-        {
-            const auto* log = static_cast<mpv_event_log_message*>(event->data);
-            qWarning().noquote() << "mpv" << log->prefix << QByteArray(log->text).trimmed();
-            if (std::strstr(log->text, "Failed setup for format"))
-            {
-                decodingTimer_.start(); // after the last of several, when mpv has chosen
-            }
-            else if (std::strstr(log->text, "Attempting next decoding method after failure"))
-            {
-                decodeOnProcessor();
-            }
+            logged(*static_cast<const mpv_event_log_message*>(event->data));
             break;
-        }
         case MPV_EVENT_PROPERTY_CHANGE:
-        {
-            const auto* property = static_cast<mpv_event_property*>(event->data);
-            QCborValue value;
-            if (property->format == MPV_FORMAT_DOUBLE)
-            {
-                const double number = *static_cast<double*>(property->data);
-                if (qstrcmp(property->name, "container-fps") == 0)
-                {
-                    videoRate_ = number;
-                    break; // only used here
-                }
-                if (qstrcmp(property->name, "speed") == 0)
-                {
-                    speed_ = number;
-                    updateStats();
-                }
-                value = number;
-            }
-            else if (property->format == MPV_FORMAT_FLAG)
-            {
-                const bool on = *static_cast<int*>(property->data) != 0;
-                if (qstrcmp(property->name, "pause") == 0)
-                {
-                    paused_ = on;
-                    updateStats();
-                }
-                else if (qstrcmp(property->name, "eof-reached") == 0)
-                {
-                    // A video without sound seems to have ended while its picture is off.
-                    if (on && (switching_ || !reachedEnd()))
-                    {
-                        break;
-                    }
-                    ended_ = on;
-                    updateStats();
-                }
-                value = on;
-            }
-            else if (property->format == MPV_FORMAT_INT64)
-            {
-                const auto number = static_cast<int>(*static_cast<std::int64_t*>(property->data));
-                if (qstrcmp(property->name, "video-params/dw") == 0)
-                {
-                    video_.setWidth(number);
-                }
-                else
-                {
-                    video_.setHeight(number);
-                }
-                applySize();
-                break; // only used here
-            }
-            else if (property->format == MPV_FORMAT_STRING)
-            {
-                value = QString::fromUtf8(*static_cast<char**>(property->data));
-            }
-            send(PlayerProtocol::PropertyChanged{QString::fromUtf8(property->name), value});
+            propertyChanged(*static_cast<const mpv_event_property*>(event->data));
             break;
-        }
         default:
             break;
         }
     }
+}
+
+void PlayerHost::fileLoaded()
+{
+    stats_ = {};
+    drawn_ = false;
+    switched_ = false;
+    updateStats();
+    send(PlayerProtocol::Loaded{});
+}
+
+void PlayerHost::seekingChanged(bool seeking)
+{
+    seeking_ = seeking;
+    stats_.disturb(clock_.nsecsElapsed());
+    updateStats();
+}
+
+void PlayerHost::fileEnded(const mpv_event_end_file& end)
+{
+    if (end.reason == MPV_END_FILE_REASON_ERROR)
+    {
+        send(PlayerProtocol::Failed{QString::fromUtf8(mpv_error_string(end.error))});
+    }
+}
+
+void PlayerHost::logged(const mpv_event_log_message& message)
+{
+    qWarning().noquote() << "mpv" << message.prefix << QByteArray(message.text).trimmed();
+    if (std::strstr(message.text, "Failed setup for format"))
+    {
+        decodingTimer_.start(); // after the last of several, when mpv has chosen
+    }
+    else if (std::strstr(message.text, "Attempting next decoding method after failure"))
+    {
+        decodeOnProcessor();
+    }
+}
+
+void PlayerHost::propertyChanged(const mpv_event_property& property)
+{
+    const QLatin1StringView name(property.name);
+    switch (property.format)
+    {
+    case MPV_FORMAT_DOUBLE:
+        numberChanged(name, *static_cast<const double*>(property.data));
+        break;
+    case MPV_FORMAT_FLAG:
+        flagChanged(name, *static_cast<const int*>(property.data) != 0);
+        break;
+    case MPV_FORMAT_INT64:
+        videoSizeChanged(name, *static_cast<const std::int64_t*>(property.data));
+        break;
+    case MPV_FORMAT_STRING:
+        send(PlayerProtocol::PropertyChanged{
+            name, QString::fromUtf8(*static_cast<char* const*>(property.data))});
+        break;
+    default: // it has no value now
+        send(PlayerProtocol::PropertyChanged{name, {}});
+        break;
+    }
+}
+
+void PlayerHost::numberChanged(QLatin1StringView name, double value)
+{
+    if (name == "container-fps"_L1)
+    {
+        videoRate_ = value;
+        return; // only used here
+    }
+    if (name == "speed"_L1)
+    {
+        speed_ = value;
+        updateStats();
+    }
+    send(PlayerProtocol::PropertyChanged{name, value});
+}
+
+void PlayerHost::flagChanged(QLatin1StringView name, bool on)
+{
+    if (name == "pause"_L1)
+    {
+        paused_ = on;
+        updateStats();
+    }
+    else if (name == "eof-reached"_L1)
+    {
+        // A video without sound seems to have ended while its picture is off.
+        if (on && (switching_ || !reachedEnd()))
+        {
+            return;
+        }
+        ended_ = on;
+        updateStats();
+    }
+    send(PlayerProtocol::PropertyChanged{name, on});
+}
+
+void PlayerHost::videoSizeChanged(QLatin1StringView name, std::int64_t value)
+{
+    if (name == "video-params/dw"_L1)
+    {
+        video_.setWidth(static_cast<int>(value));
+    }
+    else
+    {
+        video_.setHeight(static_cast<int>(value));
+    }
+    applySize();
 }
 
 } // namespace fezbeky
