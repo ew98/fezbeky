@@ -29,7 +29,8 @@ public:
         Unplayable, // mpv reported an error
         Crashed,
         Hung,
-        CannotStart
+        CannotStart,
+        NoPictures // the video may be fine, but its pictures can't reach the window
     };
     Q_ENUM(Failure)
 
@@ -44,7 +45,7 @@ public:
     void setProperty(const QString& name, const QString& value);
     void releaseBuffer(int generation, int index);
     // The window can't open this set of buffers. If they are on the graphics card, new ones in
-    // shared memory follow. reason: for the log.
+    // shared memory follow; otherwise nothing is left to try. reason: for the log.
     void rejectBuffers(int generation, const QString& reason);
     void stop();
 
@@ -73,6 +74,7 @@ private:
     void handle(const PlayerProtocol::FrameReady& message);
     void handle(const PlayerProtocol::Loaded& message);
     void handle(const PlayerProtocol::Failed& message);
+    void handle(const PlayerProtocol::NoPictures& message);
     void handle(const PlayerProtocol::PropertyChanged& message);
     void fail(Failure failure, const QString& detail);
     void checkAlive();

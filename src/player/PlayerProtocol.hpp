@@ -119,6 +119,13 @@ public:
         QString error;
         bool operator==(const Failed&) const = default;
     };
+    // Neither the graphics card nor shared memory can bring pictures to the window. That says
+    // nothing about the video. reason: for the log.
+    struct NoPictures
+    {
+        QString reason;
+        bool operator==(const NoPictures&) const = default;
+    };
     struct PropertyChanged
     {
         QString name;
@@ -129,7 +136,7 @@ public:
     using ToPlayer = std::variant<Start, Load, Resize, Command, SetProperty, ReleaseBuffer,
                                   BufferUnusable, Ping>;
     using ToWindow = std::variant<Hello, Pong, RendererChosen, BufferAdded, FrameReady, Loaded,
-                                  Failed, PropertyChanged>;
+                                  Failed, NoPictures, PropertyChanged>;
 
     static QCborMap encode(const ToPlayer& message);
     static QCborMap encode(const ToWindow& message);

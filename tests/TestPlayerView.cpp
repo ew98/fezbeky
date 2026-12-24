@@ -183,6 +183,69 @@ private slots:
         QCOMPARE(window.grabWindow().pixelColor(160, 90), QColor(shown ? Qt::white : Qt::black));
     }
 
+    void withoutPicturesTheFileIsNotBlamed_data()
+    {
+        QTest::addColumn<bool>("refused");
+        QTest::newRow("the player gets no memory") << false;
+        QTest::newRow("the window refuses the memory") << true;
+    }
+
+    // Found on 2026-12-24: without memory for pictures the app called the file damaged, and when
+    // the window refused the memory, the sound played on with a black picture and no message.
+    void withoutPicturesTheFileIsNotBlamed()
+    {
+        QFETCH(const bool, refused);
+        const QString clip = dir_.filePath(QStringLiteral("fine.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              QStringLiteral("-y -v error -f lavfi -i testsrc=size=160x90:rate=25:"
+                                             "duration=20 -c:v libx264 -pix_fmt yuv420p")
+                                      .split(u' ')
+                                  << clip),
+            0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        if (!refused)
+        {
+            qputenv("FEZBEKY_MEMORY_FAILS", "1");
+        }
+        const auto restoreMemory = qScopeGuard(
+            []
+            {
+                qunsetenv("FEZBEKY_MEMORY_FAILS");
+            });
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        auto* supervisor = player.property("player").value<PlayerSupervisor*>();
+        QVERIFY(supervisor);
+        // The window sees a buffer without its memory, but only the first time.
+        QMetaObject::Connection connection;
+        if (refused)
+        {
+            connection = connect(supervisor, &PlayerSupervisor::bufferAdded, this,
+                                 [](const std::shared_ptr<VideoBuffer>& buffer)
+                                 {
+                                     buffer->fds.clear();
+                                 });
+        }
+        QSignalSpy failed(supervisor, &PlayerSupervisor::failed);
+        QQuickView view;
+        show(view, player);
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!player.problem().isEmpty(), 10000);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed[0][0].value<PlayerSupervisor::Failure>(),
+                 PlayerSupervisor::Failure::NoPictures);
+        QVERIFY2(player.problem().contains(QStringLiteral("system resources")),
+                 qPrintable(player.problem()));
+
+        // Try again plays it once there is memory.
+        disconnect(connection);
+        qunsetenv("FEZBEKY_MEMORY_FAILS");
+        player.retry();
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+        QVERIFY(player.problem().isEmpty());
+    }
+
     void speedIsChosenFromAList()
     {
         const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));

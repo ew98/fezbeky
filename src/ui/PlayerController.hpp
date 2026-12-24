@@ -123,6 +123,7 @@ signals:
     void stopped(std::int64_t videoId, double positionSeconds, double durationSeconds);
 
 private:
+    static QString problemText(PlayerSupervisor::Failure failure);
     void setProblem(const QString& problem);
     void start();
     void sendSeek(double target, bool exact);

@@ -60,6 +60,7 @@ private slots:
             PlayerProtocol::FrameReady{7, 2},
             PlayerProtocol::Loaded{},
             PlayerProtocol::Failed{QStringLiteral("damaged")},
+            PlayerProtocol::NoPictures{QStringLiteral("no memory")},
             PlayerProtocol::PropertyChanged{QStringLiteral("time-pos"), 1.5},
         };
         std::set<std::size_t> kinds;

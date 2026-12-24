@@ -58,10 +58,7 @@ PlayerController::PlayerController(QString playerProgram, AppSettings* settings,
                 loaded_ = false;
                 ended_ = false;
                 emit stateChanged();
-                setProblem(
-                    failure == PlayerSupervisor::Failure::CannotStart
-                        ? tr("The video player could not be started. Try reinstalling the app.")
-                        : tr("This video can't be played; the file may be damaged."));
+                setProblem(problemText(failure));
             });
     connect(&supervisor_, &PlayerSupervisor::rendererChosen, this,
             [](bool gpu, const QString& reason)
@@ -570,6 +567,24 @@ void PlayerController::jumpPicture(int direction)
     // Like a music player's back button: first to the start of this one, then to the one before.
     const auto here = std::lower_bound(stripTimes_.cbegin(), stripTimes_.cend(), from - 1.5);
     sendSeek(here == stripTimes_.cbegin() ? 0.0 : *std::prev(here), true);
+}
+
+QString PlayerController::problemText(PlayerSupervisor::Failure failure)
+{
+    switch (failure)
+    {
+    case PlayerSupervisor::Failure::CannotStart:
+        return tr("The video player could not be started. Try reinstalling the app.");
+    case PlayerSupervisor::Failure::NoPictures:
+        // This was once reported as a damaged file, for which someone might delete a good video.
+        return tr("The picture can't be shown, possibly due to system resources rather than a "
+                  "damaged file.");
+    case PlayerSupervisor::Failure::Unplayable:
+    case PlayerSupervisor::Failure::Crashed:
+    case PlayerSupervisor::Failure::Hung:
+        break;
+    }
+    return tr("This video can't be played; the file may be damaged.");
 }
 
 void PlayerController::setProblem(const QString& problem)

@@ -39,14 +39,28 @@ void VideoOutput::start(const std::string& renderNode)
         }
     }
     gpu_ = renderer_ != nullptr;
-    if (!gpu_)
+    if (!gpu_ && !useSharedMemory())
     {
-        renderer_ = FrameRenderer::createShared(mpv_);
+        return;
     }
     watchRenderer();
     send_(PlayerProtocol::RendererChosen{gpu_, false, reason}, {});
     size_ = QSize();
     applySize();
+}
+
+bool VideoOutput::useSharedMemory()
+{
+    try
+    {
+        renderer_ = FrameRenderer::createShared(mpv_);
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        send_(PlayerProtocol::NoPictures{QString::fromLocal8Bit(error.what())}, {});
+        return false;
+    }
 }
 
 void VideoOutput::watchRenderer()
@@ -92,8 +106,11 @@ void VideoOutput::switchToProcessor(const QString& reason)
     const char* off[] = {"set", "vid", "no", nullptr};
     mpv_command_async(mpv_, 0, off);
     renderer_.reset();
-    renderer_ = FrameRenderer::createShared(mpv_);
     gpu_ = false;
+    if (!useSharedMemory())
+    {
+        return;
+    }
     switching_ = true;
     switched_ = true;
     stats_ = {};
@@ -153,13 +170,20 @@ void VideoOutput::applySize()
         {
             throw std::runtime_error("the graphics card fails for a test");
         }
+        if (!gpu_ && noMemory_)
+        {
+            throw std::runtime_error("shared memory fails for a test");
+        }
         buffers = renderer_->resize(size);
     }
     catch (const std::exception& error)
     {
         if (!gpu_)
         {
-            throw; // nothing left to try
+            // Nothing is left to try. The window stops this process then; quitting without a word
+            // looked like a damaged video.
+            send_(PlayerProtocol::NoPictures{QString::fromLocal8Bit(error.what())}, {});
+            return;
         }
         switchToProcessor(QString::fromLocal8Bit(error.what())); // which comes back here
         return;
@@ -191,9 +215,17 @@ void VideoOutput::release(int generation, int index)
 
 void VideoOutput::reject(int generation, const QString& reason)
 {
-    if (generation == generation_)
+    if (generation != generation_)
+    {
+        return;
+    }
+    if (gpu_)
     {
         switchToProcessor(reason);
+    }
+    else
+    {
+        send_(PlayerProtocol::NoPictures{reason}, {});
     }
 }
 

@@ -195,6 +195,11 @@ void PlayerSupervisor::handle(const PlayerProtocol::Failed& message)
     emit failed(Failure::Unplayable, message.error);
 }
 
+void PlayerSupervisor::handle(const PlayerProtocol::NoPictures& message)
+{
+    fail(Failure::NoPictures, message.reason); // or the sound would play on without a picture
+}
+
 void PlayerSupervisor::handle(const PlayerProtocol::PropertyChanged& message)
 {
     emit propertyChanged(message.name, message.value.toVariant());

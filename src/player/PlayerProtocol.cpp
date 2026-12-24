@@ -302,6 +302,20 @@ template <> struct Format<PlayerProtocol::Failed>
     }
 };
 
+template <> struct Format<PlayerProtocol::NoPictures>
+{
+    static constexpr Name kKind{"no-pictures"};
+
+    static void write(QCborMap& map, const PlayerProtocol::NoPictures& message)
+    {
+        map[kReason] = message.reason;
+    }
+    static PlayerProtocol::NoPictures read(const QCborMap& map)
+    {
+        return {map[kReason].toString()};
+    }
+};
+
 template <> struct Format<PlayerProtocol::PropertyChanged>
 {
     static constexpr Name kKind{"property"};

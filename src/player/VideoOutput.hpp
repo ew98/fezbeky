@@ -44,7 +44,8 @@ public:
     void setVideoRate(double framesPerSecond);
     // The window no longer shows this buffer.
     void release(int generation, int index);
-    // The window can't open these buffers. reason: for the log.
+    // The window can't open these buffers. If they are in shared memory, nothing is left to try.
+    // reason: for the log.
     void reject(int generation, const QString& reason);
 
     // A file will be opened now.
@@ -71,6 +72,8 @@ private:
     // The graphics card can't do it, so the processor prepares the pictures from now on. reason:
     // for the log.
     void switchToProcessor(const QString& reason);
+    // Makes renderer_ one that draws into shared memory. False if that fails too.
+    bool useSharedMemory();
     // The size frames are drawn at: the video's own size, or the window's if that is smaller.
     // The UI stretches the frame to the window on the graphics card, so fullscreen costs no more
     // than a small window.
@@ -108,6 +111,8 @@ private:
     const int slowCardMs_ = qEnvironmentVariableIntValue("FEZBEKY_SLOW_CARD_MS");
     // For tests: which set of buffers the graphics card seems unable to share, counted from 1.
     const int failingBuffers_ = qEnvironmentVariableIntValue("FEZBEKY_CARD_FAILS_AT");
+    // For tests: there seems to be no shared memory.
+    const bool noMemory_ = qEnvironmentVariableIsSet("FEZBEKY_MEMORY_FAILS");
     int bufferSets_ = 0;
 };
 
