@@ -115,6 +115,12 @@ The estimate is scaled to your number of processor threads. Once you have built 
 
 If the first build is interrupted, run the same command again. Finished libraries are kept.
 
+### Where the time goes
+
+Each build ends with a report: when each phase began and how long it took, and the slowest libraries, compile steps and tests. The last 10 reports are kept in `build/profile/`. If a build fails, the start times of its phases stay there in a `.phases` file until the next build.
+
+The phases inside CMake are marked with `fezbeky_begin_phase` from `cmake/BuildPhases.cmake`, and those in the scripts with `begin_phase` from `tools/phases.sh`. Without `build.sh`, CMake still shows its own phases with the time, but there is no report.
+
 ### Disk space
 
 The first build needs a lot of room while it compiles Qt. Afterwards the project folder takes up about 1.5 GB: the finished libraries, the source code of some of them, and the compiled app.
@@ -210,7 +216,7 @@ tests/              one program per area, run by ctest
 packaging/
   flatpak/, linux/  the Flatpak manifest, menu entry and icon
   vcpkg/            our own library recipes and build settings
-tools/              setup, Flatpak build, cleaning up, licence and source checks
+tools/              setup, Flatpak build, cleaning up, build times, licence and source checks
 ```
 
 Not in Git, and recreated by the build: `.deps/` (libraries), `build/` (compiled files) and `dist/` (the finished package).

@@ -6,14 +6,18 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$root/build/flatpak"
 triplet=x64-linux-fezbeky
 libs="$root/.deps/installed/$triplet"
+source "$root/tools/phases.sh"
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
 
+begin_phase "Flatpak: check that everything is built"
 "$root/tools/bootstrap.sh"
 cd "$root"
 cmake --preset release -B "$build" -DCMAKE_INSTALL_PREFIX=/app -DBUILD_TESTING=OFF
+begin_phase "Flatpak: compile what is missing, check licences"
 cmake --build "$build"
 python3 tools/check_licences.py "$libs"
 
+begin_phase "Flatpak: put the files together"
 # Assemble /app: our files plus the replaceable shared libraries.
 rm -rf "$build/stage"
 DESTDIR="$build/staging" cmake --install "$build" --strip
@@ -36,10 +40,12 @@ cp "$build/stage/bin/qt.conf" "$build/stage/libexec/fezbeky/qt.conf"
 sed -i 's|Prefix=..|Prefix=../..|' "$build/stage/libexec/fezbeky/qt.conf"
 
 app_id="$(basename "$build"/*.metainfo.xml .metainfo.xml)"
+begin_phase "Flatpak: package"
 flatpak remote-add --user --if-not-exists flathub "$flathub"
 flatpak-builder --user --force-clean --install-deps-from=flathub --state-dir="$build/state" \
     --repo="$build/repo" "$build/app" "$build/$app_id.yml"
 mkdir -p "$root/dist"
+begin_phase "Flatpak: compress into one file"
 flatpak build-bundle --runtime-repo="$flathub" "$build/repo" "$root/dist/fezbeky.flatpak" "$app_id"
 cd "$root/dist" && sha256sum fezbeky.flatpak > fezbeky.flatpak.sha256
 ls -l "$root/dist"

@@ -3,6 +3,7 @@
 # Builds Fezbeky, and says how long that should take before it starts. Run ./build.sh --help.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+source tools/phases.sh
 
 triplet=x64-linux-fezbeky
 info=.deps/installed/vcpkg/info
@@ -267,6 +268,11 @@ exec 9> .deps/build-lock
 flock -n 9 || { echo "Another build is running in this folder." >&2; exit 1; }
 
 began=$SECONDS
+# When each phase began is noted here; tools/build_profile.py makes the report.
+mkdir -p build/profile
+rm -f build/profile/*.phases*
+export FEZBEKY_PHASES="$PWD/build/profile/$(date +%Y%m%d-%H%M%S)-$target.phases"
+begin_phase "Clean up and set up vcpkg"
 tools/tidy.py before
 tools/bootstrap.sh
 options=()
@@ -280,6 +286,8 @@ if [ $kind = first ]
 then
     steps=$(ninja -C "build/$preset" -n | sed -n 's|^\[[0-9]*/\([0-9]*\)\].*|\1|p' | tail -1)
 fi
+[ ! -f "build/$preset/.ninja_log" ] || cp "build/$preset/.ninja_log" "$FEZBEKY_PHASES.ninja"
+begin_phase "Compile and link"
 cmake --build "build/$preset"
 if [ $kind = first ]
 then
@@ -287,8 +295,16 @@ then
     record "$preset-steps" "${steps:-100}"
 fi
 [ "$target" != flatpak ] || tools/build-flatpak.sh
-[ "$target" != test ] || ctest --test-dir build/dev --output-on-failure -j "$(((threads + 1) / 2))"
+if [ "$target" = test ]
+then
+    begin_phase "Tests"
+    ctest --test-dir build/dev --output-on-failure -j "$(((threads + 1) / 2))" --output-junit "$FEZBEKY_PHASES.tests.xml"
+fi
+begin_phase "Clean up"
 tools/tidy.py after
+begin_phase "End"
+tools/build_profile.py "$FEZBEKY_PHASES" "build/$preset"
+rm -f "$FEZBEKY_PHASES"*
 
 echo
 echo "Done in $(duration $((SECONDS - began))) (libraries and setup: $(duration $library_time))."
