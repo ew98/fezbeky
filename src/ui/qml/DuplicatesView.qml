@@ -117,7 +117,10 @@ Rectangle {
                     snapMode: Slider.SnapAlways
                     enabled: view.finder.state !== DuplicateFinder.Moving
                     value: view.finder.alike
-                    onMoved: view.finder.alike = value
+                    onMoved: {
+                        view.finder.alike = value
+                        list.positionViewAtBeginning()
+                    }
                     Accessible.name: qsTr("How alike videos must be, in percent")
                 }
                 Label {
@@ -132,6 +135,7 @@ Rectangle {
                 visible: text !== ""
                 wrapMode: Text.Wrap
                 color: Theme.warning
+                textFormat: Text.PlainText // it can name files
                 text: view.finder.message
             }
         }
@@ -145,10 +149,39 @@ Rectangle {
             clip: true
             spacing: Theme.gap
             boundsBehavior: Flickable.StopAtBounds
-            model: view.finder.groups
+            model: []
+            Component.onCompleted: showGroups()
             ScrollBar.vertical: ScrollBar {}
             WheelScroll {
                 view: list
+            }
+
+            // A list given new contents goes to its top. This one stays where it was, by the first
+            // group on the screen that hasn't changed: one that has can be listed elsewhere now.
+            function showGroups() {
+                const idsOf = group => group.copies.map(copy => copy.id).join()
+                const atTop = contentY <= originY
+                const top = indexAt(0, contentY + spacing)
+                const seen = [] // the groups on the screen: their files, and how far down they are
+                for (let i = top; i >= 0 && i < count && itemAtIndex(i); ++i)
+                    seen.push({ids: idsOf(model[i]), y: itemAtIndex(i).y - contentY})
+
+                model = view.finder.groups
+                if (atTop || top < 0 || count === 0)
+                    return
+                const now = model.map(idsOf)
+                const stayed = seen.find(group => now.includes(group.ids))
+                positionViewAtIndex(stayed ? now.indexOf(stayed.ids) : Math.min(top, count - 1), ListView.Beginning)
+                if (stayed)
+                    contentY -= stayed.y
+                returnToBounds()
+            }
+
+            Connections {
+                target: view.finder
+                function onGroupsChanged() {
+                    list.showGroups()
+                }
             }
 
             delegate: Rectangle {
@@ -375,7 +408,9 @@ Rectangle {
                 visible: confirm.alike > 0
                 wrapMode: Text.Wrap
                 color: Theme.warning
-                text: confirm.alike === 1
+                text: confirm.paths.length === 1
+                      ? qsTr("It is not identical to a file that stays, only alike. Have you checked it?")
+                      : confirm.alike === 1
                       ? qsTr("1 of them is not identical to a file that stays, only alike. Have you checked it?")
                       : qsTr("%1 of them are not identical to a file that stays, only alike. Have you checked them?").arg(confirm.alike)
             }
@@ -383,7 +418,7 @@ Rectangle {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.dim
-                text: qsTr("One file of each group stays, with the tags and categories of all of them. You can restore the files from the Trash until you empty it.")
+                text: qsTr("At least one file of each group stays, and the tags and categories of the files that go are kept. You can restore the files from the Trash until you empty it.")
             }
         }
 

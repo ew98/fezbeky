@@ -843,6 +843,140 @@ private slots:
         QVERIFY(exists("one/beach.mp4"));
     }
 
+    // Found on 2026-12-24: after files were moved, the list was back at its top, and the place in
+    // it had to be found again.
+    void theListKeepsItsPlace()
+    {
+        for (int i = 0; i < 12; ++i)
+        {
+            const QByteArray bytes(400'000 - i * 1000, static_cast<char>('A' + i));
+            for (const char* folder : {"one", "two", "three"})
+            {
+                write(
+                    qPrintable(QStringLiteral("%1/many %2.mp4").arg(QLatin1String(folder)).arg(i)),
+                    bytes);
+            }
+        }
+        library_->rescanNow();
+        QTRY_VERIFY_WITH_TIMEOUT(library_->snapshot()->videos.size() == 17 && !library_->busy(),
+                                 20000);
+        QQuickView view;
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.resize(1100, 700);
+        view.setInitialProperties({{QStringLiteral("finder"), QVariant::fromValue(finder_.get())}});
+        view.loadFromModule("Fezbeky", "DuplicatesView");
+        QCOMPARE(view.status(), QQuickView::Ready);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        search();
+        QCOMPARE(finder_->groups().size(), 14);
+        QQuickItem* list = findShown(view.rootObject(), QStringLiteral("groups"));
+        QVERIFY(list);
+        const auto fromTop = [list]
+        {
+            return list->property("contentY").toDouble() - list->property("originY").toDouble();
+        };
+        // The group at the upper edge of the list, and how far it is scrolled out of it.
+        const auto place = [list]
+        {
+            const double top = list->property("contentY").toDouble() + 12;
+            QQuickItem* group = nullptr;
+            QMetaObject::invokeMethod(list, "itemAt", Q_RETURN_ARG(QQuickItem*, group),
+                                      Q_ARG(qreal, 10), Q_ARG(qreal, top));
+            return group == nullptr ? QString()
+                                    : QStringLiteral("%1, %2")
+                                          .arg(group->property("modelData")
+                                                   .toMap()[QStringLiteral("title")]
+                                                   .toString())
+                                          .arg(qRound(top - group->y()));
+        };
+        const auto moveOneOf = [this](const QString& name, int files)
+        {
+            const QList<int> copies = copiesOf(name);
+            for (int i = 0; i < files; ++i)
+            {
+                finder_->setSelected(copies[copies.size() - 1 - i], true);
+            }
+            finder_->moveSelectedToTrash();
+        };
+        QTRY_VERIFY(list->property("contentHeight").toDouble() > 2500);
+        QVERIFY(list->setProperty("contentY", list->property("originY").toDouble() + 1300));
+        QTRY_VERIFY(!place().isEmpty());
+        const QString before = place();
+
+        // A group further down that stays, with one file fewer.
+        moveOneOf(QStringLiteral("many 9.mp4"), 1);
+        QTRY_COMPARE(copiesOf(QStringLiteral("many 9.mp4")).size(), 2);
+        QTest::qWait(100);
+        QCOMPARE(place(), before);
+
+        // One above that goes altogether.
+        moveOneOf(QStringLiteral("many 1.mp4"), 2);
+        QTRY_VERIFY(copiesOf(QStringLiteral("many 1.mp4")).isEmpty());
+        QTest::qWait(100);
+        QCOMPARE(place(), before);
+
+        // One file of the group at the edge: it frees less now, so it is listed further down. The
+        // list doesn't follow it, and the next group stays where it is on the screen.
+        const auto onScreen = [&list](const QString& title)
+        {
+            for (const QQuickItem* group :
+                 list->property("contentItem").value<QQuickItem*>()->childItems())
+            {
+                if (group->isVisible() &&
+                    group->property("modelData").toMap()[QStringLiteral("title")] == title)
+                {
+                    return qRound(group->y() - list->property("contentY").toDouble());
+                }
+            }
+            return -10'000;
+        };
+        QCOMPARE(before.section(u',', 0, 0), QStringLiteral("many 4"));
+        const int next = onScreen(QStringLiteral("many 5"));
+        QVERIFY(next > 0);
+        moveOneOf(QStringLiteral("many 4.mp4"), 1);
+        QTRY_COMPARE(copiesOf(QStringLiteral("many 4.mp4")).size(), 2);
+        QTest::qWait(100);
+        QCOMPARE(onScreen(QStringLiteral("many 5")), next);
+
+        // At the top it stays at the top.
+        QVERIFY(list->setProperty("contentY", list->property("originY")));
+        moveOneOf(QStringLiteral("beach.mp4"), 1);
+        QTRY_COMPARE(copiesOf(QStringLiteral("beach.mp4")).size(), 2);
+        QTest::qWait(100);
+        QCOMPARE(fromTop(), 0.0);
+        QVERIFY(list->setProperty("contentY", list->property("originY").toDouble() + 700));
+
+        // A new search starts at the top.
+        search();
+        QTest::qWait(100);
+        QCOMPARE(fromTop(), 0.0);
+    }
+
+    // Found on 2026-12-24: part of a name such as "<b>" was missing in the message, and one single
+    // file was "1 of them".
+    void namesAndNumbersAreShownRight()
+    {
+        QQuickView view;
+        view.setInitialProperties({{QStringLiteral("finder"), QVariant::fromValue(finder_.get())}});
+        view.loadFromModule("Fezbeky", "DuplicatesView");
+        QCOMPARE(view.status(), QQuickView::Ready);
+        const auto* message = view.rootObject()->findChild<QObject*>(QStringLiteral("message"));
+        QVERIFY(message);
+        QCOMPARE(message->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
+
+        auto* confirm = view.rootObject()->findChild<QObject*>(QStringLiteral("confirm"));
+        QVERIFY(confirm);
+        const auto* warning = confirm->findChild<QObject*>(QStringLiteral("alikeWarning"));
+        QVERIFY(warning);
+        QVERIFY(confirm->setProperty("alike", 1));
+        QVERIFY(confirm->setProperty("paths", QStringList{QStringLiteral("/a")}));
+        QVERIFY(warning->property("text").toString().startsWith(QStringLiteral("It is not")));
+        QVERIFY(
+            confirm->setProperty("paths", QStringList{QStringLiteral("/a"), QStringLiteral("/b")}));
+        QVERIFY(warning->property("text").toString().startsWith(QStringLiteral("1 of them is")));
+    }
+
     void nothingMovesWithoutConfirming()
     {
         QQuickView view;
