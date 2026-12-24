@@ -458,6 +458,84 @@ private slots:
         }
     }
 
+    void theGridFollowsTheKeyboard()
+    {
+        QQuickItem* root = view_->rootObject();
+        QSignalSpy play(root, SIGNAL(playRequested(QVariant)));
+        const auto press = [this](Qt::Key key, Qt::KeyboardModifiers modifiers = {})
+        {
+            QTest::keyClick(view_.get(), key, modifiers);
+        };
+        grid_->forceActiveFocus();
+        press(Qt::Key_Right);
+        QCOMPARE(model_->currentId(), 1);
+        press(Qt::Key_Right);
+        QCOMPARE(model_->currentId(), 2);
+        press(Qt::Key_Down);
+        const qint64 below = model_->currentId();
+        QVERIFY(below > 3); // as many further on as there are in a row
+        press(Qt::Key_Up);
+        press(Qt::Key_Left);
+        QCOMPARE(model_->currentId(), 1);
+        press(Qt::Key_Return);
+        QCOMPARE(play.count(), 1);
+        QCOMPARE(play[0][0].toLongLong(), 1);
+
+        // The grid scrolls along with the current video.
+        const double top = position();
+        for (int i = 0; i < 6; ++i)
+        {
+            press(Qt::Key_Down);
+        }
+        QTRY_VERIFY(position() > top + 300);
+
+        press(Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(model_->selectionCount(), 80);
+        press(Qt::Key_Escape);
+        QCOMPARE(model_->selectionCount(), 0);
+
+        // T and C open the dialog, which gives the keyboard back when it closes.
+        auto* editor = root->findChild<QObject*>(QStringLiteral("labelEditor"));
+        QVERIFY(editor);
+        for (const auto& [key, kind] :
+             {std::pair{Qt::Key_T, LabelKind::Tag}, std::pair{Qt::Key_C, LabelKind::Category}})
+        {
+            press(key);
+            QTRY_VERIFY(editor->property("opened").toBool());
+            QCOMPARE(editor->property("kind").toInt(), static_cast<int>(kind));
+            QMetaObject::invokeMethod(editor, "close");
+            QTRY_VERIFY(!editor->property("visible").toBool());
+            QTRY_VERIFY(grid_->hasActiveFocus());
+        }
+    }
+
+    // A click selects, Ctrl adds, a double click plays.
+    void theGridFollowsTheMouse()
+    {
+        QSignalSpy play(view_->rootObject(), SIGNAL(playRequested(QVariant)));
+        QList<QQuickItem*> tiles;
+        collectTiles(grid_, tiles);
+        QVERIFY(tiles.size() > 2);
+        const auto at = [&](int tile)
+        {
+            return tiles[tile]->mapToScene(QPointF(40, 60)).toPoint();
+        };
+        const QPoint first = at(0);
+        const QPoint second = at(1);
+        const QPoint third = at(2);
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, first);
+        QCOMPARE(model_->targetIds(), QVariantList{qint64(1)});
+        QVERIFY(grid_->hasActiveFocus());
+        QTest::mouseClick(view_.get(), Qt::LeftButton, Qt::ControlModifier, second);
+        QCOMPARE(model_->selectionCount(), 2);
+        // A double click, though the first click rebuilds the row with the tile. Without a delay of
+        // its own, mouseClick would leave too much time between the two.
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, third, 10);
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, third, 10);
+        QTRY_COMPARE(play.count(), 1);
+        QCOMPARE(play[0][0].toLongLong(), 3);
+    }
+
     // The toolbar and the grid pass the keyboard to each other.
     void theToolbarWorksWithTheGrid()
     {
