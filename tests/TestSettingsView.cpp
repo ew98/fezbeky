@@ -229,6 +229,39 @@ private slots:
         view_->rootObject()->setVisible(true);
     }
 
+    // Found on 2026-12-24: when the 5 seconds of one folder were over, the list was rebuilt. That
+    // ended the change of another folder, and one chosen in the picker was added instead.
+    void removingWaitsWhileAnotherFolderIsChanged()
+    {
+        const QString gone = dir_.filePath(QStringLiteral("Going"));
+        const QString old = dir_.filePath(QStringLiteral("Old name"));
+        const QString renamed = dir_.filePath(QStringLiteral("New name"));
+        for (const QString& folder : {gone, old, renamed})
+        {
+            QVERIFY(QDir().mkpath(folder));
+        }
+        QVERIFY(library_->addFolder(gone).isEmpty());
+        QVERIFY(library_->addFolder(old).isEmpty());
+        QTRY_VERIFY(rowOf(view_->rootObject(), old));
+        QTest::qWait(200); // laid out
+        click(findShown(rowOf(view_->rootObject(), gone), QStringLiteral("removeFolder")));
+        QTest::qWait(100);
+        click(findShown(rowOf(view_->rootObject(), old), QStringLiteral("changeFolder")));
+        QQuickItem* field = nullptr;
+        QTRY_VERIFY((field = findShown(view_->rootObject(), QStringLiteral("changeField"))));
+        QVERIFY(field->setProperty("text", renamed));
+
+        QTest::qWait(5500);
+        QVERIFY((field = findShown(view_->rootObject(), QStringLiteral("changeField"))));
+        QCOMPARE(field->property("text").toString(), renamed);
+        QCOMPARE(settings_->videoFolders(), QStringList({gone, old}));
+
+        // Once the change is made, the other folder goes.
+        QTest::keyClick(view_.get(), Qt::Key_Return);
+        QTRY_COMPARE(settings_->videoFolders(), QStringList{renamed});
+        library_->removeFolder(renamed);
+    }
+
     void theAddBoxSuggestsFolders()
     {
         QVERIFY(QDir().mkpath(dir_.filePath(QStringLiteral("Home Videos"))));

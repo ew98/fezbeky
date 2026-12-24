@@ -58,6 +58,14 @@ Rectangle {
     property var waitingRemovals: ({}) // folder -> when it is removed (ms since epoch)
     property real now: Date.now()
 
+    function isChangingFolder() {
+        for (let i = 0; i < folderRows.count; ++i) {
+            if (folderRows.itemAt(i).editing)
+                return true
+        }
+        return false
+    }
+
     function removeLater(folder) {
         const waiting = Object.assign({}, view.waitingRemovals)
         waiting[folder] = Date.now() + view.removeDelayMs
@@ -73,6 +81,8 @@ Rectangle {
 
     function removeWaiting(all) {
         view.now = Date.now()
+        if (!all && view.isChangingFolder())
+            return // removing one rebuilds the list, which would end the change
         const waiting = Object.assign({}, view.waitingRemovals)
         const due = Object.keys(waiting).filter(folder => all || waiting[folder] <= view.now)
         if (due.length === 0)
@@ -171,7 +181,7 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.dim
-                    text: qsTr("Fezbeky shows every video in these folders and the folders inside them. It only reads them and keeps its own information in its own folder. The one exception is the Duplicates tool, which can have files you tick moved to the Trash, after asking you.")
+                    text: qsTr("Fezbeky shows every video in these folders and the folders inside them. It only reads them and keeps its own information in its own folder. Only videos you choose are moved to the Trash: in Duplicates, or in the library if you allow it below.")
                 }
 
                 Repeater {
