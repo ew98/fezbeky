@@ -2,6 +2,7 @@
 #pragma once
 
 #include "catalog/LibraryWriter.hpp"
+#include "catalog/UnreadableFiles.hpp"
 #include "core/AppSettings.hpp"
 #include "index/WorkerProtocol.hpp"
 #include "index/WorkerSupervisor.hpp"
@@ -143,6 +144,9 @@ private:
     void planned(const std::vector<ScanPlan>& plans, const QHash<std::int64_t, QByteArray>& mounts,
                  const QStringList& unreachable, const QStringList& notFound, bool fullSync);
     void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
+    // Shows the list, unless a scan can still change it.
+    void showUnreadable();
+    void answerFoldersChecked();
     void setStatus();
     void sync();
     void watchFolders();
@@ -163,14 +167,15 @@ private:
     QTimer rescanTimer_;
     QTimer snapshotTimer_;
     QTimer folderCheckTimer_;
+    QTimer settleTimer_; // until files still being copied are looked at again
     bool checkingPresence_ = false;
     QHash<std::int64_t, QByteArray> mounts_;
-    QSet<std::int64_t> scansRunning_;
-    bool checkingFolders_ = false; // foldersChecked is owed
+    QHash<std::int64_t, std::filesystem::path> scansRunning_; // job -> folder
+    bool checkingFolders_ = false;                            // foldersChecked is owed
     QStringList unreachable_;
     QStringList notFound_;
     QStringList unreadable_;
-    QStringList unreadableNext_;
+    UnreadableFiles unreadableFound_; // becomes unreadable_ when the scans are done
     bool indexing_ = false;
     int stripsLeft_ = 0;
     QString problem_;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "catalog/LibraryWriter.hpp"
+#include "db/Database.hpp"
 
 #include <QFile>
 #include <QSignalSpy>
@@ -58,6 +59,28 @@ private slots:
 
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), damaged);
+    }
+
+    // Found on 2026-12-25: a search for duplicates first waits for the folders to be checked, and
+    // waited forever if the library reported an error then.
+    void aSyncThatFailsIsAnswered()
+    {
+        QTemporaryDir dir;
+        const std::filesystem::path folder(dir.path().toStdString());
+        LibraryWriter writer({folder / "library.db", folder / "derived.db", folder / "thumbnails"},
+                             std::make_shared<UdisksIdentity>());
+        writer.open();
+        QSignalSpy planned(&writer, &LibraryWriter::planned);
+        QSignalSpy syncFailed(&writer, &LibraryWriter::syncFailed);
+        writer.sync({});
+        QCOMPARE(planned.count(), 1);
+        QCOMPARE(syncFailed.count(), 0);
+
+        Database(folder / "library.db", Database::Mode::ReadWrite)
+            .exec("ALTER TABLE root_folder RENAME TO gone");
+        writer.sync({});
+        QCOMPARE(planned.count(), 1);
+        QCOMPARE(syncFailed.count(), 1);
     }
 };
 

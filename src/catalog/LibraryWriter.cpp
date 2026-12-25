@@ -240,6 +240,8 @@ void LibraryWriter::sync(const QStringList& folders)
     catch (const DatabaseError& error)
     {
         emit failed(QString::fromUtf8(error.what()));
+        // Found on 2026-12-25: without an answer, a search for duplicates waited forever.
+        emit syncFailed();
     }
 }
 

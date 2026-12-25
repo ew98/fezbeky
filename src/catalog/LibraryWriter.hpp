@@ -80,6 +80,8 @@ signals:
     void planned(const std::vector<fezbeky::ScanPlan>& plans,
                  const QHash<std::int64_t, QByteArray>& mounts, const QStringList& unreachable,
                  const QStringList& notFound, bool fullSync);
+    // A sync that no planned answers, because of an error in the library.
+    void syncFailed();
     void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
     void snapshotReady(const std::shared_ptr<const fezbeky::LibrarySnapshot>& snapshot);
     void copiesFound(const std::vector<fezbeky::DuplicateChecker::Group>& groups);

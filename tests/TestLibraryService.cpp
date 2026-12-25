@@ -712,6 +712,82 @@ private slots:
         QCOMPARE(copiesOfBackups(root), QStringList());
     }
 
+    // Found on 2026-12-25: a file that couldn't be read was listed twice from the start, once more
+    // after every change in its folder, and also after the folder was removed.
+    void anUnreadableFileIsListedOnce()
+    {
+        const QTemporaryDir media;
+        const QTemporaryDir data;
+        const std::filesystem::path root(data.path().toStdString());
+        const QString locked = media.filePath(QStringLiteral("locked.mp4"));
+        const auto add = [&media](const char* name)
+        {
+            QFile file(media.filePath(QString::fromLatin1(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(name);
+            QVERIFY(file.flush()); // or it would change the time again
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(-600),
+                                     QFileDevice::FileModificationTime));
+        };
+        add("locked.mp4");
+        QVERIFY(QFile::setPermissions(locked, {}));
+
+        AppSettings settings(root / "settings.ini");
+        LibraryService service(&settings,
+                               {root / "library.db", root / "derived.db", root / "thumbnails"},
+                               QStringLiteral(WORKER_PROGRAM));
+        service.start();
+        QVERIFY(service.addFolder(media.path()).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(service.unreadable(), QStringList{locked}, 10000);
+        for (const char* name : {"first.mp4", "second.mp4"})
+        {
+            const std::size_t videos = service.snapshot()->videos.size();
+            add(name);
+            QTRY_COMPARE_WITH_TIMEOUT(service.snapshot()->videos.size(), videos + 1, 20000);
+            QCOMPARE(service.unreadable(), QStringList{locked});
+        }
+
+        service.removeFolder(media.path());
+        QTRY_COMPARE_WITH_TIMEOUT(service.unreadable(), QStringList(), 10000);
+    }
+
+    // Found on 2026-12-25: while a video was being copied, every change to it asked for another
+    // complete scan of all folders, and those asked for more. After 50 seconds there were two a
+    // second.
+    void aLongCopyDoesNotPileUpScans()
+    {
+        const QTemporaryDir media;
+        const QTemporaryDir elsewhere;
+        const QTemporaryDir data;
+        const std::filesystem::path root(data.path().toStdString());
+        AppSettings settings(root / "settings.ini");
+        LibraryService service(&settings,
+                               {root / "library.db", root / "derived.db", root / "thumbnails"},
+                               QStringLiteral(WORKER_PROGRAM));
+        service.start();
+        QVERIFY(service.addFolder(media.path()).isEmpty());
+        QVERIFY(service.addFolder(elsewhere.path()).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(service.snapshot() && !service.busy(), 10000);
+
+        QFile copy(media.filePath(QStringLiteral("long.mp4")));
+        QVERIFY(copy.open(QIODevice::WriteOnly));
+        QTimer writing;
+        connect(&writing, &QTimer::timeout, this,
+                [&copy]
+                {
+                    copy.write(QByteArray(1000, 'x'));
+                    copy.flush();
+                });
+        writing.start(300);
+        QTest::qWait(25000);
+        // Every complete scan begins with a new snapshot, and the scans of the changed folder lead
+        // to one every 2 seconds.
+        QSignalSpy snapshots(&service, &LibraryService::snapshotChanged);
+        QTest::qWait(10000);
+        QVERIFY2(snapshots.count() >= 1 && snapshots.count() <= 10,
+                 qPrintable(QString::number(snapshots.count())));
+    }
+
     void addingAFolderTwiceIsRefused()
     {
         AppSettings settings(dataPath("settings.ini"));

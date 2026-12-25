@@ -80,6 +80,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                     sync();
                 }
             });
+    connect(writer_, &LibraryWriter::syncFailed, this, &LibraryService::answerFoldersChecked);
     connect(writer_, &LibraryWriter::copiesFound, this, &LibraryService::copiesFound);
     connect(writer_, &LibraryWriter::scanSaved, this, &LibraryService::scanSaved);
     connect(writer_, &LibraryWriter::restored, this,
@@ -90,7 +91,7 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 settings_->reload();
                 rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
                 unreadable_.clear();
-                unreadableNext_.clear();
+                unreadableFound_.clear();
                 emit unreadableChanged();
                 setBackupBusy(false);
                 setStatus();
@@ -166,6 +167,21 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                         {
                             writer->checkPresence(folders);
                         });
+                }
+            });
+
+    settleTimer_.setSingleShot(true);
+    settleTimer_.setInterval(8000);
+    connect(&settleTimer_, &QTimer::timeout, this,
+            [this]
+            {
+                if (scansRunning_.isEmpty())
+                {
+                    sync();
+                }
+                else
+                {
+                    settleTimer_.start(); // on a slow drive the last scans aren't done yet
                 }
             });
 
@@ -458,7 +474,6 @@ void LibraryService::savePosition(std::int64_t videoId, double positionSeconds,
 void LibraryService::sync()
 {
     rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
-    unreadableNext_.clear();
     QMetaObject::invokeMethod(writer_,
                               [writer = writer_, folders = settings_->videoFolders()]
                               {
@@ -517,19 +532,26 @@ void LibraryService::planned(const std::vector<ScanPlan>& plans,
         unreachable_ = unreachable;
         emit unreachableChanged();
     }
+    if (fullSync)
+    {
+        std::vector<std::filesystem::path> folders;
+        for (const ScanPlan& plan : plans)
+        {
+            folders.push_back(plan.folder);
+        }
+        unreadableFound_.keepOnly(folders);
+    }
     for (const ScanPlan& plan : plans)
     {
-        scansRunning_.insert(plan.job);
+        scansRunning_.insert(plan.job, plan.folder);
         worker_.send(WorkerProtocol::Scan{plan.job, plan.volumeId, plan.mountPoint, plan.folder});
     }
     if (plans.empty() && fullSync)
     {
         // Nothing reachable to scan, but drives may have come back with videos to index.
         worker_.send(WorkerProtocol::Index{mounts_});
-        if (std::exchange(checkingFolders_, false))
-        {
-            emit foldersChecked();
-        }
+        showUnreadable();
+        answerFoldersChecked();
     }
     setStatus();
 }
@@ -540,27 +562,37 @@ void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByte
     scansRunning_.remove(job);
     if (scansRunning_.isEmpty())
     {
-        if (unreadable_ != unreadableNext_)
-        {
-            unreadable_ = unreadableNext_;
-            if (!unreadable_.isEmpty())
-            {
-                qWarning("%lld files or folders could not be read, such as %s",
-                         static_cast<long long>(unreadable_.size()),
-                         qPrintable(unreadable_.first()));
-            }
-            emit unreadableChanged();
-        }
+        showUnreadable();
         QMetaObject::invokeMethod(writer_, &LibraryWriter::dropMissing);
-        if (std::exchange(checkingFolders_, false))
-        {
-            emit foldersChecked(); // what is asked of the writer now comes after the drop
-        }
+        answerFoldersChecked(); // what is asked of the writer now comes after the drop
         requestSnapshot();
         indexing_ = true;
         worker_.send(WorkerProtocol::Index{mounts_});
     }
     setStatus();
+}
+
+void LibraryService::showUnreadable()
+{
+    if (!scansRunning_.isEmpty() || unreadable_ == unreadableFound_.list())
+    {
+        return;
+    }
+    unreadable_ = unreadableFound_.list();
+    if (!unreadable_.isEmpty())
+    {
+        qWarning("%lld files or folders could not be read, such as %s",
+                 static_cast<long long>(unreadable_.size()), qPrintable(unreadable_.first()));
+    }
+    emit unreadableChanged();
+}
+
+void LibraryService::answerFoldersChecked()
+{
+    if (std::exchange(checkingFolders_, false))
+    {
+        emit foldersChecked();
+    }
 }
 
 void LibraryService::handle(const WorkerProtocol::Hello&)
@@ -590,9 +622,16 @@ void LibraryService::handle(const WorkerProtocol::Scanned& message)
                                   writer->finish(message.job, message.volumeId, message.prefix,
                                                  message.rootMissing, message.cancelled);
                               });
-    for (const QByteArray& path : message.unreadable)
+    // Found on 2026-12-25: every scan added to one list, so a file was listed once more after each
+    // change in its folder.
+    if (const auto scan = scansRunning_.constFind(message.job); scan != scansRunning_.cend())
     {
-        unreadableNext_.append(QFile::decodeName(path));
+        QStringList unreadable;
+        for (const QByteArray& path : message.unreadable)
+        {
+            unreadable.append(QFile::decodeName(path));
+        }
+        unreadableFound_.replace(*scan, unreadable);
     }
     if (message.rootMissing)
     {
@@ -601,8 +640,12 @@ void LibraryService::handle(const WorkerProtocol::Scanned& message)
     }
     if (message.settling > 0)
     {
-        // Files still being copied are looked at again once they have settled.
-        QTimer::singleShot(8000, this, &LibraryService::sync);
+        // Files still being copied are looked at again once they have settled. Found on 2026-12-25:
+        // with a timer for each scan, a long copy led to more and more complete scans.
+        if (!settleTimer_.isActive())
+        {
+            settleTimer_.start();
+        }
     }
 }
 
@@ -869,6 +912,7 @@ void LibraryService::restoreBackup()
     // it was asked before, and the indexer starts again once the restored library is open.
     worker_.stop();
     rescanTimer_.stop();
+    settleTimer_.stop();
     scansRunning_.clear();
     indexing_ = false;
     setStatus();

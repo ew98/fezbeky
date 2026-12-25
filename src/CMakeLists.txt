@@ -76,7 +76,8 @@ target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library fezbeky_worke
 add_library(fezbeky_catalog STATIC
     catalog/LibraryService.cpp catalog/LibraryService.hpp
     catalog/LibraryWriter.cpp catalog/LibraryWriter.hpp
-    catalog/LibrarySnapshot.hpp)
+    catalog/LibrarySnapshot.hpp
+    catalog/UnreadableFiles.cpp catalog/UnreadableFiles.hpp)
 target_link_libraries(fezbeky_catalog PUBLIC fezbeky_worker_client)
 qt_extract_metatypes(fezbeky_catalog)
 
