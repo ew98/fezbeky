@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "catalog/LibraryBackup.hpp"
 #include "catalog/LibraryWriter.hpp"
 #include "catalog/UnreadableFiles.hpp"
 #include "core/AppSettings.hpp"
@@ -9,9 +10,7 @@
 #include "library/DriveMonitor.hpp"
 
 #include <QObject>
-#include <QTemporaryFile>
 #include <QThread>
-#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -34,7 +33,7 @@ class LibraryService : public QObject
     Q_PROPERTY(QStringList unreadable READ unreadable NOTIFY unreadableChanged)
     Q_PROPERTY(QVariantList labels READ labels NOTIFY labelsChanged)
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
-    Q_PROPERTY(bool backupBusy READ backupBusy NOTIFY backupBusyChanged)
+    Q_PROPERTY(fezbeky::LibraryBackup* backup READ backup CONSTANT)
 
 public:
     // Enough to see what a video holds, without a long one taking minutes to flip through.
@@ -94,17 +93,8 @@ public:
     // starts from the beginning next time.
     void savePosition(std::int64_t videoId, double positionSeconds, double durationSeconds);
 
-    bool backupBusy() const;
-    // Saves the library to a file (a path or file: URL) in the background; answers with
-    // backupFinished.
-    Q_INVOKABLE void backUp(const QString& fileUrl, bool withThumbnails);
-    // Checks a backup in the background and keeps a copy of it for restoreBackup; answers with
-    // backupInspected.
-    Q_INVOKABLE void inspectBackup(const QString& fileUrl);
-    // Replaces the library with the backup last inspected; answers with restoreFinished.
-    Q_INVOKABLE void restoreBackup();
-    // Deletes the copy of the backup last inspected, when it won't be restored.
-    Q_INVOKABLE void discardBackup();
+    // Saves the library, and puts a saved one back.
+    LibraryBackup* backup();
 
 signals:
     void statusChanged();
@@ -119,15 +109,9 @@ signals:
     void copiesFound(const std::vector<fezbeky::DuplicateChecker::Group>& groups);
     // The pictures for the player's strip have been made.
     void stripReady(std::int64_t videoId);
-    void backupBusyChanged();
-    void backupFinished(bool ok, const QString& message);
-    // info holds ok, and either error or what the backup holds: created, videos, taggedVideos,
-    // tags, categories, thumbnails, folders.
-    void backupInspected(const QVariantMap& info);
     // The library is about to be replaced: from here on, a video number known before can mean
     // another video.
     void restoreStarted();
-    void restoreFinished(bool ok, const QString& message);
 
 private:
     void handle(const WorkerProtocol::Hello& message);
@@ -151,12 +135,10 @@ private:
     void sync();
     void watchFolders();
     void requestSnapshot();
-    void setBackupBusy(bool busy);
-    static QString pathOf(const QString& fileUrl);
+    // Replaces the library with a backup that was checked.
+    void restore(const QString& backup);
     // A path or file: URL as a full path; or problem says why it can't be a video folder.
     static QString folderOf(const QString& pathOrUrl, QString& problem);
-    // Copies a backup and checks the copy. Returns what backupInspected sends.
-    static QVariantMap checkedCopy(const QString& from, const QString& copy);
 
     AppSettings* settings_;
     LibraryWriter::Paths paths_;
@@ -181,9 +163,7 @@ private:
     QString problem_;
     std::shared_ptr<const LibrarySnapshot> snapshot_;
     QVariantList labels_;
-    QThreadPool backupPool_;
-    bool backupBusy_ = false;
-    std::unique_ptr<QTemporaryFile> pendingRestore_; // a checked copy of the chosen backup
+    LibraryBackup backup_;
 };
 
 } // namespace fezbeky

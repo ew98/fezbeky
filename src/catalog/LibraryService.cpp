@@ -3,13 +3,11 @@
 
 #include "core/PictureStrip.hpp"
 #include "db/LibraryStore.hpp"
-#include "db/UserDataBackup.hpp"
 #include "library/FolderPath.hpp"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QMetaObject>
 
 #include <algorithm>
@@ -39,7 +37,8 @@ public:
 
 LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths,
                                QString workerProgram, QObject* parent)
-    : QObject(parent), settings_(settings), paths_(paths), worker_(std::move(workerProgram))
+    : QObject(parent), settings_(settings), paths_(paths), worker_(std::move(workerProgram)),
+      backup_(*settings, paths_)
 {
     qRegisterMetaType<std::vector<ScanEntry>>();
     qRegisterMetaType<std::vector<ScanPlan>>();
@@ -83,19 +82,18 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
     connect(writer_, &LibraryWriter::syncFailed, this, &LibraryService::answerFoldersChecked);
     connect(writer_, &LibraryWriter::copiesFound, this, &LibraryService::copiesFound);
     connect(writer_, &LibraryWriter::scanSaved, this, &LibraryService::scanSaved);
+    connect(&backup_, &LibraryBackup::restoreRequested, this, &LibraryService::restore);
     connect(writer_, &LibraryWriter::restored, this,
             [this](bool ok, const QString& message)
             {
                 // The library opens again next, and then the folders are scanned and indexed.
-                pendingRestore_.reset();
                 settings_->reload();
                 rescanTimer_.start(settings_->rescanMinutes() * 60 * 1000);
                 unreadable_.clear();
                 unreadableFound_.clear();
                 emit unreadableChanged();
-                setBackupBusy(false);
                 setStatus();
-                emit restoreFinished(ok, message);
+                backup_.finishRestore(ok, message);
             });
     connect(writer_, &LibraryWriter::snapshotReady, this,
             [this](const std::shared_ptr<const LibrarySnapshot>& snapshot)
@@ -197,7 +195,6 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
 
 LibraryService::~LibraryService()
 {
-    backupPool_.waitForDone();
     worker_.stop();
     thread_.quit();
     thread_.wait();
@@ -760,153 +757,13 @@ void LibraryService::setStatus()
     emit statusChanged();
 }
 
-bool LibraryService::backupBusy() const
+LibraryBackup* LibraryService::backup()
 {
-    return backupBusy_;
+    return &backup_;
 }
 
-void LibraryService::setBackupBusy(bool busy)
+void LibraryService::restore(const QString& backup)
 {
-    if (backupBusy_ != busy)
-    {
-        backupBusy_ = busy;
-        emit backupBusyChanged();
-    }
-}
-
-QString LibraryService::pathOf(const QString& fileUrl)
-{
-    const QUrl url(fileUrl);
-    return url.isLocalFile() ? url.toLocalFile() : fileUrl;
-}
-
-void LibraryService::backUp(const QString& fileUrl, bool withThumbnails)
-{
-    if (backupBusy_)
-    {
-        return;
-    }
-    setBackupBusy(true);
-    settings_->sync();
-    const UserDataBackup::Paths paths{paths_.libraryDb, paths_.derivedDb, paths_.thumbnails,
-                                      settings_->file()};
-    // Made in the app's own folder first: SQLite needs files beside the one it writes, and a file
-    // chosen through the Flatpak's file dialog is the only one there the app may write.
-    const std::filesystem::path staging = paths_.libraryDb.parent_path() / "backup-in-progress.db";
-    backupPool_.start(
-        [this, paths, staging, target = pathOf(fileUrl), withThumbnails]
-        {
-            bool ok = false;
-            QString message;
-            try
-            {
-                const UserDataBackup::Summary summary =
-                    UserDataBackup(paths).create(staging, withThumbnails);
-                UserDataBackup::copyInto(QFile::decodeName(staging.c_str()), target);
-                ok = true;
-                const QString count =
-                    summary.videos == 1 ? tr("1 video") : tr("%1 videos").arg(summary.videos);
-                message = withThumbnails
-                              ? tr("Backed up %1, with thumbnails, to %2.")
-                                    .arg(count, QFileInfo(target).fileName())
-                              : tr("Backed up %1 to %2.").arg(count, QFileInfo(target).fileName());
-            }
-            catch (const std::exception& error)
-            {
-                message = tr("The backup failed: %1").arg(QString::fromUtf8(error.what()));
-            }
-            std::error_code ignored;
-            std::filesystem::remove(staging, ignored);
-            QMetaObject::invokeMethod(
-                this,
-                [this, ok, message]
-                {
-                    setBackupBusy(false);
-                    emit backupFinished(ok, message);
-                },
-                Qt::QueuedConnection);
-        });
-}
-
-void LibraryService::inspectBackup(const QString& fileUrl)
-{
-    if (backupBusy_)
-    {
-        return;
-    }
-    pendingRestore_ = std::make_unique<QTemporaryFile>(
-        QFile::decodeName((paths_.libraryDb.parent_path() / "restore-XXXXXX.db").c_str()));
-    if (!pendingRestore_->open())
-    {
-        const QString error = pendingRestore_->errorString();
-        pendingRestore_.reset();
-        emit backupInspected({{QStringLiteral("ok"), false}, {QStringLiteral("error"), error}});
-        return;
-    }
-    pendingRestore_->close();
-    setBackupBusy(true);
-    // On a thread of its own: on the window's, it froze the window for as long as the drive took,
-    // which can be seconds for a slow USB stick or network drive.
-    backupPool_.start(
-        [this, from = pathOf(fileUrl), copy = pendingRestore_->fileName()]
-        {
-            const QVariantMap info = checkedCopy(from, copy);
-            QMetaObject::invokeMethod(
-                this,
-                [this, info]
-                {
-                    setBackupBusy(false);
-                    if (!info.value(QStringLiteral("ok")).toBool())
-                    {
-                        discardBackup();
-                    }
-                    emit backupInspected(info);
-                },
-                Qt::QueuedConnection);
-        });
-}
-
-QVariantMap LibraryService::checkedCopy(const QString& from, const QString& copy)
-{
-    try
-    {
-        // A copy, so the file can't change between checking it and restoring it.
-        UserDataBackup::copyInto(from, copy);
-        const UserDataBackup::Summary summary =
-            UserDataBackup::inspect(QFile::encodeName(copy).toStdString());
-        return {{QStringLiteral("ok"), true},
-                {QStringLiteral("created"), QDateTime::fromString(summary.created, Qt::ISODate)
-                                                .toString(QStringLiteral("d MMM yyyy, HH:mm"))},
-                {QStringLiteral("videos"), summary.videos},
-                {QStringLiteral("taggedVideos"), summary.taggedVideos},
-                {QStringLiteral("tags"), summary.tags},
-                {QStringLiteral("categories"), summary.categories},
-                {QStringLiteral("thumbnails"), summary.thumbnails},
-                {QStringLiteral("folders"), summary.folders}};
-    }
-    catch (const std::exception& error)
-    {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), QString::fromUtf8(error.what())}};
-    }
-}
-
-void LibraryService::discardBackup()
-{
-    // While busy, the copy is still being checked or restored.
-    if (!backupBusy_)
-    {
-        pendingRestore_.reset();
-    }
-}
-
-void LibraryService::restoreBackup()
-{
-    if (!pendingRestore_ || backupBusy_)
-    {
-        return;
-    }
-    setBackupBusy(true);
     emit restoreStarted();
     // Nothing else may touch the library while it is replaced. The library thread finishes what
     // it was asked before, and the indexer starts again once the restored library is open.
@@ -916,12 +773,12 @@ void LibraryService::restoreBackup()
     scansRunning_.clear();
     indexing_ = false;
     setStatus();
-    QMetaObject::invokeMethod(writer_,
-                              [writer = writer_, backup = pendingRestore_->fileName(),
-                               settings = QFile::decodeName(settings_->file().c_str())]
-                              {
-                                  writer->restore(backup, settings);
-                              });
+    QMetaObject::invokeMethod(
+        writer_,
+        [writer = writer_, backup, settings = QFile::decodeName(settings_->file().c_str())]
+        {
+            writer->restore(backup, settings);
+        });
 }
 
 } // namespace fezbeky

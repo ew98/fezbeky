@@ -75,6 +75,7 @@ target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library fezbeky_worke
 # The app's record of the videos and their tags, kept in step with the video folders.
 add_library(fezbeky_catalog STATIC
     catalog/LibraryService.cpp catalog/LibraryService.hpp
+    catalog/LibraryBackup.cpp catalog/LibraryBackup.hpp
     catalog/LibraryWriter.cpp catalog/LibraryWriter.hpp
     catalog/LibrarySnapshot.hpp
     catalog/UnreadableFiles.cpp catalog/UnreadableFiles.hpp)

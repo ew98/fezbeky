@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "catalog/LibraryBackup.hpp"
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
 
@@ -16,6 +17,14 @@ struct AppSettingsForQml
     Q_GADGET
     QML_FOREIGN(fezbeky::AppSettings)
     QML_NAMED_ELEMENT(AppSettings)
+    QML_UNCREATABLE("Provided by the app")
+};
+
+struct LibraryBackupForQml
+{
+    Q_GADGET
+    QML_FOREIGN(fezbeky::LibraryBackup)
+    QML_NAMED_ELEMENT(LibraryBackup)
     QML_UNCREATABLE("Provided by the app")
 };
 

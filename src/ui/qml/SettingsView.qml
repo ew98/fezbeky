@@ -137,7 +137,7 @@ Rectangle {
                 BackupSettings {
                     objectName: "backupSettings"
                     Layout.fillWidth: true
-                    library: view.library
+                    backup: view.library.backup
                 }
 
                 SettingsHeading {

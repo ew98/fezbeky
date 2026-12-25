@@ -771,12 +771,12 @@ private slots:
     {
         QFETCH(int, when);
         const QString backup = dir_->filePath(QStringLiteral("backup.db"));
-        QSignalSpy backedUp(library_.get(), &LibraryService::backupFinished);
-        library_->backUp(backup, false);
+        QSignalSpy backedUp(library_->backup(), &LibraryBackup::finished);
+        library_->backup()->backUp(backup, false);
         QTRY_COMPARE_WITH_TIMEOUT(backedUp.count(), 1, 20000);
         QVERIFY2(backedUp[0][0].toBool(), qPrintable(backedUp[0][1].toString()));
-        QSignalSpy inspected(library_.get(), &LibraryService::backupInspected);
-        library_->inspectBackup(backup);
+        QSignalSpy inspected(library_->backup(), &LibraryBackup::inspected);
+        library_->backup()->inspect(backup);
         QTRY_COMPARE_WITH_TIMEOUT(inspected.count(), 1, 20000);
         QVERIFY(inspected[0][0].toMap()[QStringLiteral("ok")].toBool());
 
@@ -799,8 +799,8 @@ private slots:
             QCOMPARE(finder_->state(), DuplicateFinder::State::Moving);
         }
 
-        QSignalSpy restored(library_.get(), &LibraryService::restoreFinished);
-        library_->restoreBackup();
+        QSignalSpy restored(library_->backup(), &LibraryBackup::restoreFinished);
+        library_->backup()->restore();
         QVERIFY(finder_->groups().isEmpty()); // at once, before the library is replaced
         QVERIFY(finder_->selected().isEmpty());
         QVERIFY(finder_->summary().isEmpty());

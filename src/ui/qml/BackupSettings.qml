@@ -8,42 +8,42 @@ import Fezbeky
 
 // Saves the library in one file, and puts one back.
 ColumnLayout {
-    id: backup
+    id: backupSettings
 
-    required property LibraryService library
+    required property LibraryBackup backup
 
     spacing: Theme.gap
-    onVisibleChanged: if (!visible) backup.checking = false
+    onVisibleChanged: if (!visible) backupSettings.checking = false
 
     // A chosen backup is being checked. Leaving Settings meanwhile drops it, so that the question
     // about replacing the library doesn't come up over another screen.
     property bool checking: false
 
     function check(file) {
-        backup.checking = true
-        backup.library.inspectBackup(file)
+        backupSettings.checking = true
+        backupSettings.backup.inspect(file)
     }
 
     Connections {
-        target: backup.library
-        function onBackupInspected(info) {
-            if (!backup.checking) {
-                backup.library.discardBackup()
+        target: backupSettings.backup
+        function onInspected(info) {
+            if (!backupSettings.checking) {
+                backupSettings.backup.discard()
                 return
             }
-            backup.checking = false
+            backupSettings.checking = false
             if (!info.ok) {
-                backup.showResult(false, qsTr("This file can't be restored: %1").arg(info.error))
+                backupSettings.showResult(false, qsTr("This file can't be restored: %1").arg(info.error))
                 return
             }
             confirmRestore.info = info
             confirmRestore.open()
         }
-        function onBackupFinished(ok, message) {
-            backup.showResult(ok, message)
+        function onFinished(ok, message) {
+            backupSettings.showResult(ok, message)
         }
         function onRestoreFinished(ok, message) {
-            backup.showResult(ok, message)
+            backupSettings.showResult(ok, message)
         }
     }
 
@@ -69,9 +69,9 @@ ColumnLayout {
     RowLayout {
         Button {
             text: qsTr("Back up…")
-            enabled: !backup.library.backupBusy
+            enabled: !backupSettings.backup.busy
             onClicked: {
-                backup.showResult(true, "")
+                backupSettings.showResult(true, "")
                 saveDialog.selectedFile = saveDialog.currentFolder + "/fezbeky-backup-"
                         + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".db"
                 saveDialog.open()
@@ -79,16 +79,16 @@ ColumnLayout {
         }
         Button {
             text: qsTr("Restore from a backup…")
-            enabled: !backup.library.backupBusy
+            enabled: !backupSettings.backup.busy
             onClicked: {
-                backup.showResult(true, "")
+                backupSettings.showResult(true, "")
                 openDialog.open()
             }
         }
         BusyIndicator {
             Layout.preferredWidth: 24
             Layout.preferredHeight: 24
-            running: backup.library.backupBusy
+            running: backupSettings.backup.busy
             visible: running
         }
     }
@@ -112,7 +112,7 @@ ColumnLayout {
         defaultSuffix: "db"
         nameFilters: [qsTr("Fezbeky backups (*.db)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: backup.library.backUp(selectedFile.toString(), withThumbnails.checked)
+        onAccepted: backupSettings.backup.backUp(selectedFile.toString(), withThumbnails.checked)
     }
 
     FileDialog {
@@ -121,7 +121,7 @@ ColumnLayout {
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("Fezbeky backups (*.db)"), qsTr("All files (*)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: backup.check(selectedFile.toString())
+        onAccepted: backupSettings.check(selectedFile.toString())
     }
 
     Dialog {
@@ -179,7 +179,7 @@ ColumnLayout {
             }
         }
 
-        onAccepted: backup.library.restoreBackup()
-        onRejected: backup.library.discardBackup()
+        onAccepted: backupSettings.backup.restore()
+        onRejected: backupSettings.backup.discard()
     }
 }

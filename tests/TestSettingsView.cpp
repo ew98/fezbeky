@@ -402,7 +402,7 @@ private slots:
         QCOMPARE(copies(), 0);
 
         // Leaving Settings during the check: no question over another screen.
-        QSignalSpy inspected(library_.get(), &LibraryService::backupInspected);
+        QSignalSpy inspected(library_->backup(), &LibraryBackup::inspected);
         QVERIFY(QMetaObject::invokeMethod(backup, "check", Q_ARG(QVariant, file)));
         view->setVisible(false);
         QTRY_COMPARE(inspected.count(), 1);

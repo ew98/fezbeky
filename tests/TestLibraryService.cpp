@@ -70,8 +70,8 @@ private:
     // Checks a backup and waits for the answer.
     static QVariantMap inspect(LibraryService& service, const QString& file)
     {
-        QSignalSpy inspected(&service, &LibraryService::backupInspected);
-        service.inspectBackup(file);
+        QSignalSpy inspected(service.backup(), &LibraryBackup::inspected);
+        service.backup()->inspect(file);
         return inspected.count() == 1 || inspected.wait(20000) ? inspected[0][0].toMap()
                                                                : QVariantMap();
     }
@@ -568,9 +568,9 @@ private slots:
 
         QTemporaryDir elsewhere;
         const QString file = elsewhere.filePath(QStringLiteral("backup.db"));
-        QSignalSpy backedUp(&service, &LibraryService::backupFinished);
-        service.backUp(QUrl::fromLocalFile(file).toString(), true);
-        QVERIFY(service.backupBusy());
+        QSignalSpy backedUp(service.backup(), &LibraryBackup::finished);
+        service.backup()->backUp(QUrl::fromLocalFile(file).toString(), true);
+        QVERIFY(service.backup()->busy());
         QTRY_COMPARE_WITH_TIMEOUT(backedUp.count(), 1, 20000);
         QVERIFY2(backedUp[0][0].toBool(), qPrintable(backedUp[0][1].toString()));
         QVERIFY(!std::filesystem::exists(dataPath("backup-in-progress.db")));
@@ -587,8 +587,8 @@ private slots:
         QCOMPARE(info.value(QStringLiteral("thumbnails")).toInt(), kClips);
         QCOMPARE(info.value(QStringLiteral("folders")).toStringList(), QStringList{media_.path()});
 
-        QSignalSpy restored(&service, &LibraryService::restoreFinished);
-        service.restoreBackup();
+        QSignalSpy restored(service.backup(), &LibraryBackup::restoreFinished);
+        service.backup()->restore();
         QTRY_COMPARE_WITH_TIMEOUT(restored.count(), 1, 20000);
         QVERIFY2(restored[0][0].toBool(), qPrintable(restored[0][1].toString()));
         QTRY_VERIFY(service.snapshot()->generation == 1 && service.labels().isEmpty());
@@ -617,11 +617,11 @@ private slots:
         const QVariantMap info = inspect(service, file);
         QVERIFY(!info.value(QStringLiteral("ok")).toBool());
         QVERIFY(!info.value(QStringLiteral("error")).toString().isEmpty());
-        QSignalSpy restored(&service, &LibraryService::restoreFinished);
-        service.restoreBackup(); // nothing checked, so nothing to restore
+        QSignalSpy restored(service.backup(), &LibraryBackup::restoreFinished);
+        service.backup()->restore(); // nothing checked, so nothing to restore
         QTest::qWait(300);
         QCOMPARE(restored.count(), 0);
-        QVERIFY(!service.backupBusy());
+        QVERIFY(!service.backup()->busy());
     }
 
     void aRestoreRescuesALibraryThatCantBeOpened_data()
@@ -662,8 +662,8 @@ private slots:
 
         const QString backup = folder.filePath(QStringLiteral("backup.db"));
         QVERIFY(inspect(service, backup).value(QStringLiteral("ok")).toBool());
-        QSignalSpy restored(&service, &LibraryService::restoreFinished);
-        service.restoreBackup();
+        QSignalSpy restored(service.backup(), &LibraryBackup::restoreFinished);
+        service.backup()->restore();
         QTRY_COMPARE_WITH_TIMEOUT(restored.count(), 1, 20000);
         QVERIFY2(restored[0][0].toBool(), qPrintable(restored[0][1].toString()));
         QTRY_COMPARE(service.labels().size(), 1);
@@ -686,23 +686,23 @@ private slots:
         LibraryService service(&settings, paths, QStringLiteral(WORKER_PROGRAM));
 
         const QString backup = folder.filePath(QStringLiteral("backup.db"));
-        QSignalSpy inspected(&service, &LibraryService::backupInspected);
-        service.inspectBackup(backup);
+        QSignalSpy inspected(service.backup(), &LibraryBackup::inspected);
+        service.backup()->inspect(backup);
         QCOMPARE(inspected.count(), 0); // it returned before there was an answer
-        QVERIFY(service.backupBusy());
-        service.discardBackup(); // still in use, so it stays
+        QVERIFY(service.backup()->busy());
+        service.backup()->discard(); // still in use, so it stays
         QCOMPARE(copiesOfBackups(root).size(), 1);
         QVERIFY(inspected.wait(20000));
         const QVariantMap info = inspected[0][0].toMap();
         QVERIFY(info.value(QStringLiteral("ok")).toBool());
         QCOMPARE(info.value(QStringLiteral("tags")).toInt(), 1);
-        QVERIFY(!service.backupBusy());
+        QVERIFY(!service.backup()->busy());
         QCOMPARE(copiesOfBackups(root).size(), 1);
 
-        service.discardBackup();
+        service.backup()->discard();
         QCOMPARE(copiesOfBackups(root), QStringList());
         QSignalSpy started(&service, &LibraryService::restoreStarted);
-        service.restoreBackup(); // nothing left to restore
+        service.backup()->restore(); // nothing left to restore
         QCOMPARE(started.count(), 0);
 
         // A file that opens but can't be read.
