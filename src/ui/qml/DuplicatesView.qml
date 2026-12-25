@@ -207,6 +207,10 @@ Rectangle {
         }
     }
 
+    MouseBack {
+        onBack: view.closed()
+    }
+
     ConfirmTrashDialog {
         id: confirm
         objectName: "confirm"

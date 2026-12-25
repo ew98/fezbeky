@@ -451,6 +451,56 @@ private slots:
         QCOMPARE(closed.count(), 1);
     }
 
+    void mouseBackButtonIsTheBackArrow()
+    {
+        const QString clip = dir_.filePath(QStringLiteral("back.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              QStringLiteral("-y -v error -f lavfi -i testsrc=size=160x90:rate=25:"
+                                             "duration=20 -g 25 -c:v libx264 -pix_fmt yuv420p")
+                                      .split(u' ')
+                                  << clip),
+            0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        QSignalSpy closed(view.rootObject(), SIGNAL(closed()));
+        QSignalSpy toggled(view.rootObject(), SIGNAL(fullScreenToggled()));
+        const auto* help = view.rootObject()->findChild<QObject*>(QStringLiteral("shortcutHelp"));
+        QVERIFY(help);
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+        const QPoint onVideo(450, 200);
+        const QPoint onControls(450, 485);
+
+        // The list of keys covers the arrow, so nothing goes back behind it.
+        QTest::keyClick(&view, Qt::Key_Question);
+        QTRY_VERIFY(help->property("opened").toBool());
+        QTest::mouseClick(&view, Qt::BackButton, {}, onVideo);
+        QCOMPARE(closed.count(), 0);
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+
+        QTest::mouseClick(&view, Qt::BackButton, {}, onVideo);
+        QCOMPARE(closed.count(), 1);
+        QTest::mouseClick(&view, Qt::BackButton, {}, onControls);
+        QCOMPARE(closed.count(), 2);
+        // Out of full screen at once, like the arrow, and not in two steps, like Esc.
+        view.rootObject()->setProperty("fullScreen", true);
+        QTest::mouseClick(&view, Qt::BackButton, {}, onVideo);
+        QCOMPARE(closed.count(), 3);
+        QCOMPARE(toggled.count(), 0);
+        QTest::qWait(300); // the player answers later
+        QVERIFY(player.isPlaying());
+
+        // The other buttons still reach what is below.
+        QTest::mouseClick(&view, Qt::LeftButton, {}, onVideo);
+        QTRY_VERIFY(!player.isPlaying());
+        QCOMPARE(closed.count(), 3);
+    }
+
     void speedIsChosenFromAList()
     {
         const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));

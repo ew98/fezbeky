@@ -21,6 +21,7 @@ A local video library for Ubuntu. Point it at the folders where your videos are,
 - goes on where you stopped watching
 - a strip of pictures from the whole video, to find a moment by eye and jump to it
 - keyboard shortcuts (press `?` while playing for the list)
+- the mouse's back button goes back, like the arrow at the top left
 - uses the graphics card when it can, and the processor when the card is too slow or can't do it
 
 **Looking after your videos**

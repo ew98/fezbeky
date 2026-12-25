@@ -872,6 +872,12 @@ private slots:
         QCOMPARE(finder_->groups().size(), 14);
         QQuickItem* list = findShown(view.rootObject(), QStringLiteral("groups"));
         QVERIFY(list);
+        // The mouse's back button does the same as the arrow, over the list as well.
+        QSignalSpy closed(view.rootObject(), SIGNAL(closed()));
+        QTest::mouseClick(&view, Qt::BackButton, {},
+                          list->mapToScene(list->boundingRect().center()).toPoint());
+        QCOMPARE(closed.count(), 1);
+
         const auto fromTop = [list]
         {
             return list->property("contentY").toDouble() - list->property("originY").toDouble();

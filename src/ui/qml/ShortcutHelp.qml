@@ -30,6 +30,7 @@ Popup {
         ["S / A", qsTr("Next subtitle / audio track")],
         ["F, double-click", qsTr("Full screen")],
         ["Esc", qsTr("Leave full screen, then go back")],
+        [qsTr("Mouse back button"), qsTr("Go back")],
         ["?", qsTr("Show or close this list")]
     ]
 

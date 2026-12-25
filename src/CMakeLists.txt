@@ -130,7 +130,7 @@ qt_add_qml_module(fezbeky_ui URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/PageToolBar.qml ui/qml/ConfirmTrashDialog.qml
         ui/qml/DuplicateGroupCard.qml ui/qml/DuplicateFileRow.qml
         ui/qml/ShortcutHelp.qml ui/qml/PlayerMessage.qml
-        ui/qml/PlayerControls.qml ui/qml/PictureStripView.qml
+        ui/qml/PlayerControls.qml ui/qml/PictureStripView.qml ui/qml/MouseBack.qml
     RESOURCES ui/qml/icons/settings.svg ui/qml/icons/back.svg ui/qml/icons/play.svg
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg

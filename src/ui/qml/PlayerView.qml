@@ -220,6 +220,10 @@ Rectangle {
         }
     }
 
+    MouseBack {
+        onBack: view.closed()
+    }
+
     ShortcutHelp {
         id: help
         onClosed: video.forceActiveFocus()

@@ -227,6 +227,25 @@ private slots:
         library_->removeFolder(folder);
     }
 
+    void mouseBackButtonIsTheBackArrow()
+    {
+        QSignalSpy closed(view_->rootObject(), SIGNAL(closed()));
+        const QPoint middle(view_->width() / 2, view_->height() / 2);
+        QTest::mouseClick(view_.get(), Qt::BackButton, {}, middle);
+        QCOMPARE(closed.count(), 1);
+
+        // A dialog covers the arrow, so nothing goes back behind it.
+        auto* picker = view_->rootObject()->findChild<QObject*>(QStringLiteral("folderPicker"));
+        QVERIFY(picker);
+        QVERIFY(QMetaObject::invokeMethod(picker, "open"));
+        QTRY_VERIFY(picker->property("opened").toBool());
+        QTest::mouseClick(view_.get(), Qt::BackButton, {}, middle);
+        QTest::mouseClick(view_.get(), Qt::BackButton, {}, QPoint(5, 5));
+        QCOMPARE(closed.count(), 1);
+        QVERIFY(QMetaObject::invokeMethod(picker, "reject"));
+        QTRY_VERIFY(!picker->property("visible").toBool());
+    }
+
     // Found on 2026-12-24: with the box low in the window, one of eight suggestions could be seen.
     void suggestionsStayInTheWindow()
     {

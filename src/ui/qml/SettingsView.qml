@@ -225,6 +225,10 @@ Rectangle {
         }
     }
 
+    MouseBack {
+        onBack: view.closed()
+    }
+
     LicencesDialog {
         id: licences
         objectName: "licences"
