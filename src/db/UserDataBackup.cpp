@@ -14,7 +14,10 @@
 #include <QSaveFile>
 #include <QSettings>
 
+#include <functional>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace fezbeky
 {
@@ -48,6 +51,25 @@ public:
         {
             throw BackupError("Cannot write " + path.string() + ": " +
                               file.errorString().toStdString());
+        }
+    }
+
+    // Deletes everything in a folder except these files.
+    static void removeOthers(const std::filesystem::path& folder,
+                             const std::set<std::filesystem::path>& keep)
+    {
+        std::error_code error;
+        std::vector<std::filesystem::path> others;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, error))
+        {
+            if (!keep.contains(entry.path()))
+            {
+                others.push_back(entry.path());
+            }
+        }
+        for (const std::filesystem::path& other : others)
+        {
+            std::filesystem::remove(other, error);
         }
     }
 
@@ -291,6 +313,54 @@ void UserDataBackup::copyInto(const QString& from, const QString& to)
     }
 }
 
+void UserDataBackup::restorePictures(Database& source) const
+{
+    // Found on 2026-12-25: all pictures were deleted and written again, although nearly all of them
+    // were the same. That took most of the time of a restore. It also gave the strips new dates, so
+    // the next search for duplicates compared the whole library again.
+    const auto forEach =
+        [&](const std::function<void(const std::filesystem::path& file, const QByteArray& picture)>&
+                work)
+    {
+        if (Info::hasTable(source, "backup_thumbnail"))
+        {
+            Statement posters = source.prepare("SELECT video_id, data FROM backup_thumbnail");
+            while (posters.step())
+            {
+                work(paths_.thumbnails / (std::to_string(posters.integer(0)) + ".webp"),
+                     posters.blob(1));
+            }
+        }
+        if (Info::hasTable(source, "backup_strip")) // not in older backups
+        {
+            Statement strips = source.prepare("SELECT video_id, data FROM backup_strip");
+            while (strips.step())
+            {
+                work(PictureStrip::file(paths_.thumbnails, strips.integer(0)), strips.blob(1));
+            }
+        }
+    };
+    std::set<std::filesystem::path> same;
+    forEach(
+        [&same](const std::filesystem::path& file, const QByteArray& picture)
+        {
+            if (Files::read(file) == picture)
+            {
+                same.insert(file);
+            }
+        });
+    // First, so that if writing fails, no picture is left that belongs to another video.
+    Files::removeOthers(paths_.thumbnails, same);
+    forEach(
+        [&same](const std::filesystem::path& file, const QByteArray& picture)
+        {
+            if (!same.contains(file))
+            {
+                Files::write(file, picture);
+            }
+        });
+}
+
 UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::path& backup,
                                                       const RestoreOptions& options) const
 {
@@ -314,6 +384,9 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
             {
                 db.exec(("DROP TABLE IF EXISTS " + std::string(table)).c_str());
             }
+            // Found on 2026-12-25: without this, the library kept the space of all the pictures in
+            // the backup, and had 137 MB instead of less than one.
+            db.exec("VACUUM");
         }
         LibraryStore store(staging); // brings an older backup up to date
         for (const auto& [from, to] : options.folderMap)
@@ -383,13 +456,10 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
     // Derived data belongs to the old library's video numbers, so it goes, and comes back from
     // the backup or from indexing.
     Files::removeDatabase(paths_.derivedDb);
-    for (const auto& entry : std::filesystem::directory_iterator(paths_.thumbnails, error))
-    {
-        std::filesystem::remove(entry.path(), error);
-    }
     try
     {
         Database source(backup, Database::Mode::ReadOnly);
+        restorePictures(source);
         if (Info::hasTable(source, "backup_media_info"))
         {
             {
@@ -402,21 +472,6 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
                          "UPDATE stage_run SET state = 'pending', attempts = 0, crashes = 0 WHERE "
                          "state != 'done'");
             derived.exec("DETACH DATABASE backup");
-            Statement thumbnails = source.prepare("SELECT video_id, data FROM backup_thumbnail");
-            while (thumbnails.step())
-            {
-                Files::write(paths_.thumbnails / (std::to_string(thumbnails.integer(0)) + ".webp"),
-                             thumbnails.blob(1));
-            }
-            if (Info::hasTable(source, "backup_strip")) // not in older backups
-            {
-                Statement strips = source.prepare("SELECT video_id, data FROM backup_strip");
-                while (strips.step())
-                {
-                    Files::write(PictureStrip::file(paths_.thumbnails, strips.integer(0)),
-                                 strips.blob(1));
-                }
-            }
         }
 
         if (!options.keepSettings)
@@ -428,6 +483,7 @@ UserDataBackup::RestoreResult UserDataBackup::restore(const std::filesystem::pat
     {
         // The library is restored; thumbnails and details are rebuilt by indexing instead.
         Files::removeDatabase(paths_.derivedDb);
+        Files::removeOthers(paths_.thumbnails, {});
     }
 
     QSettings settings(Files::name(paths_.settings), QSettings::IniFormat);

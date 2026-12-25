@@ -7,6 +7,7 @@
 #include "library/SourceFile.hpp"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 
 #include <algorithm>
@@ -68,6 +69,8 @@ void LibraryWriter::restore(const QString& backup, const QString& settingsFile)
     ++generation_;
     bool ok = false;
     QString message;
+    QElapsedTimer sinceStart;
+    sinceStart.start();
     try
     {
         const UserDataBackup::RestoreResult result =
@@ -99,6 +102,9 @@ void LibraryWriter::restore(const QString& backup, const QString& settingsFile)
     {
         message = tr("The restore failed: %1").arg(QString::fromLocal8Bit(error.what()));
     }
+    // Without the message, which names folders.
+    qInfo("Restore: %s after %.1f s", ok ? "done" : "failed",
+          static_cast<double>(sinceStart.elapsed()) / 1000.0);
     emit restored(ok, message);
     open();
 }

@@ -11,6 +11,8 @@
 namespace fezbeky
 {
 
+class Database;
+
 class BackupError : public std::runtime_error
 {
 public:
@@ -74,6 +76,9 @@ public:
     RestoreResult restore(const std::filesystem::path& backup, const RestoreOptions& options) const;
 
 private:
+    // Makes the thumbnails folder hold what the backup holds, which can be nothing.
+    void restorePictures(Database& source) const;
+
     Paths paths_;
 };
 

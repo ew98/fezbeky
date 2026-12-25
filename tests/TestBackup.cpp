@@ -4,12 +4,16 @@
 #include "db/Database.hpp"
 #include "db/DerivedStore.hpp"
 #include "db/LibraryStore.hpp"
+#include "db/UserDataBackup.hpp"
 
 #include <QFile>
 #include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
+#include <chrono>
 
 using namespace fezbeky;
 
@@ -302,6 +306,86 @@ private slots:
         }
         QCOMPARE(kept, damaged);
         QCOMPARE(keptJournal, journal);
+    }
+
+    // Found on 2026-12-25: every picture was written again. After a restore, the next search for
+    // duplicates started from nothing, because it goes by the dates of the picture strips. And the
+    // library kept the space that the pictures had taken in the backup.
+    void picturesThatAreTheSameAreLeftAlone()
+    {
+        const QTemporaryDir dir;
+        const std::filesystem::path root(dir.path().toStdString());
+        const UserDataBackup::Paths paths{root / "library.db", root / "derived.db",
+                                          root / "thumbnails", root / "settings.ini"};
+        std::filesystem::create_directories(paths.thumbnails);
+        {
+            LibraryStore store(paths.libraryDb);
+            const std::int64_t volume =
+                store.volumeId(QStringLiteral("disk"), QStringLiteral("Disk"));
+            store.applyScan(volume, store.beginScan(),
+                            {{"same.mp4", 1, 1, "a", false},
+                             {"changed.mp4", 2, 1, "b", false},
+                             {"deleted.mp4", 3, 1, "c", false}});
+            const DerivedStore derived(paths.derivedDb, DerivedStore::Mode::Writer);
+        }
+        std::vector<std::int64_t> ids;
+        for (const VideoRecord& video : LibraryStore(paths.libraryDb).videos())
+        {
+            ids.push_back(video.id);
+        }
+        QCOMPARE(ids.size(), 3u);
+        const auto poster = [&paths](std::int64_t id)
+        {
+            return paths.thumbnails / (std::to_string(id) + ".webp");
+        };
+        const auto strip = [&paths](std::int64_t id)
+        {
+            return PictureStrip::file(paths.thumbnails, id);
+        };
+        const auto write = [](const std::filesystem::path& path, const QByteArray& bytes)
+        {
+            QFile file(QFile::decodeName(path.c_str()));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+        };
+        const auto read = [](const std::filesystem::path& path)
+        {
+            QFile file(QFile::decodeName(path.c_str()));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray picture(1'000'000, 'p');
+        for (const std::int64_t id : ids)
+        {
+            write(poster(id), picture + QByteArray::number(id));
+            write(strip(id), picture + QByteArray::number(id));
+        }
+        UserDataBackup(paths).create(root / "backup.db", true);
+
+        const auto earlier =
+            std::filesystem::last_write_time(strip(ids[0])) - std::chrono::hours(1);
+        for (const auto& file : {poster(ids[0]), strip(ids[0])})
+        {
+            std::filesystem::last_write_time(file, earlier);
+        }
+        write(strip(ids[1]), "another picture");
+        std::filesystem::remove(poster(ids[2]));
+        const std::int64_t later = *std::max_element(ids.begin(), ids.end()) + 100;
+        write(poster(later), "of a video that isn't in the backup");
+        UserDataBackup(paths).restore(root / "backup.db", {});
+
+        QCOMPARE(std::filesystem::last_write_time(poster(ids[0])), earlier);
+        QCOMPARE(std::filesystem::last_write_time(strip(ids[0])), earlier);
+        for (const std::int64_t id : ids)
+        {
+            QCOMPARE(read(poster(id)), picture + QByteArray::number(id));
+            QCOMPARE(read(strip(id)), picture + QByteArray::number(id));
+        }
+        QVERIFY(!std::filesystem::exists(poster(later)));
+        QVERIFY(std::filesystem::file_size(paths.libraryDb) < 1'000'000);
+
+        // Without pictures in the backup, a number may mean another video than before.
+        UserDataBackup(paths).create(root / "small.db", false);
+        UserDataBackup(paths).restore(root / "small.db", {});
+        QVERIFY(std::filesystem::is_empty(paths.thumbnails));
     }
 
     void refusesWhileTheAppIsOpen()
