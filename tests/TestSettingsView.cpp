@@ -189,6 +189,96 @@ private slots:
         library_->removeFolder(dir_.filePath(QStringLiteral("Other")));
     }
 
+    // Found on 2026-12-24: Esc ended the change instead of only closing the suggestions.
+    void escapeClosesTheSuggestionsFirst()
+    {
+        const QString folder = dir_.filePath(QStringLiteral("Change me/Now"));
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(library_->addFolder(folder).isEmpty());
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY((row = rowOf(view_->rootObject(), folder)));
+        QTest::qWait(200); // laid out
+        click(findShown(row, QStringLiteral("changeFolder")));
+        QQuickItem* field = nullptr;
+        QTRY_VERIFY((field = findShown(row, QStringLiteral("changeField"))));
+        QTRY_VERIFY(field->hasActiveFocus());
+        const QString typed = dir_.filePath(QStringLiteral("Change me/N"));
+        QVERIFY(field->setProperty("text", typed));
+        QVERIFY(QMetaObject::invokeMethod(field, "completeNow"));
+        QTRY_VERIFY(field->property("suggesting").toBool());
+        QTest::keyClick(view_.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!field->property("suggesting").toBool());
+        QVERIFY(row->property("editing").toBool());
+        QCOMPARE(field->property("text").toString(), typed);
+
+        // Browse… starts beside the folder being changed.
+        auto* picker = view_->rootObject()->findChild<QObject*>(QStringLiteral("folderPicker"));
+        QVERIFY(picker);
+        click(findShown(row, QStringLiteral("changeBrowse")));
+        QTRY_VERIFY(picker->property("opened").toBool());
+        QCOMPARE(picker->property("folder").toUrl(),
+                 QUrl::fromLocalFile(dir_.filePath(QStringLiteral("Change me"))));
+        QVERIFY(QMetaObject::invokeMethod(picker, "reject"));
+        QTRY_VERIFY(!picker->property("visible").toBool());
+
+        field->forceActiveFocus();
+        QTest::keyClick(view_.get(), Qt::Key_Escape);
+        QVERIFY(!row->property("editing").toBool());
+        library_->removeFolder(folder);
+    }
+
+    // Found on 2026-12-24: with the box low in the window, one of eight suggestions could be seen.
+    void suggestionsStayInTheWindow()
+    {
+        for (int i = 1; i <= 8; ++i)
+        {
+            QVERIFY(QDir().mkpath(dir_.filePath(QStringLiteral("Many/folder %1").arg(i))));
+        }
+        QQuickItem* field = nullptr;
+        QTRY_VERIFY((field = findShown(view_->rootObject(), QStringLiteral("addPath"))));
+        const auto* list = field->findChild<QObject*>(QStringLiteral("pathSuggestions"));
+        QVERIFY(list);
+        const auto restoreSize = qScopeGuard(
+            [this]
+            {
+                view_->resize(1000, 600);
+            });
+        const auto top = [&]
+        {
+            return field->mapToScene({}).y() + list->property("y").toDouble();
+        };
+        const auto fits = [&]
+        {
+            return top() >= 0 && top() + list->property("height").toDouble() <= view_->height();
+        };
+        for (const int height : {1000, qRound(field->mapToScene({}).y() + field->height()) + 30})
+        {
+            view_->resize(1000, height);
+            QTRY_COMPARE(view_->rootObject()->height(), height);
+            field->forceActiveFocus();
+            QVERIFY(field->setProperty("text", dir_.filePath(QStringLiteral("Many/"))));
+            QVERIFY(QMetaObject::invokeMethod(field, "completeNow"));
+            QTRY_VERIFY(field->property("suggesting").toBool());
+            QTRY_VERIFY(list->property("height").toDouble() > 100);
+            QVERIFY(fits());
+            const bool above = top() < field->mapToScene({}).y();
+            QCOMPARE(above, height != 1000);
+            QVERIFY(QMetaObject::invokeMethod(field, "close"));
+            QTRY_VERIFY(!field->property("suggesting").toBool());
+        }
+        QVERIFY(field->setProperty("text", QString()));
+    }
+
+    // Found on 2026-12-24: Browse… offered such a folder, and then it was "not there".
+    void aNameEndingInASpaceCanBeAdded()
+    {
+        const QString folder = dir_.filePath(QStringLiteral("ends with a space "));
+        QVERIFY(QDir().mkpath(folder));
+        QCOMPARE(library_->addFolder(QUrl::fromLocalFile(folder).toString()), QString());
+        QCOMPARE(settings_->videoFolders(), QStringList{folder});
+        library_->removeFolder(folder);
+    }
+
     void removeWaitsForUndo()
     {
         const QString kept = dir_.filePath(QStringLiteral("Kept"));

@@ -37,10 +37,10 @@ public:
     // suggestion is the text with its last part completed, ending in "/".
     Q_INVOKABLE void complete(const QString& text);
     Q_INVOKABLE void clear();
-    // The path with "~" expanded, if it names a folder; otherwise an empty string.
-    Q_INVOKABLE QString folder(const QString& text) const;
-    // The same as a file: URL, or an empty one.
+    // The folder typed, as a file: URL; empty if there is none.
     Q_INVOKABLE QUrl folderUrl(const QString& text) const;
+    // The folder that holds this path, or the next one above that is there.
+    Q_INVOKABLE QUrl parentUrl(const QString& path) const;
 
     // How well name matches what was typed, ignoring case: higher is better, negative is no
     // match. Every typed character must appear in order. A match at the start, at the start of
@@ -53,8 +53,6 @@ signals:
     void suggestionsChanged();
 
 private:
-    static QString expanded(const QString& text);
-
     QStringList suggestions_;
     int request_ = 0;
     std::unique_ptr<QThreadPool> pool_;

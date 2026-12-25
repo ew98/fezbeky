@@ -123,6 +123,7 @@ ColumnLayout {
 
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: qsTr("%1 will be removed in %2 s").arg(folderRow.modelData).arg(
                             Math.max(1, Math.ceil(((folderSettings.waitingRemovals[folderRow.modelData] || 0) - folderSettings.now) / 1000)))
                         elide: Text.ElideMiddle
@@ -145,6 +146,7 @@ ColumnLayout {
                     Label {
                         Layout.fillWidth: true
                         text: folderRow.modelData
+                        textFormat: Text.PlainText // a path can hold "<" or "&"
                         elide: Text.ElideMiddle
                     }
 
@@ -198,9 +200,12 @@ ColumnLayout {
                         Accessible.name: qsTr("New path of the folder")
                         onAccepted: folderRow.save(text)
                         onTextChanged: changeError.text = ""
+                        // Found on 2026-12-24: Esc ended the change when it should only have closed the
+                        // suggestions. Not accepted here, it goes on to the box itself, which does that.
                         Keys.onEscapePressed: event => {
-                            folderRow.editing = false
-                            event.accepted = true
+                            event.accepted = !changeField.suggesting
+                            if (event.accepted)
+                                folderRow.editing = false
                         }
                     }
 
@@ -211,9 +216,11 @@ ColumnLayout {
                     }
 
                     Button {
+                        objectName: "changeBrowse"
                         text: qsTr("Browse…")
                         onClicked: {
                             folderPicker.changedRow = folderRow
+                            folderPicker.startBeside(folderRow.modelData)
                             folderPicker.open()
                         }
                     }
@@ -230,6 +237,7 @@ ColumnLayout {
                     visible: folderRow.editing && text !== ""
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     color: Theme.danger
                 }
             }
@@ -285,11 +293,13 @@ ColumnLayout {
         visible: text !== ""
         Layout.fillWidth: true
         wrapMode: Text.Wrap
+        textFormat: Text.PlainText
         color: Theme.danger
     }
 
     FolderPicker {
         id: folderPicker
+        objectName: "folderPicker"
 
         property Item changedRow: null // the folder row whose path is being changed, if any
 

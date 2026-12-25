@@ -66,6 +66,13 @@ private:
         QTest::mouseDClick(view_.get(), Qt::LeftButton, {}, centre(entry(name)));
     }
 
+    // The red text; empty if there is none.
+    QString problem() const
+    {
+        const QQuickItem* label = find(view_->contentItem(), QStringLiteral("pickerProblem"));
+        return label ? label->property("text").toString() : QString();
+    }
+
     QUrl shown() const
     {
         return picker_->property("folder").toUrl();
@@ -179,6 +186,78 @@ private slots:
         QVERIFY(path->setProperty("text", dir_.filePath(QStringLiteral("Nowhere"))));
         QTest::keyClick(view_.get(), Qt::Key_Return);
         QCOMPARE(shown(), folder(QStringLiteral("Films/Alps 100% #1")));
+    }
+
+    // Found on 2026-12-24: a path typed without Enter was ignored, and the button added the folder
+    // shown, which could hold far more.
+    void addsTheFolderTyped()
+    {
+        QSignalSpy chosen(picker_, SIGNAL(chosen(QUrl)));
+        QQuickItem* path = find(view_->contentItem(), QStringLiteral("pickerPath"));
+        QQuickItem* add = find(view_->contentItem(), QStringLiteral("pickerAdd"));
+        QVERIFY(path && add);
+        path->forceActiveFocus();
+        QVERIFY(path->setProperty("text", dir_.filePath(QStringLiteral("Films/Beac"))));
+        click(QStringLiteral("pickerAdd"));
+        QCOMPARE(chosen.count(), 0);
+        QVERIFY(picker_->property("opened").toBool());
+        QVERIFY(problem().contains(QStringLiteral("There is no folder at")));
+
+        QVERIFY(path->setProperty("text", dir_.filePath(QStringLiteral("Films/Beach/"))));
+        QCOMPARE(problem(), QString());
+        QCOMPARE(add->property("text").toString(), QStringLiteral("Add “Beach”"));
+        click(QStringLiteral("pickerAdd"));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen[0][0].toUrl(), folder(QStringLiteral("Films/Beach")));
+    }
+
+    // Whatever was done last counts: a click in the list replaces a path half typed.
+    void aClickReplacesWhatWasTyped()
+    {
+        QSignalSpy chosen(picker_, SIGNAL(chosen(QUrl)));
+        QQuickItem* path = find(view_->contentItem(), QStringLiteral("pickerPath"));
+        QVERIFY(path);
+        QVERIFY(path->setProperty("text", QStringLiteral("/somewhere")));
+        QTest::mouseClick(view_.get(), Qt::LeftButton, {}, centre(entry(QStringLiteral("Beach"))));
+        QCOMPARE(path->property("text").toString(), dir_.filePath(QStringLiteral("Films/")));
+        click(QStringLiteral("pickerAdd"));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen[0][0].toUrl(), folder(QStringLiteral("Films/Beach")));
+    }
+
+    // Found on 2026-12-24: the message stayed after going elsewhere, even in the next use.
+    void aProblemIsForgotten()
+    {
+        QQuickItem* path = find(view_->contentItem(), QStringLiteral("pickerPath"));
+        QVERIFY(path);
+        const auto fail = [&]
+        {
+            path->forceActiveFocus();
+            path->setProperty("text", dir_.filePath(QStringLiteral("Nowhere")));
+            QTest::keyClick(view_.get(), Qt::Key_Return);
+            return !problem().isEmpty();
+        };
+        QVERIFY(fail());
+        click(QStringLiteral("pickerUp"));
+        QCOMPARE(problem(), QString());
+        QVERIFY(fail());
+        QVERIFY(QMetaObject::invokeMethod(picker_, "reject"));
+        QTRY_VERIFY(!picker_->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(picker_, "open"));
+        QTRY_VERIFY(picker_->property("opened").toBool());
+        QCOMPARE(problem(), QString());
+    }
+
+    // Found on 2026-12-24: "Movies 10" came before "Movies 2", though not in the suggestions.
+    void numbersAreInOrder()
+    {
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Numbers/Movies 10")));
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Numbers/movies 2")));
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("Numbers/Alps")));
+        picker_->setProperty("folder", folder(QStringLiteral("Numbers")));
+        QTRY_VERIFY(entry(QStringLiteral("Movies 10")));
+        QTRY_VERIFY(entry(QStringLiteral("Alps"))->y() < entry(QStringLiteral("movies 2"))->y());
+        QVERIFY(entry(QStringLiteral("movies 2"))->y() < entry(QStringLiteral("Movies 10"))->y());
     }
 
     void goesUpAndUsesTheKeyboard()

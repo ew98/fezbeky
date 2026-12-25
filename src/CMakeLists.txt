@@ -39,7 +39,7 @@ add_library(fezbeky_library STATIC
     db/DerivedStore.cpp db/DerivedStore.hpp
     db/ComparisonStore.cpp db/ComparisonStore.hpp
     db/UserDataBackup.cpp db/UserDataBackup.hpp
-    library/SourceFile.cpp library/SourceFile.hpp
+    library/SourceFile.cpp library/SourceFile.hpp library/FolderPath.cpp library/FolderPath.hpp
     library/DuplicateChecker.cpp library/DuplicateChecker.hpp
     library/FileIdentifier.cpp library/FileIdentifier.hpp
     library/FolderScanner.cpp library/FolderScanner.hpp
@@ -136,7 +136,8 @@ qt_add_qml_module(fezbeky_ui URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/WindowEdges.cpp ui/WindowEdges.hpp ui/CursorTheme.cpp ui/CursorTheme.hpp
         ui/DuplicateFinder.cpp ui/DuplicateFinder.hpp ui/VideoTrash.cpp ui/VideoTrash.hpp
         ui/CommandLine.cpp ui/CommandLine.hpp ui/LogFolder.cpp ui/LogFolder.hpp
-        ui/LicenceNotices.cpp ui/LicenceNotices.hpp ui/PathCompleter.cpp ui/PathCompleter.hpp)
+        ui/LicenceNotices.cpp ui/LicenceNotices.hpp ui/PathCompleter.cpp ui/PathCompleter.hpp
+        ui/NaturalFolderOrder.cpp ui/NaturalFolderOrder.hpp)
 target_include_directories(fezbeky_ui PUBLIC ui)
 target_link_libraries(fezbeky_ui PUBLIC fezbeky_player_client fezbeky_catalog fezbeky_duplicates fezbeky_trash
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)

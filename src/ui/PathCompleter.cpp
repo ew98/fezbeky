@@ -2,11 +2,10 @@
 #include "ui/PathCompleter.hpp"
 
 #include "core/NaturalOrder.hpp"
-#include "library/SourceFile.hpp"
+#include "library/FolderPath.hpp"
 
 #include <QDir>
 #include <QDirIterator>
-#include <QFile>
 #include <QMetaObject>
 #include <QThreadPool>
 
@@ -43,44 +42,29 @@ void PathCompleter::clear()
     }
 }
 
-QString PathCompleter::expanded(const QString& text)
-{
-    if (text == u"~" || text.startsWith(u"~/"))
-    {
-        return QDir::homePath() + text.mid(1);
-    }
-    return text;
-}
-
-QString PathCompleter::folder(const QString& text) const
-{
-    const QString path = QDir::cleanPath(expanded(text.trimmed()));
-    if (!QDir::isAbsolutePath(path))
-    {
-        return {};
-    }
-    const auto stat = SourceFile::stat(QFile::encodeName(path).toStdString());
-    return stat && stat->directory ? path : QString();
-}
-
 QUrl PathCompleter::folderUrl(const QString& text) const
 {
-    const QString path = folder(text);
+    const QString path = FolderPath::existing(text);
     return path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path);
+}
+
+QUrl PathCompleter::parentUrl(const QString& path) const
+{
+    return QUrl::fromLocalFile(FolderPath::nearestParent(path));
 }
 
 void PathCompleter::complete(const QString& text)
 {
     const int request = ++request_;
     const qsizetype slash = text.lastIndexOf(u'/');
-    if (slash < 0 || !QDir::isAbsolutePath(expanded(text)))
+    if (slash < 0 || !QDir::isAbsolutePath(FolderPath::expanded(text)))
     {
         clear();
         return;
     }
     const QString typedParent = text.left(slash + 1); // as typed, ending in '/'
     const QString typed = text.mid(slash + 1);
-    const QString parent = expanded(typedParent);
+    const QString parent = FolderPath::expanded(typedParent);
     pool_->clear(); // only the latest counts
     pool_->start(
         // The destructor waits for this, so the completer is there while it runs.

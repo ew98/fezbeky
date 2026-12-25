@@ -15,6 +15,8 @@ Dialog {
     property url folder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
     property url selected: ""
     readonly property url choice: selected.toString() !== "" ? selected : folder
+    // Whether the box has a path that nobody went to yet.
+    readonly property bool typing: typedPath.text.trim() !== "" && withoutSlash(typedPath.text) !== pathOf(folder)
 
     property bool replacing: false // for a folder being changed, not added
     signal chosen(url folder)
@@ -23,9 +25,22 @@ Dialog {
         return decodeURIComponent(url.toString().replace(/^file:\/\//, "")) || "/"
     }
 
-    function nameOf(url) {
-        const path = pathOf(url)
-        return path === "/" ? path : path.replace(/\/+$/, "").split("/").pop()
+    function withoutSlash(path) {
+        return path.replace(/\/+$/, "") || "/"
+    }
+
+    function nameOf(path) {
+        return path === "/" ? path : withoutSlash(path).split("/").pop()
+    }
+
+    // Shows the folder that holds this one, for a folder that was renamed or moved.
+    function startBeside(path) {
+        picker.folder = completer.parentUrl(path)
+    }
+
+    function showWhereWeAre() {
+        const path = picker.pathOf(picker.folder)
+        typedPath.text = path === "/" ? path : path + "/"
     }
 
     function goInto(url) {
@@ -34,20 +49,27 @@ Dialog {
         picker.selected = ""
         picker.folder = url
         list.currentIndex = -1
-        const path = picker.pathOf(url)
-        typedPath.text = path === "/" ? path : path + "/"
+        pathProblem.text = "" // found on 2026-12-24: it stayed, even after closing the window
+        picker.showWhereWeAre()
         list.forceActiveFocus()
     }
 
-    // Goes to a typed path, if it is a folder.
-    function goTo(text) {
-        const url = completer.folderUrl(text)
-        if (url.toString() === "") {
-            pathProblem.text = qsTr("There is no folder at %1.").arg(text.trim())
+    // The folder typed; if there is none, it says so and returns an empty URL.
+    function typedFolder() {
+        const url = completer.folderUrl(typedPath.text)
+        if (url.toString() === "")
+            pathProblem.text = qsTr("There is no folder at %1.").arg(typedPath.text.trim())
+        return url
+    }
+
+    function choose() {
+        // Found on 2026-12-24: a path typed without Enter was ignored, and the folder shown was
+        // added, which could hold far more than the one typed.
+        const folder = picker.typing ? picker.typedFolder() : picker.choice
+        if (folder.toString() === "")
             return
-        }
-        pathProblem.text = ""
-        picker.goInto(url)
+        picker.accept()
+        picker.chosen(folder)
     }
 
     parent: Overlay.overlay
@@ -81,16 +103,24 @@ Dialog {
                 Layout.fillWidth: true
                 Accessible.name: qsTr("Path of the folder to show")
                 placeholderText: qsTr("Type a path, e.g. /media")
-                onAccepted: picker.goTo(text)
-                onTextEdited: pathProblem.text = ""
+                onAccepted: picker.goInto(picker.typedFolder())
+                onTextChanged: {
+                    pathProblem.text = ""
+                    if (picker.typing) {
+                        picker.selected = ""
+                        list.currentIndex = -1
+                    }
+                }
             }
         }
 
         Label {
             id: pathProblem
+            objectName: "pickerProblem"
             visible: text !== ""
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText // a path can hold "<" or "&"
             color: Theme.danger
         }
 
@@ -112,11 +142,12 @@ Dialog {
                 view: list
             }
 
-            model: FolderListModel {
-                id: folders
-                folder: picker.folder
-                showFiles: false
-                sortCaseSensitive: false
+            model: NaturalFolderOrder {
+                sourceModel: FolderListModel {
+                    id: folders
+                    folder: picker.folder
+                    showFiles: false
+                }
             }
 
             // As in the Files app: Ctrl+L or "/" to type a path.
@@ -140,6 +171,7 @@ Dialog {
                 } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
                     const next = currentIndex + (event.key === Qt.Key_Down ? 1 : -1)
                     if (next >= 0 && next < count) {
+                        picker.showWhereWeAre()
                         currentIndex = next
                         picker.selected = currentItem.fileUrl
                     }
@@ -159,6 +191,7 @@ Dialog {
                 highlighted: ListView.isCurrentItem
                 focusPolicy: Qt.NoFocus
                 onClicked: {
+                    picker.showWhereWeAre() // instead of a path half typed
                     list.currentIndex = index
                     picker.selected = fileUrl
                     list.forceActiveFocus()
@@ -185,8 +218,8 @@ Dialog {
             wrapMode: Text.Wrap
             color: Theme.dim
             text: picker.replacing
-                ? qsTr("Type a path above, or double-click a folder to go into it. The button uses the folder you are in, or the one you clicked.")
-                : qsTr("Type a path above, or double-click a folder to go into it. The button adds the folder you are in, or the one you clicked.")
+                ? qsTr("Type a path above, or double-click a folder to go into it. The button uses the folder you typed or clicked, or else the one you are in.")
+                : qsTr("Type a path above, or double-click a folder to go into it. The button adds the folder you typed or clicked, or else the one you are in.")
         }
 
         RowLayout {
@@ -200,17 +233,24 @@ Dialog {
                 onClicked: picker.reject()
             }
             Button {
+                id: addButton
                 objectName: "pickerAdd"
                 Layout.maximumWidth: 420
                 highlighted: true
-                // On a button "&" marks a shortcut key, and "&&" shows one "&".
-                readonly property string name: picker.nameOf(picker.choice).replace(/&/g, "&&")
-                text: picker.replacing ? qsTr("Use “%1”").arg(name) : qsTr("Add “%1”").arg(name)
-                onClicked: {
-                    const folder = picker.choice
-                    picker.accept()
-                    picker.chosen(folder)
+                readonly property string name: picker.nameOf(picker.typing ? typedPath.text.trim() : picker.pathOf(picker.choice))
+                readonly property string shown: picker.replacing ? qsTr("Use “%1”").arg(name) : qsTr("Add “%1”").arg(name)
+                // On a button "&" marks a shortcut key, and "&&" one "&".
+                text: shown.replace(/&/g, "&&")
+                // Qt's own would take "<b>" in a name for formatting.
+                contentItem: Label {
+                    text: addButton.shown
+                    textFormat: Text.PlainText
+                    color: addButton.palette.brightText
+                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                 }
+                onClicked: picker.choose()
             }
         }
     }

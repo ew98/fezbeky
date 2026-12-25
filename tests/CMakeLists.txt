@@ -33,6 +33,7 @@ add_test(NAME SourceLint COMMAND python3 "${PROJECT_SOURCE_DIR}/tools/lint_sourc
 
 fezbeky_test(TestLibraryStore fezbeky_library)
 fezbeky_test(TestFolderScanner fezbeky_library)
+fezbeky_test(TestFolderPath fezbeky_library)
 fezbeky_test(TestVolumeResolver fezbeky_library)
 fezbeky_test(TestLibraryWriter fezbeky_catalog)
 fezbeky_test(TestTrashMover fezbeky_trash)

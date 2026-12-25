@@ -99,6 +99,7 @@ ColumnLayout {
         visible: text !== ""
         Layout.fillWidth: true
         wrapMode: Text.Wrap
+        textFormat: Text.PlainText // it can name a file
         color: ok ? Theme.text : Theme.danger
     }
 
@@ -155,6 +156,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 visible: (confirmRestore.info.folders || []).length > 0
+                textFormat: Text.PlainText
                 text: qsTr("Video folders: %1").arg((confirmRestore.info.folders || []).join(", "))
             }
 

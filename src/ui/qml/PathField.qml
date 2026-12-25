@@ -32,6 +32,14 @@ TextField {
         field.chosen = -1
     }
 
+    // Below the box, or above it if there is more room and the list needs it.
+    function placeList() {
+        const top = field.mapToItem(null, 0, 0).y
+        const below = (field.Window.height || 0) - top - field.height - 4
+        popup.above = popup.implicitHeight > below && top - 4 > below
+        popup.height = Math.min(popup.implicitHeight, popup.above ? top - 4 : below)
+    }
+
     selectByMouse: true
     onTextEdited: {
         field.chosen = -1
@@ -71,17 +79,23 @@ TextField {
         id: popup
         objectName: "pathSuggestions"
 
-        y: field.height + 2
+        // Found on 2026-12-24: with the box low in the window, most of the list was outside it.
+        property bool above: false
+
+        y: above ? -height - 2 : field.height + 2
         width: field.width
         padding: 2
         visible: field.activeFocus && completer.suggestions.length > 0
         closePolicy: Popup.NoAutoClose // it follows the box; the box closes it
         focus: false
+        onAboutToShow: field.placeList()
+        onImplicitHeightChanged: if (visible) field.placeList()
 
         contentItem: ListView {
             id: list
             implicitHeight: contentHeight
-            interactive: false
+            interactive: contentHeight > height
+            clip: true
             model: completer.suggestions
             currentIndex: field.chosen
 

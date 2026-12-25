@@ -36,8 +36,14 @@ ApplicationWindow {
     palette.button: Theme.raised
     palette.text: Theme.text
     palette.windowText: Theme.text
-    palette.buttonText: Theme.text
-    palette.brightText: Theme.text
+    // Found on 2026-12-24: buttons that couldn't be used looked like the others. Each state is named,
+    // because "palette.buttonText: Theme.text" is evaluated last and sets the colour for all of them.
+    palette.active.buttonText: Theme.text
+    palette.active.brightText: Theme.text
+    palette.inactive.buttonText: Theme.text
+    palette.inactive.brightText: Theme.text
+    palette.disabled.buttonText: Theme.disabled
+    palette.disabled.brightText: Theme.disabled
     palette.placeholderText: Theme.dim
     palette.highlight: Theme.accent
     palette.highlightedText: "white"

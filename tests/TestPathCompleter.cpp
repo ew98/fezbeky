@@ -102,9 +102,9 @@ private slots:
         PathCompleter completer;
         completer.complete(QStringLiteral("~/Cam"));
         QTRY_COMPARE(completer.suggestions(), QStringList{QStringLiteral("~/Camera/")});
-        QCOMPARE(completer.folder(QStringLiteral("~/Camera/")), at(QStringLiteral("Camera")));
-        QCOMPARE(completer.folder(QStringLiteral("~/Nothing")), QString());
-        QCOMPARE(completer.folder(QStringLiteral("relative")), QString());
+        QCOMPARE(completer.folderUrl(QStringLiteral("~/Camera/")),
+                 QUrl::fromLocalFile(at(QStringLiteral("Camera"))));
+        QCOMPARE(completer.folderUrl(QStringLiteral("~/Nothing")), QUrl());
     }
 
     void onlyTheLatestCounts()

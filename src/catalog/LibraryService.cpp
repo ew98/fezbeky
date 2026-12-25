@@ -5,7 +5,7 @@
 #include "db/LibraryStore.hpp"
 #include "db/UserDataBackup.hpp"
 #include "index/WorkerProtocol.hpp"
-#include "library/SourceFile.hpp"
+#include "library/FolderPath.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -245,27 +245,15 @@ std::shared_ptr<const LibrarySnapshot> LibraryService::snapshot() const
 
 QString LibraryService::folderOf(const QString& pathOrUrl, QString& problem)
 {
-    QString path = pathOrUrl.trimmed();
-    const QUrl url(path);
-    if (url.isLocalFile())
+    const QUrl url(pathOrUrl);
+    const QString typed = url.isLocalFile() ? url.toLocalFile() : pathOrUrl;
+    const QString path = FolderPath::existing(typed);
+    if (path.isEmpty())
     {
-        path = url.toLocalFile();
-    }
-    if (path.startsWith(u'~'))
-    {
-        path.replace(0, 1, QDir::homePath());
-    }
-    if (!QDir::isAbsolutePath(path))
-    {
-        problem = tr("Enter a full folder path, starting with /.");
-        return {};
-    }
-    path = QDir::cleanPath(path);
-    const auto stat = SourceFile::stat(QFile::encodeName(path).toStdString());
-    if (!stat || !stat->directory)
-    {
-        problem = tr("There is no folder at %1.").arg(path);
-        return {};
+        const QString full = FolderPath::expanded(typed.trimmed());
+        problem = QDir::isAbsolutePath(full)
+                      ? tr("There is no folder at %1.").arg(QDir::cleanPath(full))
+                      : tr("Enter a full folder path, starting with /.");
     }
     return path;
 }
