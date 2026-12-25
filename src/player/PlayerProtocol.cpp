@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "player/PlayerProtocol.hpp"
 
+#include "ipc/MessageFormat.hpp"
+
 #include <QCborArray>
 
-#include <cstddef>
 #include <utility>
 
 namespace fezbeky
@@ -14,7 +15,6 @@ namespace
 
 using Name = QLatin1StringView;
 
-constexpr Name kType("type");
 constexpr Name kGeneration("generation");
 constexpr Name kReason{"reason"};
 constexpr Name kBuffer("buffer");
@@ -39,22 +39,9 @@ QSize readSize(const QCborMap& map)
     return {number(map, kWidth), number(map, kHeight)};
 }
 
-// How one kind of message is written and read. A message without one doesn't compile.
-template <typename Message> struct Format;
+} // namespace
 
-// For messages that say everything with their type.
-template <typename Message> struct EmptyFormat
-{
-    static void write(QCborMap&, const Message&)
-    {
-    }
-    static Message read(const QCborMap&)
-    {
-        return {};
-    }
-};
-
-template <> struct Format<PlayerProtocol::Start>
+template <> struct MessageFormat<PlayerProtocol::Start>
 {
     static constexpr Name kKind{"start"};
     static constexpr Name kRenderNode{"renderNode"};
@@ -69,7 +56,7 @@ template <> struct Format<PlayerProtocol::Start>
     }
 };
 
-template <> struct Format<PlayerProtocol::Load>
+template <> struct MessageFormat<PlayerProtocol::Load>
 {
     static constexpr Name kKind{"load"};
     static constexpr Name kPath{"path"};
@@ -86,7 +73,7 @@ template <> struct Format<PlayerProtocol::Load>
     }
 };
 
-template <> struct Format<PlayerProtocol::Resize>
+template <> struct MessageFormat<PlayerProtocol::Resize>
 {
     static constexpr Name kKind{"resize"};
 
@@ -100,7 +87,7 @@ template <> struct Format<PlayerProtocol::Resize>
     }
 };
 
-template <> struct Format<PlayerProtocol::Command>
+template <> struct MessageFormat<PlayerProtocol::Command>
 {
     static constexpr Name kKind{"command"};
     static constexpr Name kWords{"args"};
@@ -120,7 +107,7 @@ template <> struct Format<PlayerProtocol::Command>
     }
 };
 
-template <> struct Format<PlayerProtocol::SetProperty>
+template <> struct MessageFormat<PlayerProtocol::SetProperty>
 {
     static constexpr Name kKind{"set"};
 
@@ -135,7 +122,7 @@ template <> struct Format<PlayerProtocol::SetProperty>
     }
 };
 
-template <> struct Format<PlayerProtocol::ReleaseBuffer>
+template <> struct MessageFormat<PlayerProtocol::ReleaseBuffer>
 {
     static constexpr Name kKind{"release"};
 
@@ -150,7 +137,7 @@ template <> struct Format<PlayerProtocol::ReleaseBuffer>
     }
 };
 
-template <> struct Format<PlayerProtocol::BufferUnusable>
+template <> struct MessageFormat<PlayerProtocol::BufferUnusable>
 {
     static constexpr Name kKind{"unusable"};
 
@@ -165,12 +152,12 @@ template <> struct Format<PlayerProtocol::BufferUnusable>
     }
 };
 
-template <> struct Format<PlayerProtocol::Ping> : EmptyFormat<PlayerProtocol::Ping>
+template <> struct MessageFormat<PlayerProtocol::Ping> : EmptyMessageFormat<PlayerProtocol::Ping>
 {
     static constexpr Name kKind{"ping"};
 };
 
-template <> struct Format<PlayerProtocol::Hello>
+template <> struct MessageFormat<PlayerProtocol::Hello>
 {
     static constexpr Name kKind{"hello"};
     static constexpr Name kVersion{"version"};
@@ -185,12 +172,12 @@ template <> struct Format<PlayerProtocol::Hello>
     }
 };
 
-template <> struct Format<PlayerProtocol::Pong> : EmptyFormat<PlayerProtocol::Pong>
+template <> struct MessageFormat<PlayerProtocol::Pong> : EmptyMessageFormat<PlayerProtocol::Pong>
 {
     static constexpr Name kKind{"pong"};
 };
 
-template <> struct Format<PlayerProtocol::RendererChosen>
+template <> struct MessageFormat<PlayerProtocol::RendererChosen>
 {
     static constexpr Name kKind{"renderer"};
     static constexpr Name kGpu{"gpu"};
@@ -208,7 +195,7 @@ template <> struct Format<PlayerProtocol::RendererChosen>
     }
 };
 
-template <> struct Format<PlayerProtocol::BufferAdded>
+template <> struct MessageFormat<PlayerProtocol::BufferAdded>
 {
     static constexpr Name kKind{"buffer"};
     static constexpr Name kMemory{"memory"};
@@ -267,7 +254,7 @@ private:
     }
 };
 
-template <> struct Format<PlayerProtocol::FrameReady>
+template <> struct MessageFormat<PlayerProtocol::FrameReady>
 {
     static constexpr Name kKind{"frame"};
 
@@ -282,12 +269,13 @@ template <> struct Format<PlayerProtocol::FrameReady>
     }
 };
 
-template <> struct Format<PlayerProtocol::Loaded> : EmptyFormat<PlayerProtocol::Loaded>
+template <>
+struct MessageFormat<PlayerProtocol::Loaded> : EmptyMessageFormat<PlayerProtocol::Loaded>
 {
     static constexpr Name kKind{"loaded"};
 };
 
-template <> struct Format<PlayerProtocol::Failed>
+template <> struct MessageFormat<PlayerProtocol::Failed>
 {
     static constexpr Name kKind{"ended"};
     static constexpr Name kError{"error"};
@@ -302,7 +290,7 @@ template <> struct Format<PlayerProtocol::Failed>
     }
 };
 
-template <> struct Format<PlayerProtocol::NoPictures>
+template <> struct MessageFormat<PlayerProtocol::NoPictures>
 {
     static constexpr Name kKind{"no-pictures"};
 
@@ -316,7 +304,7 @@ template <> struct Format<PlayerProtocol::NoPictures>
     }
 };
 
-template <> struct Format<PlayerProtocol::PropertyChanged>
+template <> struct MessageFormat<PlayerProtocol::PropertyChanged>
 {
     static constexpr Name kKind{"property"};
 
@@ -331,58 +319,24 @@ template <> struct Format<PlayerProtocol::PropertyChanged>
     }
 };
 
-template <typename Messages> QCborMap encodeAny(const Messages& messages)
-{
-    return std::visit(
-        []<typename Message>(const Message& message)
-        {
-            QCborMap map;
-            map[kType] = Format<Message>::kKind;
-            Format<Message>::write(map, message);
-            return map;
-        },
-        messages);
-}
-
-template <typename Messages> std::optional<Messages> decodeAny(const QCborMap& map)
-{
-    const QString type = map[kType].toString();
-    std::optional<Messages> result;
-    const auto tryOne = [&]<std::size_t kIndex>()
-    {
-        using Message = std::variant_alternative_t<kIndex, Messages>;
-        if (type == Format<Message>::kKind)
-        {
-            result = Format<Message>::read(map);
-        }
-    };
-    [&]<std::size_t... kIndexes>(std::index_sequence<kIndexes...>)
-    {
-        (tryOne.template operator()<kIndexes>(), ...);
-    }(std::make_index_sequence<std::variant_size_v<Messages>>());
-    return result;
-}
-
-} // namespace
-
 QCborMap PlayerProtocol::encode(const ToPlayer& message)
 {
-    return encodeAny(message);
+    return MessageCodec<ToPlayer>::encode(message);
 }
 
 QCborMap PlayerProtocol::encode(const ToWindow& message)
 {
-    return encodeAny(message);
+    return MessageCodec<ToWindow>::encode(message);
 }
 
 std::optional<PlayerProtocol::ToPlayer> PlayerProtocol::decodeToPlayer(const QCborMap& map)
 {
-    return decodeAny<ToPlayer>(map);
+    return MessageCodec<ToPlayer>::decode(map);
 }
 
 std::optional<PlayerProtocol::ToWindow> PlayerProtocol::decodeToWindow(const QCborMap& map)
 {
-    return decodeAny<ToWindow>(map);
+    return MessageCodec<ToWindow>::decode(map);
 }
 
 } // namespace fezbeky

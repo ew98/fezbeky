@@ -18,6 +18,7 @@ struct ScanEntry
     std::int64_t mtimeNs = 0;
     QByteArray hash;
     bool settling = false;
+    bool operator==(const ScanEntry&) const = default;
 };
 
 } // namespace fezbeky

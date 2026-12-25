@@ -26,7 +26,7 @@ add_library(fezbeky_core STATIC
     core/QuitSignals.cpp core/QuitSignals.hpp
     core/UniqueFd.hpp
     core/VideoProperties.hpp
-    ipc/MessageChannel.cpp ipc/MessageChannel.hpp)
+    ipc/MessageChannel.cpp ipc/MessageChannel.hpp ipc/MessageFormat.hpp)
 target_include_directories(fezbeky_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(fezbeky_core PUBLIC Qt6::Core)
 # For ui/QmlTypes.hpp: tells QML what the classes named there look like.
@@ -47,6 +47,10 @@ add_library(fezbeky_library STATIC
     library/DriveMonitor.cpp library/DriveMonitor.hpp)
 target_link_libraries(fezbeky_library PUBLIC fezbeky_core Qt6::DBus unofficial::sqlite3::sqlite3)
 
+# What the app and the worker process say to each other.
+add_library(fezbeky_worker_protocol STATIC index/WorkerProtocol.cpp index/WorkerProtocol.hpp)
+target_link_libraries(fezbeky_worker_protocol PUBLIC fezbeky_core)
+
 # Code that decodes untrusted video files. Only the worker links it.
 add_library(fezbeky_decoder STATIC decoder/VideoReader.cpp decoder/VideoReader.hpp
     decoder/FfmpegLog.cpp decoder/FfmpegLog.hpp)
@@ -58,16 +62,15 @@ add_library(fezbeky_worker_tasks STATIC
     worker/IndexTask.cpp worker/IndexTask.hpp
     worker/LookTask.cpp worker/LookTask.hpp
     worker/WorkerHost.cpp worker/WorkerHost.hpp)
-target_link_libraries(fezbeky_worker_tasks PUBLIC fezbeky_decoder efsw::efsw)
+target_link_libraries(fezbeky_worker_tasks PUBLIC fezbeky_decoder fezbeky_worker_protocol efsw::efsw)
 
 add_executable(fezbeky-worker worker/main.cpp)
 target_link_libraries(fezbeky-worker PRIVATE fezbeky_worker_tasks)
 set_target_properties(fezbeky-worker PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_LIBEXECDIR}/${PROJECT_NAME}")
 
-add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.hpp
-    index/WorkerProtocol.hpp)
-target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library)
+add_library(fezbeky_worker_client STATIC index/WorkerSupervisor.cpp index/WorkerSupervisor.hpp)
+target_link_libraries(fezbeky_worker_client PUBLIC fezbeky_library fezbeky_worker_protocol)
 
 # The app's record of the videos and their tags, kept in step with the video folders.
 add_library(fezbeky_catalog STATIC
