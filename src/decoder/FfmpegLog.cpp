@@ -7,12 +7,12 @@ extern "C"
 }
 
 #include <QByteArray>
-#include <QFile>
 #include <QRegularExpression>
 #include <QtLogging>
 
 #include <cstdarg>
 #include <mutex>
+#include <utility>
 
 namespace fezbeky
 {
@@ -20,21 +20,32 @@ namespace fezbeky
 namespace
 {
 
-// Shared by the threads FFmpeg decodes on.
+// Shared by the threads FFmpeg decodes on, and by all files that are open.
 class Budget
 {
 public:
+    struct LeftOut
+    {
+        int messages = 0;
+        bool severalFiles = false;
+    };
+
     static Budget& instance()
     {
         static Budget budget;
         return budget;
     }
 
+    // Found on 2026-12-25: a second file started the count again, and the one that ended first was
+    // named for the messages of both.
     void begin()
     {
         const std::lock_guard lock(mutex_);
-        kept_ = 0;
-        leftOut_ = 0;
+        ++open_;
+        if (open_ > 1)
+        {
+            leftOut_.severalFiles = true;
+        }
     }
 
     // Whether this message is still kept.
@@ -46,23 +57,28 @@ public:
             ++kept_;
             return true;
         }
-        ++leftOut_;
+        ++leftOut_.messages;
         return false;
     }
 
-    int end()
+    // Nothing as long as another file is open.
+    LeftOut end()
     {
         const std::lock_guard lock(mutex_);
-        const int leftOut = leftOut_;
-        leftOut_ = 0;
+        --open_;
+        if (open_ > 0)
+        {
+            return {};
+        }
         kept_ = 0;
-        return leftOut;
+        return std::exchange(leftOut_, {});
     }
 
 private:
     std::mutex mutex_;
+    int open_ = 0;
     int kept_ = 0;
-    int leftOut_ = 0;
+    LeftOut leftOut_;
 };
 
 } // namespace
@@ -75,11 +91,11 @@ FfmpegLog::File::File(const std::filesystem::path& path) : path_(path)
 
 FfmpegLog::File::~File()
 {
-    const int leftOut = Budget::instance().end();
-    if (leftOut > 0)
+    const Budget::LeftOut leftOut = Budget::instance().end();
+    if (leftOut.messages > 0)
     {
-        qWarning("FFmpeg: %d more messages left out while reading %s", leftOut,
-                 QFile::encodeName(QString::fromStdString(path_.native())).constData());
+        qWarning("FFmpeg: %d more messages left out while reading %s", leftOut.messages,
+                 leftOut.severalFiles ? "several files" : path_.c_str());
     }
 }
 

@@ -99,6 +99,10 @@ void CrashHandler::install(const char* role)
     const char* dump = std::getenv("FEZBEKY_CORE_DUMP");
     CrashNote::dumpWanted = dump != nullptr && std::strcmp(dump, "1") == 0;
 
+    // Without a log, the first call makes the object for it, which needs memory. Found on
+    // 2026-12-25 with ThreadSanitizer: that was left to the crash itself.
+    AppLog::descriptor();
+
     // The first call loads a library, which must not happen during a crash.
     std::array<void*, 1> frame{};
     ::backtrace(frame.data(), 1);

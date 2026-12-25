@@ -7,7 +7,48 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <mutex>
+
 using namespace fezbeky;
+
+// Collects what is written to the log for as long as it lives. Found on 2026-12-25 with
+// ThreadSanitizer: the messages come from FFmpeg's threads, several at once, and the list had no
+// protection.
+class Messages
+{
+public:
+    Messages()
+    {
+        const std::lock_guard lock(mutex_);
+        texts_.clear();
+        before_ = qInstallMessageHandler(&Messages::add);
+    }
+
+    ~Messages()
+    {
+        qInstallMessageHandler(before_);
+    }
+
+    Messages(const Messages&) = delete;
+    Messages& operator=(const Messages&) = delete;
+
+    QStringList texts() const
+    {
+        const std::lock_guard lock(mutex_);
+        return texts_;
+    }
+
+private:
+    static void add(QtMsgType, const QMessageLogContext&, const QString& text)
+    {
+        const std::lock_guard lock(mutex_);
+        texts_.append(text);
+    }
+
+    static inline std::mutex mutex_;
+    static inline QStringList texts_;
+    QtMessageHandler before_ = nullptr;
+};
 
 // Posters from videos that play fine but are awkward to take a picture from.
 class TestVideoReader : public QObject
@@ -16,6 +57,7 @@ class TestVideoReader : public QObject
 
 private:
     QTemporaryDir dir_;
+    int damaged_ = 0;
 
     QString make(const QString& name, const QStringList& arguments)
     {
@@ -24,6 +66,42 @@ private:
             QStringLiteral("ffmpeg"), QStringList{QStringLiteral("-v"), QStringLiteral("error")} +
                                           arguments + QStringList{file});
         return code == 0 ? file : QString();
+    }
+
+    // Junk over the pictures, but not over the index at the end.
+    QString makeDamaged()
+    {
+        const QString file =
+            make(QStringLiteral("damaged%1.mp4").arg(++damaged_),
+                 QStringLiteral("-f lavfi -i testsrc2=size=320x240:rate=30:duration=20 -c:v "
+                                "libx264 -preset ultrafast -pix_fmt yuv420p")
+                     .split(u' '));
+        QFile video(file);
+        if (file.isEmpty() || !video.open(QIODevice::ReadWrite))
+        {
+            return {};
+        }
+        const qint64 size = video.size();
+        for (qint64 at = 4096; at < size * 3 / 4; at += 1500)
+        {
+            video.seek(at);
+            video.write(QByteArray(40, '\x5a'));
+        }
+        return file;
+    }
+
+    static void readPictures(VideoReader& reader)
+    {
+        std::vector<std::int64_t> times;
+        for (std::int64_t ms = 0; ms < 15000; ms += 500)
+        {
+            times.push_back(ms);
+        }
+        reader.picturesAt(160, times,
+                          []
+                          {
+                              return true;
+                          });
     }
 
     static bool hasPoster(const QString& file)
@@ -136,47 +214,40 @@ private slots:
 
     void damagedVideoDoesNotFloodTheLog()
     {
-        const QString file =
-            make(QStringLiteral("damaged.mp4"),
-                 QStringLiteral("-f lavfi -i testsrc2=size=320x240:rate=30:duration=20 -c:v "
-                                "libx264 -preset ultrafast -pix_fmt yuv420p")
-                     .split(u' '));
+        const QString file = makeDamaged();
         QVERIFY(!file.isEmpty());
-        {
-            // Junk over the pictures, but not over the index at the end.
-            QFile video(file);
-            QVERIFY(video.open(QIODevice::ReadWrite));
-            const qint64 size = video.size();
-            for (qint64 at = 4096; at < size * 3 / 4; at += 1500)
-            {
-                video.seek(at);
-                video.write(QByteArray(40, '\x5a'));
-            }
-        }
-        static QStringList messages;
-        messages.clear();
-        const QtMessageHandler before = qInstallMessageHandler(
-            [](QtMsgType, const QMessageLogContext&, const QString& text)
-            {
-                messages.append(text);
-            });
+        const Messages messages;
         {
             VideoReader reader(file.toStdString());
-            std::vector<std::int64_t> times;
-            for (std::int64_t ms = 0; ms < 15000; ms += 500)
-            {
-                times.push_back(ms);
-            }
-            reader.picturesAt(160, times,
-                              []
-                              {
-                                  return true;
-                              });
+            readPictures(reader);
         }
-        qInstallMessageHandler(before);
-        QVERIFY2(messages.size() == FfmpegLog::kKept + 1, qPrintable(messages.join(u'\n')));
-        QVERIFY(messages.front().startsWith(u"FFmpeg: [h264]"));
-        QVERIFY(messages.back().contains(u"more messages left out while reading"));
+        const QStringList texts = messages.texts();
+        QVERIFY2(texts.size() == FfmpegLog::kKept + 1, qPrintable(texts.join(u'\n')));
+        QVERIFY(texts.front().startsWith(u"FFmpeg: [h264]"));
+        QVERIFY(texts.back().contains(u"more messages left out while reading"));
+        QVERIFY(texts.back().endsWith(file));
+    }
+
+    // As when the indexer reads one video for a poster and looks closer at another for duplicates.
+    // Found on 2026-12-25: the good one was named for the messages of the damaged one.
+    void messagesOfTwoOpenVideosAreNotMixedUp()
+    {
+        const QString damaged = makeDamaged();
+        const QString good = make(QStringLiteral("good.mp4"),
+                                  QStringLiteral("-f lavfi -i testsrc=duration=1").split(u' '));
+        QVERIFY(!damaged.isEmpty() && !good.isEmpty());
+        const Messages messages;
+        {
+            VideoReader first(damaged.toStdString());
+            {
+                const VideoReader second(good.toStdString());
+                readPictures(first);
+            }
+            QCOMPARE(messages.texts().size(), FfmpegLog::kKept);
+        }
+        const QStringList texts = messages.texts();
+        QCOMPARE(texts.size(), FfmpegLog::kKept + 1);
+        QVERIFY2(texts.back().endsWith(u"while reading several files"), qPrintable(texts.back()));
     }
 
     void stripFileRejectsDamage()
