@@ -10,12 +10,9 @@
 #include "ui/App.hpp"
 #include "ui/BuildInfo.hpp"
 #include "ui/CommandLine.hpp"
-#include "ui/CursorTheme.hpp"
+#include "ui/GuiProgram.hpp"
 #include "ui/ScreenPicture.hpp"
 
-#include <QGuiApplication>
-#include <QQuickStyle>
-#include <QQuickWindow>
 #include <QSysInfo>
 
 #include <cstdio>
@@ -61,6 +58,8 @@ int main(int argc, char* argv[])
     if (!lock.isHeld())
     {
         std::fputs("Fezbeky is already open.\n", stderr);
+        GuiProgram program(argc, argv);
+        GuiProgram::showAlreadyOpen(); // from the desktop's menu, nobody sees the line above
         return 0;
     }
 
@@ -72,23 +71,7 @@ int main(int argc, char* argv[])
     CrashHandler::install("window");
     const SessionMark session(AppPaths::logDir() / "running");
 
-    // Shared video frames need OpenGL on both sides.
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
-
-    // On X11 Qt would pick GLX, which cannot share frames with the player process.
-    if (!qEnvironmentVariableIsSet("QT_XCB_GL_INTEGRATION"))
-    {
-        qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
-    }
-
-    QGuiApplication application(argc, argv);
-    CursorTheme::apply();
-    QGuiApplication::setApplicationName(QString::fromLatin1(AppInfo::kName));
-    QGuiApplication::setApplicationDisplayName(QString::fromLatin1(AppInfo::kDisplayName));
-    QGuiApplication::setApplicationVersion(BuildInfo::version());
-    QGuiApplication::setDesktopFileName(QString::fromLatin1(AppInfo::kAppId));
-
+    GuiProgram program(argc, argv);
     qInfo().noquote() << AppInfo::kDisplayName << BuildInfo::version() << "started on"
                       << QSysInfo::prettyProductName() << QSysInfo::kernelVersion() << "with Qt"
                       << qVersion() << QGuiApplication::platformName();
@@ -99,7 +82,7 @@ int main(int argc, char* argv[])
     }
 
     QuitSignals quitSignals;
-    QObject::connect(&quitSignals, &QuitSignals::quitRequested, &application,
+    QObject::connect(&quitSignals, &QuitSignals::quitRequested, &program.application(),
                      &QCoreApplication::quit);
 
     App app;
