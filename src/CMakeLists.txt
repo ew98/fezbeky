@@ -147,7 +147,8 @@ target_include_directories(fezbeky_ui PUBLIC ui)
 target_link_libraries(fezbeky_ui PUBLIC fezbeky_player_client fezbeky_catalog fezbeky_duplicates fezbeky_trash
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
 
-qt_add_executable(fezbeky ui/main.cpp)
+qt_add_executable(fezbeky ui/main.cpp ui/App.cpp ui/App.hpp
+    ui/ScreenPicture.cpp ui/ScreenPicture.hpp)
 set_target_properties(fezbeky PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
 add_dependencies(fezbeky fezbeky-player)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.hpp"
