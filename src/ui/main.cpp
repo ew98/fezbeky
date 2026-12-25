@@ -10,9 +10,12 @@
 #include "ui/App.hpp"
 #include "ui/BuildInfo.hpp"
 #include "ui/CommandLine.hpp"
-#include "ui/GuiProgram.hpp"
+#include "ui/CursorTheme.hpp"
 #include "ui/ScreenPicture.hpp"
 
+#include <QGuiApplication>
+#include <QQuickStyle>
+#include <QQuickWindow>
 #include <QSysInfo>
 
 #include <cstdio>
@@ -55,23 +58,39 @@ int main(int argc, char* argv[])
                      AppPaths::dataDir().c_str(), lock.error().message().c_str());
         return 1;
     }
-    if (!lock.isHeld())
-    {
-        std::fputs("Fezbeky is already open.\n", stderr);
-        GuiProgram program(argc, argv);
-        GuiProgram::showAlreadyOpen(); // from the desktop's menu, nobody sees the line above
-        return 0;
-    }
 
     // From here on, messages go to the app's own log instead of the system's.
     if (!AppLog::start(AppPaths::logFile(), "window"))
     {
         std::fputs("Could not open the log file.\n", stderr);
     }
+    if (!lock.isHeld())
+    {
+        // No message window: GNOME starts no second copy from its menu, only shows the open window,
+        // so one would appear for some ways of starting the app and not for others.
+        qInfo("Fezbeky is already open, so this second start ends here");
+        return 0;
+    }
     CrashHandler::install("window");
     const SessionMark session(AppPaths::logDir() / "running");
 
-    GuiProgram program(argc, argv);
+    // Shared video frames need OpenGL on both sides.
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    // On X11 Qt would pick GLX, which cannot share frames with the player process.
+    if (!qEnvironmentVariableIsSet("QT_XCB_GL_INTEGRATION"))
+    {
+        qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+    }
+
+    QGuiApplication application(argc, argv);
+    CursorTheme::apply();
+    QGuiApplication::setApplicationName(QString::fromLatin1(AppInfo::kName));
+    QGuiApplication::setApplicationDisplayName(QString::fromLatin1(AppInfo::kDisplayName));
+    QGuiApplication::setApplicationVersion(BuildInfo::version());
+    QGuiApplication::setDesktopFileName(QString::fromLatin1(AppInfo::kAppId));
+
     qInfo().noquote() << AppInfo::kDisplayName << BuildInfo::version() << "started on"
                       << QSysInfo::prettyProductName() << QSysInfo::kernelVersion() << "with Qt"
                       << qVersion() << QGuiApplication::platformName();
@@ -82,7 +101,7 @@ int main(int argc, char* argv[])
     }
 
     QuitSignals quitSignals;
-    QObject::connect(&quitSignals, &QuitSignals::quitRequested, &program.application(),
+    QObject::connect(&quitSignals, &QuitSignals::quitRequested, &application,
                      &QCoreApplication::quit);
 
     App app;

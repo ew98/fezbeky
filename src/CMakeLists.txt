@@ -130,7 +130,7 @@ qt_add_qml_module(fezbeky_ui URI Fezbeky VERSION 1.0 RESOURCE_PREFIX /qt/qml
         ui/qml/PageToolBar.qml ui/qml/ConfirmTrashDialog.qml
         ui/qml/DuplicateGroupCard.qml ui/qml/DuplicateFileRow.qml
         ui/qml/ShortcutHelp.qml ui/qml/PlayerMessage.qml
-        ui/qml/PlayerControls.qml ui/qml/PictureStripView.qml ui/qml/AlreadyOpen.qml
+        ui/qml/PlayerControls.qml ui/qml/PictureStripView.qml
     RESOURCES ui/qml/icons/settings.svg ui/qml/icons/back.svg ui/qml/icons/play.svg
         ui/qml/icons/playw.svg ui/qml/icons/replay.svg ui/qml/icons/pause.svg ui/qml/icons/volume.svg ui/qml/icons/muted.svg
         ui/qml/icons/fullscreen.svg ui/qml/icons/help.svg ui/qml/icons/eye.svg ui/qml/icons/eyeoff.svg
@@ -148,7 +148,7 @@ target_link_libraries(fezbeky_ui PUBLIC fezbeky_player_client fezbeky_catalog fe
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::EGL PkgConfig::GLES WebP::webp)
 
 qt_add_executable(fezbeky ui/main.cpp ui/App.cpp ui/App.hpp
-    ui/GuiProgram.cpp ui/GuiProgram.hpp ui/ScreenPicture.cpp ui/ScreenPicture.hpp)
+    ui/ScreenPicture.cpp ui/ScreenPicture.hpp)
 set_target_properties(fezbeky PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
 add_dependencies(fezbeky fezbeky-player)
 add_custom_target(fezbeky_build_info BYPRODUCTS "${PROJECT_BINARY_DIR}/generated/ui/BuildInfo.hpp"

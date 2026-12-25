@@ -401,6 +401,25 @@ private slots:
         QVERIFY(!std::filesystem::exists(machine.data() / "library.db"));
     }
 
+    void aSecondStartOnlyLeavesALineInTheLog()
+    {
+        Machine machine;
+        std::filesystem::create_directories(machine.data());
+        const AppLock running(machine.data() / "app.lock");
+        QVERIFY(running.isHeld());
+        const Run run = fezbeky(machine, {});
+        QCOMPARE(run.code, 0);
+        QCOMPARE(run.messages, QString());
+        QFile log(QString::fromStdString((machine.data() / "logs/fezbeky.log").native()));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+        QCOMPARE(text.count('\n'), 1);
+        QVERIFY2(text.contains("already open"), text.constData());
+        // The rest belongs to the copy that is open.
+        QVERIFY(!std::filesystem::exists(machine.data() / "library.db"));
+        QVERIFY(!std::filesystem::exists(machine.data() / "logs/running"));
+    }
+
     // Found on 2026-12-25: with a data folder that it couldn't write to, the app said that it was
     // open already.
     void aLockThatCannotBeMadeIsNotTakenForAnOpenApp()
