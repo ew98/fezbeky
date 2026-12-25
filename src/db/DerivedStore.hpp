@@ -25,7 +25,8 @@ public:
     static constexpr int kMaxCrashes = 3;
     // Raise this when the indexer learns to read files it used to fail or crash on: everything
     // that didn't work is then tried again. Kept in the file as SQLite's application_id.
-    static constexpr int kIndexerRevision = 1;
+    // 2: videos were blamed for unplugged drives and for pictures that couldn't be saved.
+    static constexpr int kIndexerRevision = 2;
 
     enum class Mode
     {
@@ -51,7 +52,8 @@ public:
     void startStage(std::int64_t videoId, const QString& stage, std::int64_t sourceMtimeNs);
     void finishStage(std::int64_t videoId, const QString& stage, bool ok, const QString& error);
 
-    // Back to waiting: the work was stopped, which is not the file's fault.
+    // Back to waiting: the work was stopped, which is not the file's fault and not counted as an
+    // attempt.
     void postponeStage(std::int64_t videoId, const QString& stage);
     // Forgets every video that isn't listed: they have left the library.
     void keepOnly(const QSet<std::int64_t>& videoIds);

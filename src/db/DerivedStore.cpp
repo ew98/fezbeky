@@ -158,7 +158,8 @@ void DerivedStore::finishStage(std::int64_t videoId, const QString& stage, bool 
 void DerivedStore::postponeStage(std::int64_t videoId, const QString& stage)
 {
     Statement postpone =
-        db_->prepare("UPDATE stage_run SET state = 'pending' WHERE video_id = ?1 AND stage = ?2");
+        db_->prepare("UPDATE stage_run SET state = 'pending', attempts = max(attempts - 1, 0) "
+                     "WHERE video_id = ?1 AND stage = ?2");
     postpone.bind(1, videoId).bind(2, stage).run();
 }
 

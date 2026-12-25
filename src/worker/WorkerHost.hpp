@@ -66,6 +66,9 @@ private:
     bool indexing_ = false;
     QByteArray indexedFile_; // the last one the index task began
     bool indexAgain_ = false;
+    // Of the runs that finished early, for the message once there is nothing left to do.
+    int recovered_ = 0;
+    int indexed_ = 0;
     QHash<std::int64_t, QByteArray> mounts_;
 
     std::unique_ptr<FolderListener> listener_;

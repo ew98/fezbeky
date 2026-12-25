@@ -5,13 +5,14 @@
 #include "db/Database.hpp"
 #include "db/DerivedStore.hpp"
 #include "decoder/VideoReader.hpp"
+#include "library/SourceFile.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSaveFile>
 
 #include <exception>
-#include <stdexcept>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -68,7 +69,9 @@ void IndexTask::setHurry(bool hurry)
 
 void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
 {
-    cancel_ = false;
+    // cancel_ stays as it is. Found on 2026-12-25: it was reset here, so a cancel that came just
+    // before the run was lost.
+    canSavePictures_ = true;
     gate_.waitWhilePaused();
     int recovered = 0;
     int done = 0;
@@ -105,7 +108,8 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
         for (const IndexCandidate& video : candidates)
         {
             gate_.waitWhilePaused();
-            if (cancel_)
+            // Found on 2026-12-25: a new video had to wait for all the older ones.
+            if (cancel_ || hurry_)
             {
                 break;
             }
@@ -118,13 +122,15 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
             const std::filesystem::path thumbnail =
                 paths_.thumbnails / (std::to_string(video.videoId) + ".webp");
             const bool triedNow = tried_.contains(video.videoId);
-            const bool needInfo = Stages::needed(derived, video, Stages::kMetadata, triedNow);
+            bool needInfo = Stages::needed(derived, video, Stages::kMetadata, triedNow);
             bool needPoster = Stages::needed(derived, video, Stages::kPoster, triedNow);
+            std::error_code unknown; // then it counts as missing
             if (!needPoster && derived.stage(video.videoId, Stages::kPoster)->state == u"done" &&
-                !std::filesystem::exists(thumbnail))
+                !std::filesystem::exists(thumbnail, unknown))
             {
                 needPoster = true; // the thumbnail cache was cleared
             }
+            needPoster = needPoster && canSavePictures_;
             if (!needInfo && !needPoster)
             {
                 continue;
@@ -150,6 +156,7 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                 {
                     derived.saveVideoProperties(video.videoId, reader.properties());
                     derived.finishStage(video.videoId, Stages::kMetadata, true, {});
+                    needInfo = false; // stays done, whatever happens to the poster
                 }
                 if (needPoster)
                 {
@@ -160,15 +167,13 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
                         error = QStringLiteral("no picture could be decoded");
                         derived.finishStage(video.videoId, Stages::kPoster, false, error);
                     }
+                    else if (savePicture(thumbnail, image))
+                    {
+                        derived.finishStage(video.videoId, Stages::kPoster, true, {});
+                    }
                     else
                     {
-                        QSaveFile out(QFile::decodeName(thumbnail.c_str()));
-                        if (!out.open(QIODevice::WriteOnly) || out.write(image) != image.size() ||
-                            !out.commit())
-                        {
-                            throw std::runtime_error("cannot save the thumbnail");
-                        }
-                        derived.finishStage(video.videoId, Stages::kPoster, true, {});
+                        derived.postponeStage(video.videoId, Stages::kPoster);
                     }
                 }
             }
@@ -180,13 +185,19 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
             {
                 ok = false;
                 error = QString::fromUtf8(failure.what());
-                if (needInfo)
+                // Found on 2026-12-25: when a drive was unplugged, its videos were blamed for it.
+                const bool stillThere = SourceFile::stat(file).has_value();
+                for (const auto& [needed, stage] : {std::pair(needInfo, Stages::kMetadata),
+                                                    std::pair(needPoster, Stages::kPoster)})
                 {
-                    derived.finishStage(video.videoId, Stages::kMetadata, false, error);
-                }
-                if (needPoster)
-                {
-                    derived.finishStage(video.videoId, Stages::kPoster, false, error);
+                    if (needed && stillThere)
+                    {
+                        derived.finishStage(video.videoId, stage, false, error);
+                    }
+                    else if (needed)
+                    {
+                        derived.postponeStage(video.videoId, stage);
+                    }
                 }
             }
             ++done;
@@ -194,7 +205,7 @@ void IndexTask::run(const QHash<std::int64_t, QByteArray>& mounts)
         }
         makeStrips(derived, candidates, mounts);
     }
-    catch (const DatabaseError& failure)
+    catch (const std::exception& failure)
     {
         qWarning("Indexing stopped: %s", failure.what());
     }
@@ -214,9 +225,10 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
             continue;
         }
         const auto strip = derived.stage(video.videoId, Stages::kStrip);
+        std::error_code unknown;
         const bool lost =
             strip && strip->state == u"done" &&
-            !std::filesystem::exists(PictureStrip::file(paths_.thumbnails, video.videoId));
+            !std::filesystem::exists(PictureStrip::file(paths_.thumbnails, video.videoId), unknown);
         if (lost ||
             Stages::needed(derived, video, Stages::kStrip, triedStrips_.contains(video.videoId)))
         {
@@ -227,7 +239,7 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
     for (const IndexCandidate* video : wanted)
     {
         gate_.waitWhilePaused();
-        if (cancel_ || hurry_)
+        if (cancel_ || hurry_ || !canSavePictures_)
         {
             return;
         }
@@ -240,6 +252,7 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
         emit stripping(id, name, left);
         derived.startStage(id, Stages::kStrip, video->mtimeNs);
         QString error;
+        bool postponed = false;
         try
         {
             VideoReader reader(file);
@@ -263,21 +276,43 @@ void IndexTask::makeStrips(DerivedStore& derived, const std::vector<IndexCandida
             }
             // Saved even without pictures, so that the video isn't read again for nothing.
             const QByteArray bytes = PictureStrip::pack(*pictures);
-            QSaveFile out(QFile::decodeName(PictureStrip::file(paths_.thumbnails, id).c_str()));
-            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() ||
-                !out.commit())
+            if (!savePicture(PictureStrip::file(paths_.thumbnails, id), bytes))
             {
-                throw std::runtime_error("cannot save the picture strip");
+                postponed = true;
+                error = QStringLiteral("it can't be saved");
             }
         }
         catch (const std::exception& failure)
         {
             error = QString::fromUtf8(failure.what());
+            postponed = !SourceFile::stat(file);
         }
-        derived.finishStage(id, Stages::kStrip, error.isEmpty(), error);
+        if (postponed)
+        {
+            derived.postponeStage(id, Stages::kStrip);
+        }
+        else
+        {
+            derived.finishStage(id, Stages::kStrip, error.isEmpty(), error);
+        }
         --left;
         emit stripped(id, error.isEmpty(), error);
     }
+}
+
+bool IndexTask::savePicture(const std::filesystem::path& file, const QByteArray& bytes)
+{
+    QSaveFile out(QFile::decodeName(file.c_str()));
+    if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit())
+    {
+        return true;
+    }
+    // Found on 2026-12-25: the videos were blamed for this, and given up on after a few starts. Now
+    // they wait, and the rest of this run makes no more pictures, only reads details.
+    canSavePictures_ = false;
+    qWarning("Posters and picture strips have to wait, because %s can't be saved: %s", file.c_str(),
+             qPrintable(out.errorString()));
+    return false;
 }
 
 void IndexTask::removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>& videoIds) const
@@ -285,8 +320,11 @@ void IndexTask::removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>&
     derived.keepOnly(videoIds);
     std::vector<std::filesystem::path> leftovers;
     std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator(paths_.thumbnails, error))
+    // Not a range-based for, which throws if the folder can't be read to its end.
+    for (std::filesystem::directory_iterator entries(paths_.thumbnails, error), end;
+         !error && entries != end; entries.increment(error))
     {
+        const std::filesystem::directory_entry& entry = *entries;
         const std::filesystem::path extension = entry.path().extension();
         bool isNumber = false;
         const qint64 id =

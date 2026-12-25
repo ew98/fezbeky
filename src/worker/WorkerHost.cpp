@@ -7,6 +7,7 @@
 #include <efsw/efsw.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace fezbeky
 {
@@ -216,13 +217,16 @@ void WorkerHost::handle(const WorkerProtocol::Configure& message)
             [this](int recovered, int done, int unreachable)
             {
                 indexing_ = false;
+                recovered_ += recovered;
+                indexed_ += done;
                 if (indexAgain_)
                 {
                     indexAgain_ = false;
                     startIndex();
                     return;
                 }
-                send(WorkerProtocol::IndexIdle{recovered, done, unreachable});
+                send(WorkerProtocol::IndexIdle{std::exchange(recovered_, 0),
+                                               std::exchange(indexed_, 0), unreachable});
             });
 }
 

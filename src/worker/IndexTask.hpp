@@ -53,8 +53,9 @@ public:
 
     // volume id -> where it is mounted now
     void run(const QHash<std::int64_t, QByteArray>& mounts);
+    // For good: a run that follows ends at once, too.
     void cancel();
-    // Finish early, after the strip being made, because run is wanted again. Both may be called
+    // Finish early, after the video being read, because run is wanted again. Both may be called
     // from another thread.
     void setHurry(bool hurry);
 
@@ -70,6 +71,8 @@ signals:
 private:
     void makeStrips(DerivedStore& derived, const std::vector<IndexCandidate>& videos,
                     const QHash<std::int64_t, QByteArray>& mounts);
+    // False if the picture can't be saved, for example because the disk is full.
+    bool savePicture(const std::filesystem::path& file, const QByteArray& bytes);
     void removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>& videoIds) const;
 
     Paths paths_;
@@ -77,6 +80,7 @@ private:
     std::atomic<bool> cancel_{false};
     std::atomic<bool> hurry_{false};
     bool recovered_ = false;
+    bool canSavePictures_ = true; // in this run
     // Videos read since the indexer started, for details and posters, and for strips.
     QSet<std::int64_t> tried_;
     QSet<std::int64_t> triedStrips_;
