@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -417,6 +418,102 @@ private slots:
                         }),
             10000);
         std::filesystem::remove_all(folder_ / "New");
+    }
+
+    void longPathsArrive_data()
+    {
+        QTest::addColumn<int>("files");
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("found") << 250 << true;
+        QTest::newRow("unreadable") << 120 << false;
+    }
+
+    // Found on 2026-12-24: a message is dropped if it is too large. Files with long paths were
+    // missing from the library, and with unreadable ones the scan never ended.
+    void longPathsArrive()
+    {
+        QFETCH(const int, files);
+        QFETCH(const bool, readable);
+        const QTemporaryDir media;
+        const std::filesystem::path root = media.path().toStdString();
+        std::filesystem::path folder = root;
+        for (int i = 0; i < 15; ++i)
+        {
+            folder /= std::string(99, static_cast<char>('a' + i));
+        }
+        std::filesystem::create_directories(folder);
+        for (int i = 0; i < files; ++i)
+        {
+            const auto file = folder / (std::to_string(i) + ".mp4");
+            std::ofstream(file) << i;
+            settle(file);
+            if (!readable)
+            {
+                std::filesystem::permissions(file, std::filesystem::perms::none);
+            }
+        }
+        const auto worker = secondWorker();
+        qsizetype found = 0;
+        qint64 unreadable = -1;
+        connect(worker.get(), &WorkerSupervisor::received, this,
+                [&](const QCborMap& message)
+                {
+                    const QString type = message[QStringLiteral("type")].toString();
+                    if (type == u"found")
+                    {
+                        found += message[QStringLiteral("entries")].toArray().size();
+                    }
+                    else if (type == u"scanned")
+                    {
+                        unreadable = message[QStringLiteral("unreadableCount")].toInteger();
+                    }
+                });
+        worker->start();
+        worker->send(WorkerProtocol::scan(1, volume_ + 1, root, root));
+        QTRY_VERIFY_WITH_TIMEOUT(unreadable >= 0, 10000);
+        QCOMPARE(found, readable ? files : 0);
+        QCOMPARE(unreadable, readable ? 0 : files);
+    }
+
+    // Found on 2026-12-24: after copying in very many folders at once, some were not noticed.
+    void manyChangedFoldersAreAllTold()
+    {
+        constexpr int kFolders = 1500;
+        const QTemporaryDir media;
+        const std::filesystem::path root = media.path().toStdString();
+        const auto folder = [&root](int i)
+        {
+            return root / (std::string(150, 'x') + std::to_string(i));
+        };
+        for (int i = 0; i < kFolders; ++i)
+        {
+            std::filesystem::create_directories(folder(i));
+        }
+        const auto worker = secondWorker();
+        QSet<QByteArray> told;
+        connect(worker.get(), &WorkerSupervisor::received, this,
+                [&told](const QCborMap& message)
+                {
+                    if (message[QStringLiteral("type")].toString() == u"changed")
+                    {
+                        for (const QCborValue& path : message[QStringLiteral("folders")].toArray())
+                        {
+                            told.insert(path.toByteArray());
+                        }
+                    }
+                });
+        worker->start();
+        worker->send(WorkerProtocol::watch({WorkerProtocol::bytes(root)}));
+        // Until it watches: a folder is told as soon as something in it changes.
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (std::ofstream(root / "first.mp4") << "x", told.contains(WorkerProtocol::bytes(root))),
+            10000);
+        for (int i = 0; i < kFolders; ++i)
+        {
+            std::ofstream(folder(i) / "clip.mp4") << "x";
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(told.size() > kFolders, qPrintable(QString::number(told.size())),
+                                  10000);
     }
 
     void hungWorkerIsRestarted()

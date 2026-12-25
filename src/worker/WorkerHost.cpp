@@ -9,6 +9,8 @@
 
 #include <efsw/efsw.hpp>
 
+#include <algorithm>
+
 namespace fezbeky
 {
 
@@ -179,12 +181,10 @@ void WorkerHost::configure(const QCborMap& message)
                    const QList<QByteArray>& unreadable, bool rootMissing, bool cancelled,
                    int settling)
             {
-                QCborArray paths;
-                // Kept small: the full list is only for display.
-                for (qsizetype i = 0; i < unreadable.size() && i < 100; ++i)
-                {
-                    paths.append(unreadable[i]);
-                }
+                // Kept small: the full list is only for display. Found on 2026-12-24: with very
+                // long paths this was still too large, and the app waited for the scan forever.
+                const QCborArray paths = WorkerProtocol::parts(
+                    unreadable.first(std::min<qsizetype>(unreadable.size(), 100)))[0];
                 channel_.send({{QStringLiteral("type"), QStringLiteral("scanned")},
                                {QStringLiteral("job"), static_cast<qint64>(job)},
                                {QStringLiteral("volume"), static_cast<qint64>(volumeId)},
@@ -315,7 +315,7 @@ void WorkerHost::folderChanged(const std::string& folder)
 
 void WorkerHost::flushChanges()
 {
-    QCborArray folders;
+    QList<QByteArray> folders;
     for (QByteArray folder : std::as_const(changed_))
     {
         while (folder.size() > 1 && folder.endsWith('/'))
@@ -325,8 +325,13 @@ void WorkerHost::flushChanges()
         folders.append(folder);
     }
     changed_.clear();
-    channel_.send({{QStringLiteral("type"), QStringLiteral("changed")},
-                   {QStringLiteral("folders"), folders}});
+    // Found on 2026-12-24: after a large copy the one message was too large and was dropped, so
+    // these folders weren't noticed.
+    for (const QCborArray& part : WorkerProtocol::parts(folders))
+    {
+        channel_.send({{QStringLiteral("type"), QStringLiteral("changed")},
+                       {QStringLiteral("folders"), part}});
+    }
 }
 
 } // namespace fezbeky

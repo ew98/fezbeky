@@ -2,10 +2,12 @@
 #pragma once
 
 #include "core/ScanEntry.hpp"
+#include "ipc/MessageChannel.hpp"
 
 #include <QCborArray>
 #include <QCborMap>
 
+#include <climits>
 #include <filesystem>
 #include <utility>
 #include <vector>
@@ -18,6 +20,37 @@ namespace fezbeky
 class WorkerProtocol
 {
 public:
+    // A longer list goes in several messages, because a message has a size limit. Far enough below
+    // it for one more path of the greatest length, and for the rest of the message.
+    static constexpr qsizetype kMostListBytes = 64 * 1024;
+    static_assert(kMostListBytes + 2 * PATH_MAX < MessageChannel::kMaxMessageBytes);
+
+    // How much of a list this file takes, at most.
+    static qsizetype sizeOf(const ScanEntry& entry)
+    {
+        constexpr qsizetype kNamesAndNumbers = 64;
+        return entry.relPath.size() + entry.hash.size() + kNamesAndNumbers;
+    }
+
+    // Parts of a list of paths that each fit in a message. At least one, which may be empty.
+    static std::vector<QCborArray> parts(const QList<QByteArray>& paths)
+    {
+        constexpr qsizetype kLength = 9; // what is written before each path, at most
+        std::vector<QCborArray> result(1);
+        qsizetype size = 0;
+        for (const QByteArray& path : paths)
+        {
+            if (size >= kMostListBytes)
+            {
+                result.emplace_back();
+                size = 0;
+            }
+            result.back().append(path);
+            size += path.size() + kLength;
+        }
+        return result;
+    }
+
     static QCborMap configure(const std::filesystem::path& libraryDb,
                               const std::filesystem::path& derivedDb,
                               const std::filesystem::path& thumbnails)

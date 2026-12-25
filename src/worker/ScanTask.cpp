@@ -2,6 +2,7 @@
 #include "worker/ScanTask.hpp"
 
 #include "db/Database.hpp"
+#include "index/WorkerProtocol.hpp"
 #include "library/FileIdentifier.hpp"
 #include "library/FolderScanner.hpp"
 #include "library/SourceFile.hpp"
@@ -94,6 +95,7 @@ void ScanTask::scan(const ScanRequest& request)
                                  std::chrono::system_clock::now().time_since_epoch())
                                  .count();
     std::vector<ScanEntry> batch;
+    qsizetype batchBytes = 0;
     QList<QByteArray> unreadable;
     const FolderScanner::Result result = FolderScanner::scan(
         request.folder, now,
@@ -119,11 +121,15 @@ void ScanTask::scan(const ScanRequest& request)
                     return;
                 }
             }
+            batchBytes += WorkerProtocol::sizeOf(entry);
             batch.push_back(std::move(entry));
-            if (batch.size() >= kBatch)
+            // Found on 2026-12-24: only the number was limited. With long paths the message was
+            // too large and was dropped, and the app took its files for deleted.
+            if (batch.size() >= kBatch || batchBytes >= WorkerProtocol::kMostListBytes)
             {
                 emit found(request.job, request.volumeId, batch);
                 batch.clear();
+                batchBytes = 0;
             }
         },
         &cancel_);
