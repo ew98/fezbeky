@@ -4,6 +4,7 @@
 #include "core/UniqueFd.hpp"
 
 #include <filesystem>
+#include <system_error>
 
 namespace fezbeky
 {
@@ -19,9 +20,13 @@ public:
     AppLock& operator=(const AppLock&) = delete;
 
     bool isHeld() const;
+    // Why the file can't be used, such as a folder without write permission. No error if it is only
+    // that another copy of the app holds the lock.
+    std::error_code error() const;
 
 private:
     UniqueFd fd_; // closing it releases the lock
+    std::error_code error_;
     bool held_ = false;
 };
 

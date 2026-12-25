@@ -401,6 +401,23 @@ private slots:
         QVERIFY(!std::filesystem::exists(machine.data() / "library.db"));
     }
 
+    // Found on 2026-12-25: with a data folder that it couldn't write to, the app said that it was
+    // open already.
+    void aLockThatCannotBeMadeIsNotTakenForAnOpenApp()
+    {
+        Machine machine;
+        std::filesystem::create_directories(machine.data() / "app.lock"); // a folder in its place
+        for (const QStringList& args :
+             {QStringList(), QStringList{QStringLiteral("--restore"), QStringLiteral("-")}})
+        {
+            const Run run = fezbeky(machine, args, backup_);
+            QCOMPARE(run.code, 1);
+            QVERIFY2(run.messages.contains(QStringLiteral("write to")), qPrintable(run.messages));
+            QVERIFY(!run.messages.contains(QStringLiteral("already open")));
+            QVERIFY(!run.messages.contains(QStringLiteral("Close Fezbeky")));
+        }
+    }
+
     void backupNeedsALibrary()
     {
         Machine empty;

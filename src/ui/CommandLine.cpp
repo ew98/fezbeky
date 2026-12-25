@@ -254,7 +254,14 @@ int CommandLine::backup(const QString& target, bool withThumbnails)
 
 int CommandLine::restore(const QString& source, const QStringList& maps, bool keepSettings)
 {
-    AppLock lock(AppPaths::dataDir() / "app.lock");
+    const AppLock lock(AppPaths::dataDir() / "app.lock");
+    if (lock.error())
+    {
+        Out::say(QStringLiteral("Can't write to %1: %2")
+                     .arg(QFile::decodeName(AppPaths::dataDir().c_str()),
+                          QString::fromStdString(lock.error().message())));
+        return 1;
+    }
     if (!lock.isHeld())
     {
         Out::say(QStringLiteral(

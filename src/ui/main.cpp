@@ -61,7 +61,13 @@ int main(int argc, char* argv[])
     }
 
     // One app per library: a second copy would write the same files.
-    AppLock lock(AppPaths::dataDir() / "app.lock");
+    const AppLock lock(AppPaths::dataDir() / "app.lock");
+    if (lock.error())
+    {
+        std::fprintf(stderr, "Fezbeky can't write to its folder %s: %s\n",
+                     AppPaths::dataDir().c_str(), lock.error().message().c_str());
+        return 1;
+    }
     if (!lock.isHeld())
     {
         std::fputs("Fezbeky is already open.\n", stderr);

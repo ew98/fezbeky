@@ -788,6 +788,35 @@ private slots:
                  qPrintable(QString::number(snapshots.count())));
     }
 
+    // Found on 2026-12-25: what was asked just before closing was dropped nearly every time.
+    void theLastChangeIsSavedWhenTheAppCloses()
+    {
+        const QTemporaryDir data;
+        const std::filesystem::path root(data.path().toStdString());
+        const LibraryWriter::Paths paths{root / "library.db", root / "derived.db",
+                                         root / "thumbnails"};
+        std::int64_t video = 0;
+        {
+            LibraryStore store(paths.libraryDb);
+            const std::int64_t volume =
+                store.volumeId(QStringLiteral("disk"), QStringLiteral("Disk"));
+            store.applyScan(volume, store.beginScan(), {{"a.mp4", 1, 1, "a", false}});
+            video = store.videos().front().id;
+        }
+        AppSettings settings(root / "settings.ini");
+        for (int i = 1; i <= 10; ++i)
+        {
+            {
+                LibraryService service(&settings, paths, QStringLiteral(WORKER_PROGRAM));
+                service.start();
+                QTRY_VERIFY(service.snapshot());
+                QTest::qWait(50); // so that its thread has nothing to do
+                service.savePosition(video, 100 + i, 1000);
+            }
+            QCOMPARE(LibraryStore(paths.libraryDb).videos().front().positionMs, (100 + i) * 1000);
+        }
+    }
+
     void addingAFolderTwiceIsRefused()
     {
         AppSettings settings(dataPath("settings.ini"));

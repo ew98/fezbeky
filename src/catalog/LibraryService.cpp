@@ -196,7 +196,17 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
 LibraryService::~LibraryService()
 {
     worker_.stop();
-    thread_.quit();
+    if (thread_.isRunning())
+    {
+        // Asked of the thread itself, so that it first does everything it was asked before. Found
+        // on 2026-12-25: told to stop from here, it dropped what had just come in. That can be
+        // where the user was in a video, which is saved while the app closes.
+        QMetaObject::invokeMethod(writer_,
+                                  [this]
+                                  {
+                                      thread_.quit();
+                                  });
+    }
     thread_.wait();
 }
 
