@@ -408,6 +408,49 @@ private slots:
         QVERIFY(stay());
     }
 
+    // Found on 2026-12-24: the list of keys never got the keyboard. Esc closed the video behind it
+    // and left the list on the screen.
+    void listOfKeysHasTheKeyboard()
+    {
+        const QString clip = dir_.filePath(QStringLiteral("keys.mkv"));
+        QCOMPARE(
+            QProcess::execute(QStringLiteral("ffmpeg"),
+                              QStringLiteral("-y -v error -f lavfi -i testsrc=size=160x90:rate=25:"
+                                             "duration=20 -g 25 -c:v libx264 -pix_fmt yuv420p")
+                                      .split(u' ')
+                                  << clip),
+            0);
+        AppSettings settings(
+            std::filesystem::path(dir_.filePath(QStringLiteral("settings.ini")).toStdString()));
+        PlayerController player(QStringLiteral(PLAYER_PROGRAM), &settings);
+        QQuickView view;
+        show(view, player);
+        QSignalSpy closed(view.rootObject(), SIGNAL(closed()));
+        const auto* help = view.rootObject()->findChild<QObject*>(QStringLiteral("shortcutHelp"));
+        QVERIFY(help);
+        player.open(clip.toStdString(), 1, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.isPlaying() && player.position() > 0.2, 10000);
+
+        for (const Qt::Key closing : {Qt::Key_Escape, Qt::Key_Question})
+        {
+            QTest::keyClick(&view, Qt::Key_Question);
+            QTRY_VERIFY(help->property("opened").toBool());
+            QTest::keyClick(&view, Qt::Key_Space);
+            QTest::qWait(300); // the player answers later
+            QVERIFY(player.isPlaying());
+            QVERIFY(help->property("opened").toBool());
+            QTest::keyClick(&view, closing);
+            QTRY_VERIFY(!help->property("visible").toBool());
+            QCOMPARE(closed.count(), 0);
+        }
+
+        // The video has the keyboard again.
+        QTest::keyClick(&view, Qt::Key_Space);
+        QTRY_VERIFY(!player.isPlaying());
+        QTest::keyClick(&view, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 1);
+    }
+
     void speedIsChosenFromAList()
     {
         const QString clip = dir_.filePath(QStringLiteral("speed.mkv"));

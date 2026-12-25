@@ -7,9 +7,12 @@ import Fezbeky
 // The list of the player's keys. PlayerView.handleKey() is what acts on them.
 Popup {
     id: help
+    objectName: "shortcutHelp"
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
+    // Found on 2026-12-24: without this the keys still went to the video, and Esc closed that.
+    focus: true
     padding: 20
 
     readonly property var rows: [
@@ -27,7 +30,7 @@ Popup {
         ["S / A", qsTr("Next subtitle / audio track")],
         ["F, double-click", qsTr("Full screen")],
         ["Esc", qsTr("Leave full screen, then go back")],
-        ["?", qsTr("This list")]
+        ["?", qsTr("Show or close this list")]
     ]
 
     background: Rectangle {
@@ -36,6 +39,14 @@ Popup {
     }
 
     contentItem: GridLayout {
+        focus: true
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Question || (event.key === Qt.Key_Slash && event.modifiers & Qt.ShiftModifier)) {
+                help.close()
+                event.accepted = true
+            }
+        }
+
         columns: 2
         columnSpacing: 24
         rowSpacing: 8
