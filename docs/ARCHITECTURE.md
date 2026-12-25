@@ -74,7 +74,7 @@ Fezbeky is a local video library and player: it browses, organises and plays vid
     - A video stays visible while any category it is in is shown. It is hidden once all its categories are. Uncategorised videos are only affected by tags.
     - A hidden tag always hides its videos. Otherwise it would do nothing for videos that have a shown category.
     - A hidden category has no section of its own when grouping by category.
-    - Several labels can be hidden at once. "N videos hidden · Show all" sits under **All videos**.
+    - Several labels can be hidden at once. "N hidden · Hide all · Show all" sits under **All videos**. **Hide all** hides every category and tag there is at that moment. Videos without any stay visible, and a label added later is shown.
     - Choosing a hidden label in the sidebar still shows all its videos, including those in other hidden labels.
     - Videos that a filter or search takes out of view are deselected, so labels only go to videos that are visible.
     - Hidden labels are remembered in `settings.ini` (`view/hiddenLabels`, label ids), so they are carried by backups. A deleted label stops being hidden.

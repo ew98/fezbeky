@@ -79,6 +79,20 @@ void LibraryModel::showAllLabels()
     setHiddenLabels({});
 }
 
+void LibraryModel::hideAllLabels()
+{
+    if (!snapshot_)
+    {
+        return;
+    }
+    QList<qint64> ids;
+    for (const LabelData& label : snapshot_->labels)
+    {
+        ids.append(label.id);
+    }
+    setHiddenLabels(ids);
+}
+
 int LibraryModel::hiddenCount() const
 {
     return hiddenCount_;

@@ -2,6 +2,7 @@
 #include "catalog/LibraryService.hpp"
 #include "core/AppSettings.hpp"
 #include "core/PictureStrip.hpp"
+#include "db/LibraryStore.hpp"
 #include "ui/LibraryModel.hpp"
 #include "ui/PosterProvider.hpp"
 
@@ -405,6 +406,56 @@ private slots:
         QMetaObject::invokeMethod(view_->rootObject(), "editLabels", Q_ARG(QVariant, 0));
         QTRY_VERIFY(shown(view_->contentItem(), u"labelChoices"));
         QTRY_VERIFY(drawn(shown(view_->contentItem(), u"labelChoices"), both));
+    }
+
+    void everythingIsHiddenAndShownWithOneClick()
+    {
+        {
+            // The sidebar gets its list from the library itself.
+            LibraryStore store(std::filesystem::path(dir_.path().toStdString()) / "library.db");
+            QCOMPARE(store.createLabel(LabelKind::Category, QStringLiteral("Travel")), 1);
+            QCOMPARE(store.createLabel(LabelKind::Tag, QStringLiteral("beach")), 2);
+            QCOMPARE(store.createLabel(LabelKind::Tag, QStringLiteral("sunset")), 3);
+        }
+        library_->start();
+        QQuickItem* hide = nullptr;
+        QTRY_VERIFY((hide = shown(view_->contentItem(), u"hideAll")) != nullptr);
+        QQuickItem* show = shown(view_->contentItem(), u"showAll");
+        QVERIFY(show);
+        const auto click = [this](const QQuickItem* button)
+        {
+            QTest::mouseClick(view_.get(), Qt::LeftButton, {},
+                              button->mapToScene(button->boundingRect().center()).toPoint());
+        };
+        QTest::qWait(200); // laid out
+        QVERIFY(hide->isEnabled());
+        QVERIFY(!show->isEnabled());
+        const double before = hide->mapToScene(QPointF()).y();
+        const QQuickItem* below = shown(view_->contentItem(), u"duplicatesEntry");
+        QVERIFY(below);
+        const double belowBefore = below->mapToScene(QPointF()).y();
+
+        // One by one first: then there is something for both to do.
+        model_->setLabelHidden(3, true);
+        QTRY_VERIFY(show->isEnabled());
+        QVERIFY(hide->isEnabled());
+
+        click(hide);
+        QCOMPARE(model_->hiddenLabels(), (QVariantList{qint64(1), qint64(2), qint64(3)}));
+        QVERIFY(!hide->isEnabled());
+        const QQuickItem* count = shown(view_->contentItem(), u"hiddenCount");
+        QVERIFY(count);
+        QCOMPARE(count->property("text").toString(), QStringLiteral("1 hidden"));
+        QTRY_VERIFY(!count->property("truncated").toBool());
+        QCOMPARE(hide->mapToScene(QPointF()).y(), before);
+        // Found on 2026-12-25: a row grew when its eye appeared, and moved everything below it.
+        QTest::qWait(200); // laid out
+        QCOMPARE(below->mapToScene(QPointF()).y(), belowBefore);
+
+        click(show);
+        QVERIFY(model_->hiddenLabels().isEmpty());
+        QVERIFY(hide->isEnabled());
+        QVERIFY(!show->isEnabled());
     }
 
     // Taking a category off a video updates its badge.

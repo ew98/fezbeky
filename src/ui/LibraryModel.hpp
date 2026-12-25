@@ -67,6 +67,8 @@ public:
     void setHiddenLabels(const QList<qint64>& labelIds);
     Q_INVOKABLE void setLabelHidden(qint64 labelId, bool hidden);
     Q_INVOKABLE void showAllLabels();
+    // Every category and tag there is now. One added later is shown.
+    Q_INVOKABLE void hideAllLabels();
     int hiddenCount() const;
     int currentRow() const;
     qint64 currentId() const;

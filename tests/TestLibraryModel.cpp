@@ -174,6 +174,33 @@ private slots:
         QCOMPARE(model.hiddenCount(), 0);
     }
 
+    void allLabelsAreHiddenAndShownAtOnce()
+    {
+        LibraryModel model;
+        model.hideAllLabels(); // before there is a library
+        QVERIFY(model.hiddenLabels().isEmpty());
+        const auto snapshot = library();
+        model.setSnapshot(snapshot);
+        int unlabelled = 0;
+        for (const TileData& tile : snapshot->videos)
+        {
+            unlabelled += tile.labelIds.isEmpty() ? 1 : 0;
+        }
+        QVERIFY(unlabelled > 0);
+        const int all = static_cast<int>(snapshot->videos.size());
+        QSignalSpy changed(&model, &LibraryModel::hiddenLabelsChanged);
+        model.setLabelHidden(kBeach, true); // one is hidden already
+        model.hideAllLabels();
+        QCOMPARE(model.hiddenLabels().size(), static_cast<qsizetype>(snapshot->labels.size()));
+        QCOMPARE(model.hiddenCount(), all - unlabelled);
+        const qsizetype times = changed.count();
+        model.hideAllLabels();
+        QCOMPARE(changed.count(), times); // nothing left to do
+        model.showAllLabels();
+        QVERIFY(model.hiddenLabels().isEmpty());
+        QCOMPARE(model.hiddenCount(), 0);
+    }
+
     void hiddenTagRemovesItsVideos()
     {
         LibraryModel model;

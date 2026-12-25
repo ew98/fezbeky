@@ -36,11 +36,16 @@ Rectangle {
         highlighted: sidebar.model.filterLabel === labelId
         focusPolicy: Qt.NoFocus
         leftPadding: 16
+        topPadding: 7
+        bottomPadding: 7
         onClicked: sidebar.choose(labelId)
 
         contentItem: RowLayout {
             Label {
                 Layout.fillWidth: true
+                // Room for the eye button, so that the row keeps its height when the button appears.
+                Layout.minimumHeight: 27
+                verticalAlignment: Text.AlignVCenter
                 text: entry.text
                 elide: Text.ElideRight
                 color: entry.labelHidden ? Theme.dim : Theme.text
@@ -84,6 +89,19 @@ Rectangle {
         }
     }
 
+    component SmallButton: Button {
+        flat: true
+        focusPolicy: Qt.NoFocus
+        font.pixelSize: 12
+        leftPadding: 8
+        rightPadding: 8
+        // No wider than its text, which leaves room for the number of hidden videos.
+        implicitWidth: implicitContentWidth + leftPadding + rightPadding
+        opacity: enabled ? 1 : 0.4
+        ToolTip.visible: hovered
+        ToolTip.delay: 700
+    }
+
     component Heading: Label {
         leftPadding: 16
         topPadding: 16
@@ -113,22 +131,36 @@ Rectangle {
                 count: sidebar.model.totalCount
             }
 
+            // Always here, so that the list doesn't move under the mouse when something is hidden.
             RowLayout {
-                visible: sidebar.model.hiddenCount > 0
+                id: hiding
+                visible: sidebar.library.labels.length > 0
                 width: parent.width
+                spacing: 0
+
+                readonly property var hiddenLabels: sidebar.model.hiddenLabels
+
                 Label {
+                    objectName: "hiddenCount"
                     Layout.fillWidth: true
                     leftPadding: 16
                     font.pixelSize: 12
                     color: Theme.dim
-                    text: sidebar.model.hiddenCount === 1 ? qsTr("1 video hidden")
-                                                          : qsTr("%1 videos hidden").arg(sidebar.model.hiddenCount)
+                    elide: Text.ElideRight
+                    text: sidebar.model.hiddenCount > 0 ? qsTr("%1 hidden").arg(sidebar.model.hiddenCount) : ""
                 }
-                Button {
-                    flat: true
-                    focusPolicy: Qt.NoFocus
-                    font.pixelSize: 12
+                SmallButton {
+                    objectName: "hideAll"
+                    enabled: sidebar.library.labels.some(label => hiding.hiddenLabels.indexOf(label.id) < 0)
+                    text: qsTr("Hide all")
+                    ToolTip.text: qsTr("Hide every category and tag. Videos without any stay visible.")
+                    onClicked: sidebar.model.hideAllLabels()
+                }
+                SmallButton {
+                    objectName: "showAll"
+                    enabled: hiding.hiddenLabels.length > 0
                     text: qsTr("Show all")
+                    ToolTip.text: qsTr("Show every category and tag again")
                     onClicked: sidebar.model.showAllLabels()
                 }
             }
