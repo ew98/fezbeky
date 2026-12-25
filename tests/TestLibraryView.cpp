@@ -85,6 +85,18 @@ private:
         return nullptr;
     }
 
+    static void collectShown(QQuickItem* item, QStringView name, QList<QQuickItem*>& found)
+    {
+        if (item->objectName() == name && item->isVisible())
+        {
+            found.append(item);
+        }
+        for (QQuickItem* child : item->childItems())
+        {
+            collectShown(child, name, found);
+        }
+    }
+
     static bool titleShown(const QQuickItem* item)
     {
         if (item->objectName() == u"fullTitle" && item->isVisible())
@@ -456,6 +468,52 @@ private slots:
         QVERIFY(model_->hiddenLabels().isEmpty());
         QVERIFY(hide->isEnabled());
         QVERIFY(!show->isEnabled());
+    }
+
+    // The counts end at one line, with the eyes in a column of their own to the right of them.
+    void countsAndEyesAreInStraightColumns()
+    {
+        {
+            LibraryStore store(std::filesystem::path(dir_.path().toStdString()) / "library.db");
+            store.createLabel(LabelKind::Category, QStringLiteral("Columns"));
+            store.createLabel(LabelKind::Tag,
+                              QStringLiteral("a tag with a name far too long for it"));
+        }
+        library_->start();
+        QTRY_VERIFY(shown(view_->contentItem(), u"hideAll"));
+        QTest::qWait(200); // laid out
+        const auto rightEdges = [this]
+        {
+            QList<QQuickItem*> counts;
+            collectShown(view_->contentItem(), u"count", counts);
+            QList<double> edges;
+            for (const QQuickItem* count : counts)
+            {
+                edges.append(count->mapToScene(QPointF(count->width(), 0)).x());
+            }
+            return edges;
+        };
+        const QList<double> before = rightEdges();
+        QVERIFY(before.size() >= 3); // "All videos" with 80, the others with 0
+        QCOMPARE(before.count(before[0]), before.size());
+
+        const auto labels = library_->property("labels").toList();
+        QList<qint64> ids;
+        for (const QVariant& label : labels)
+        {
+            ids.append(label.toMap().value(QStringLiteral("id")).toLongLong());
+        }
+        model_->setHiddenLabels(ids);
+        QTest::qWait(200);
+        QCOMPARE(rightEdges(), before);
+        QList<QQuickItem*> eyes;
+        collectShown(view_->contentItem(), u"eye", eyes);
+        QCOMPARE(eyes.size(), before.size() - 1);
+        for (const QQuickItem* eye : eyes)
+        {
+            QCOMPARE(eye->mapToScene(QPointF()).x(), eyes[0]->mapToScene(QPointF()).x());
+            QVERIFY(eye->mapToScene(QPointF()).x() >= before[0]);
+        }
     }
 
     // Taking a category off a video updates its badge.

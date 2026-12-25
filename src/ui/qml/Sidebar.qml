@@ -36,6 +36,7 @@ Rectangle {
         highlighted: sidebar.model.filterLabel === labelId
         focusPolicy: Qt.NoFocus
         leftPadding: 16
+        rightPadding: 6
         topPadding: 7
         bottomPadding: 7
         onClicked: sidebar.choose(labelId)
@@ -51,28 +52,35 @@ Rectangle {
                 color: entry.labelHidden ? Theme.dim : Theme.text
                 font.strikeout: entry.labelHidden
             }
-            ToolButton {
-                visible: entry.editable && (entry.hovered || hovered || entry.labelHidden)
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
-                padding: 4
-                focusPolicy: Qt.NoFocus
-                icon.source: entry.labelHidden ? "icons/eyeoff.svg" : "icons/eye.svg"
-                icon.width: 16
-                icon.height: 16
-                opacity: entry.labelHidden ? 1 : 0.7
-                Accessible.name: entry.labelHidden ? qsTr("Show “%1”").arg(entry.text)
-                                                   : qsTr("Hide “%1”").arg(entry.text)
-                ToolTip.visible: hovered
-                ToolTip.text: entry.labelHidden ? qsTr("Hidden. Click to show again.")
-                              : entry.category ? qsTr("Hide this category. Videos also in a shown category stay visible.")
-                                               : qsTr("Hide all videos with this tag")
-                onClicked: sidebar.model.setLabelHidden(entry.labelId, !entry.labelHidden)
-            }
             Label {
+                objectName: "count"
                 visible: entry.count >= 0
                 text: entry.count
                 color: Theme.dim
+            }
+            // Keeps its place without the eye, so that all counts end at the same line.
+            Item {
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+
+                ToolButton {
+                    objectName: "eye"
+                    anchors.fill: parent
+                    visible: entry.editable && (entry.hovered || hovered || entry.labelHidden)
+                    padding: 4
+                    focusPolicy: Qt.NoFocus
+                    icon.source: entry.labelHidden ? "icons/eyeoff.svg" : "icons/eye.svg"
+                    icon.width: 16
+                    icon.height: 16
+                    opacity: entry.labelHidden ? 1 : 0.7
+                    Accessible.name: entry.labelHidden ? qsTr("Show “%1”").arg(entry.text)
+                                                       : qsTr("Hide “%1”").arg(entry.text)
+                    ToolTip.visible: hovered
+                    ToolTip.text: entry.labelHidden ? qsTr("Hidden. Click to show again.")
+                                  : entry.category ? qsTr("Hide this category. Videos also in a shown category stay visible.")
+                                                   : qsTr("Hide all videos with this tag")
+                    onClicked: sidebar.model.setLabelHidden(entry.labelId, !entry.labelHidden)
+                }
             }
         }
 
