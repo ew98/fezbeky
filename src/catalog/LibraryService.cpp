@@ -4,7 +4,6 @@
 #include "core/PictureStrip.hpp"
 #include "db/LibraryStore.hpp"
 #include "db/UserDataBackup.hpp"
-#include "index/WorkerProtocol.hpp"
 #include "library/FolderPath.hpp"
 
 #include <QDateTime>
@@ -120,9 +119,19 @@ LibraryService::LibraryService(AppSettings* settings, LibraryWriter::Paths paths
                 qWarning("Library: %s", qPrintable(error));
             });
 
-    worker_.setConfiguration(
-        WorkerProtocol::configure(paths_.libraryDb, paths_.derivedDb, paths_.thumbnails));
-    connect(&worker_, &WorkerSupervisor::received, this, &LibraryService::handleWorker);
+    worker_.setConfiguration({.libraryDb = paths_.libraryDb,
+                              .derivedDb = paths_.derivedDb,
+                              .thumbnails = paths_.thumbnails});
+    connect(&worker_, &WorkerSupervisor::received, this,
+            [this](const WorkerProtocol::ToApp& received)
+            {
+                std::visit(
+                    [this](const auto& message)
+                    {
+                        handle(message);
+                    },
+                    received);
+            });
     connect(&worker_, &WorkerSupervisor::restarted, this,
             [this](const QString&)
             {
@@ -353,7 +362,7 @@ void LibraryService::addLabelsOf(std::int64_t fromVideo, std::int64_t toVideo)
 void LibraryService::look(std::int64_t job, const std::filesystem::path& file,
                           const std::vector<std::int64_t>& timesMs)
 {
-    worker_.send(WorkerProtocol::look(job, file, timesMs));
+    worker_.send(WorkerProtocol::Look{job, file, timesMs});
 }
 
 const std::filesystem::path& LibraryService::thumbnailFolder() const
@@ -465,7 +474,7 @@ void LibraryService::watchFolders()
     {
         folders.append(QFile::encodeName(folder));
     }
-    worker_.send(WorkerProtocol::watch(folders));
+    worker_.send(WorkerProtocol::Watch{folders});
 }
 
 void LibraryService::planned(const std::vector<ScanPlan>& plans,
@@ -511,12 +520,12 @@ void LibraryService::planned(const std::vector<ScanPlan>& plans,
     for (const ScanPlan& plan : plans)
     {
         scansRunning_.insert(plan.job);
-        worker_.send(WorkerProtocol::scan(plan.job, plan.volumeId, plan.mountPoint, plan.folder));
+        worker_.send(WorkerProtocol::Scan{plan.job, plan.volumeId, plan.mountPoint, plan.folder});
     }
     if (plans.empty() && fullSync)
     {
         // Nothing reachable to scan, but drives may have come back with videos to index.
-        worker_.send(WorkerProtocol::index(mounts_));
+        worker_.send(WorkerProtocol::Index{mounts_});
         if (std::exchange(checkingFolders_, false))
         {
             emit foldersChecked();
@@ -549,129 +558,120 @@ void LibraryService::scanSaved(std::int64_t job, const QHash<std::int64_t, QByte
         }
         requestSnapshot();
         indexing_ = true;
-        worker_.send(WorkerProtocol::index(mounts_));
+        worker_.send(WorkerProtocol::Index{mounts_});
     }
     setStatus();
 }
 
-void LibraryService::handleWorker(const QCborMap& message)
+void LibraryService::handle(const WorkerProtocol::Hello&)
 {
-    const QString type = message[QStringLiteral("type")].toString();
-    if (type == u"hello")
+    watchFolders();
+}
+
+void LibraryService::handle(const WorkerProtocol::Pong&)
+{
+    // Only for the supervisor, which doesn't pass it on.
+}
+
+void LibraryService::handle(const WorkerProtocol::Found& message)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, message]
+                              {
+                                  writer->apply(message.job, message.volumeId, message.entries);
+                              });
+}
+
+void LibraryService::handle(const WorkerProtocol::Scanned& message)
+{
+    QMetaObject::invokeMethod(writer_,
+                              [writer = writer_, message]
+                              {
+                                  writer->finish(message.job, message.volumeId, message.prefix,
+                                                 message.rootMissing, message.cancelled);
+                              });
+    for (const QByteArray& path : message.unreadable)
     {
-        watchFolders();
+        unreadableNext_.append(QFile::decodeName(path));
     }
-    else if (type == u"found")
+    if (message.rootMissing)
     {
-        QMetaObject::invokeMethod(
-            writer_,
-            [writer = writer_, job = message[QStringLiteral("job")].toInteger(),
-             volume = message[QStringLiteral("volume")].toInteger(),
-             entries = WorkerProtocol::decode(message[QStringLiteral("entries")].toArray())]
-            {
-                writer->apply(job, volume, entries);
-            });
+        // The folder went while it was watched: a full sync tells it from an unplugged drive.
+        QTimer::singleShot(1000, this, &LibraryService::sync);
     }
-    else if (type == u"scanned")
+    if (message.settling > 0)
     {
-        const std::int64_t job = message[QStringLiteral("job")].toInteger();
+        // Files still being copied are looked at again once they have settled.
+        QTimer::singleShot(8000, this, &LibraryService::sync);
+    }
+}
+
+void LibraryService::handle(const WorkerProtocol::Changed& message)
+{
+    for (const QByteArray& folder : message.folders)
+    {
         QMetaObject::invokeMethod(writer_,
-                                  [writer = writer_, job,
-                                   volume = message[QStringLiteral("volume")].toInteger(),
-                                   prefix = message[QStringLiteral("prefix")].toByteArray(),
-                                   missing = message[QStringLiteral("rootMissing")].toBool(),
-                                   cancelled = message[QStringLiteral("cancelled")].toBool()]
+                                  [writer = writer_, folder]
                                   {
-                                      writer->finish(job, volume, prefix, missing, cancelled);
+                                      writer->planFolder(folder);
                                   });
-        for (const QCborValue& path : message[QStringLiteral("unreadable")].toArray())
-        {
-            unreadableNext_.append(QFile::decodeName(path.toByteArray()));
-        }
-        if (message[QStringLiteral("rootMissing")].toBool())
-        {
-            // The folder went while it was watched: a full sync tells it from an unplugged drive.
-            QTimer::singleShot(1000, this, &LibraryService::sync);
-        }
-        if (message[QStringLiteral("settling")].toInteger() > 0)
-        {
-            // Files still being copied are looked at again once they have settled.
-            QTimer::singleShot(8000, this, &LibraryService::sync);
-        }
     }
-    else if (type == u"changed")
+}
+
+void LibraryService::handle(const WorkerProtocol::Indexing&)
+{
+    indexing_ = true;
+    setStatus();
+}
+
+void LibraryService::handle(const WorkerProtocol::Indexed& message)
+{
+    if (!message.ok)
     {
-        for (const QCborValue& folder : message[QStringLiteral("folders")].toArray())
-        {
-            QMetaObject::invokeMethod(writer_,
-                                      [writer = writer_, path = folder.toByteArray()]
-                                      {
-                                          writer->planFolder(path);
-                                      });
-        }
+        qWarning("Could not read %s: %s", message.file.constData(), qPrintable(message.error));
     }
-    else if (type == u"indexing")
+    requestSnapshot();
+}
+
+void LibraryService::handle(const WorkerProtocol::Stripping& message)
+{
+    if (indexing_ || message.left != stripsLeft_)
     {
-        indexing_ = true;
-        setStatus();
-    }
-    else if (type == u"looked")
-    {
-        std::vector<QByteArray> pictures;
-        for (const QCborValue& picture : message[QStringLiteral("pictures")].toArray())
-        {
-            pictures.push_back(picture.toByteArray());
-        }
-        emit looked(message[QStringLiteral("job")].toInteger(), pictures);
-    }
-    else if (type == u"stripping")
-    {
-        const int left = static_cast<int>(message[QStringLiteral("left")].toInteger());
-        if (indexing_ || left != stripsLeft_)
-        {
-            indexing_ = false;
-            stripsLeft_ = left;
-            setStatus();
-        }
-    }
-    else if (type == u"stripped")
-    {
-        const qint64 video = message[QStringLiteral("video")].toInteger();
-        if (message[QStringLiteral("ok")].toBool())
-        {
-            emit stripReady(video);
-        }
-        else
-        {
-            qWarning("No picture strip for %s: %s",
-                     message[QStringLiteral("file")].toByteArray().constData(),
-                     qPrintable(message[QStringLiteral("error")].toString()));
-        }
-    }
-    else if (type == u"indexed")
-    {
-        if (!message[QStringLiteral("ok")].toBool())
-        {
-            qWarning("Could not read %s: %s",
-                     message[QStringLiteral("file")].toByteArray().constData(),
-                     qPrintable(message[QStringLiteral("error")].toString()));
-        }
-        requestSnapshot();
-    }
-    else if (type == u"indexIdle")
-    {
-        const qint64 done = message[QStringLiteral("done")].toInteger();
-        const qint64 unreachable = message[QStringLiteral("unreachable")].toInteger();
-        if (done > 0 || unreachable > 0)
-        {
-            qInfo("Indexer: read %lld videos; skipped %lld whose drive is not connected", done,
-                  unreachable);
-        }
         indexing_ = false;
-        stripsLeft_ = 0;
-        requestSnapshot();
+        stripsLeft_ = message.left;
         setStatus();
     }
+}
+
+void LibraryService::handle(const WorkerProtocol::Stripped& message)
+{
+    if (message.ok)
+    {
+        emit stripReady(message.videoId);
+    }
+    else
+    {
+        qWarning("No picture strip for %s: %s", message.file.constData(),
+                 qPrintable(message.error));
+    }
+}
+
+void LibraryService::handle(const WorkerProtocol::IndexIdle& message)
+{
+    if (message.done > 0 || message.unreachable > 0)
+    {
+        qInfo("Indexer: read %d videos; skipped %d whose drive is not connected", message.done,
+              message.unreachable);
+    }
+    indexing_ = false;
+    stripsLeft_ = 0;
+    requestSnapshot();
+    setStatus();
+}
+
+void LibraryService::handle(const WorkerProtocol::Looked& message)
+{
+    emit looked(message.job, message.pictures);
 }
 
 QVariantList LibraryService::preview(qint64 videoId) const

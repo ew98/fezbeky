@@ -3,6 +3,8 @@
 
 #include "ipc/MessageFormat.hpp"
 
+#include <QCborArray>
+
 #include <concepts>
 #include <tuple>
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "index/WorkerProtocol.hpp"
 #include "ipc/MessageChannel.hpp"
 #include "worker/IndexTask.hpp"
 #include "worker/LookTask.hpp"
@@ -39,11 +40,17 @@ public:
     void folderChanged(const std::string& folder);
 
 private:
-    void handle(const QCborMap& message);
-    void configure(const QCborMap& message);
+    void receive(const QCborMap& map);
+    void handle(const WorkerProtocol::Configure& message);
+    void handle(const WorkerProtocol::Scan& message);
+    void handle(const WorkerProtocol::Index& message);
+    void handle(const WorkerProtocol::Pause& message);
+    void handle(const WorkerProtocol::Watch& message);
+    void handle(const WorkerProtocol::Look& message);
+    void handle(const WorkerProtocol::Ping& message);
+    void send(const WorkerProtocol::ToApp& message);
     void startNextScan();
     void startIndex();
-    void watch(const QCborArray& folders);
     void flushChanges();
 
     MessageChannel channel_;

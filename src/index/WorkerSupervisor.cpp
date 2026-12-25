@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "index/WorkerSupervisor.hpp"
 
-#include "index/WorkerProtocol.hpp"
-
 #include <QCoreApplication>
 
 #include <fcntl.h>
@@ -24,7 +22,7 @@ WorkerSupervisor::~WorkerSupervisor()
     stop();
 }
 
-void WorkerSupervisor::setConfiguration(const QCborMap& configure)
+void WorkerSupervisor::setConfiguration(const WorkerProtocol::Configure& configure)
 {
     configure_ = configure;
 }
@@ -61,11 +59,11 @@ qint64 WorkerSupervisor::processId() const
     return process_ ? process_->processId() : 0;
 }
 
-void WorkerSupervisor::send(const QCborMap& message)
+void WorkerSupervisor::send(const WorkerProtocol::ToWorker& message)
 {
     if (channel_)
     {
-        channel_->send(message);
+        channel_->send(WorkerProtocol::encode(message));
     }
 }
 
@@ -77,7 +75,7 @@ void WorkerSupervisor::setPaused(bool paused)
     }
     paused_ = paused;
     sinceFileStarted_.start(); // the pause isn't the file's fault
-    send(WorkerProtocol::pause(paused));
+    send(WorkerProtocol::Pause{paused});
 }
 
 void WorkerSupervisor::launch()
@@ -112,9 +110,9 @@ void WorkerSupervisor::launch()
             });
     channel_ = std::make_unique<MessageChannel>(std::move(ours));
     connect(channel_.get(), &MessageChannel::received, this,
-            [this](const QCborMap& message)
+            [this](const QCborMap& map)
             {
-                handle(message);
+                receive(map);
             });
     process_->start(program_, {QString::number(fd)});
     if (!channel_)
@@ -126,12 +124,12 @@ void WorkerSupervisor::launch()
     watchdog_.start();
     // A file left running counts against it only if the last worker died on its own, not when
     // the app stopped it.
-    QCborMap configure = configure_;
-    configure.insert(QStringLiteral("previousCrashed"), everStarted_);
-    channel_->send(configure);
+    WorkerProtocol::Configure configure = configure_;
+    configure.previousCrashed = everStarted_;
+    send(configure);
     if (paused_)
     {
-        channel_->send(WorkerProtocol::pause(true));
+        send(WorkerProtocol::Pause{true});
     }
     if (everStarted_)
     {
@@ -140,29 +138,45 @@ void WorkerSupervisor::launch()
     everStarted_ = true;
 }
 
-void WorkerSupervisor::handle(const QCborMap& message)
+void WorkerSupervisor::receive(const QCborMap& map)
 {
     unansweredChecks_ = 0;
-    const QString type = message[QStringLiteral("type")].toString();
-    if (type == u"pong")
+    const std::optional<WorkerProtocol::ToApp> message = WorkerProtocol::decodeToApp(map);
+    if (!message)
+    {
+        qWarning("The indexer sent an unknown message");
+        return;
+    }
+    if (std::holds_alternative<WorkerProtocol::Pong>(*message))
     {
         return;
     }
-    if (type == u"hello")
+    if (std::holds_alternative<WorkerProtocol::Hello>(*message))
     {
         delay_ = firstDelay_; // it started fine, so the next failure starts the backoff over
     }
-    else if (type == u"indexing" || type == u"stripping")
+    else if (const auto* indexing = std::get_if<WorkerProtocol::Indexing>(&*message))
     {
-        busyWithFile_ = true;
-        currentFile_ = message[QStringLiteral("file")].toByteArray();
-        sinceFileStarted_.start();
+        beganFile(indexing->file);
     }
-    else if (type == u"indexed" || type == u"stripped" || type == u"indexIdle")
+    else if (const auto* stripping = std::get_if<WorkerProtocol::Stripping>(&*message))
+    {
+        beganFile(stripping->file);
+    }
+    else if (std::holds_alternative<WorkerProtocol::Indexed>(*message) ||
+             std::holds_alternative<WorkerProtocol::Stripped>(*message) ||
+             std::holds_alternative<WorkerProtocol::IndexIdle>(*message))
     {
         busyWithFile_ = false;
     }
-    emit received(message);
+    emit received(*message);
+}
+
+void WorkerSupervisor::beganFile(const QByteArray& file)
+{
+    busyWithFile_ = true;
+    currentFile_ = file;
+    sinceFileStarted_.start();
 }
 
 void WorkerSupervisor::checkAlive()
@@ -181,7 +195,7 @@ void WorkerSupervisor::checkAlive()
     else if (channel_)
     {
         ++unansweredChecks_;
-        channel_->send({{QStringLiteral("type"), QStringLiteral("ping")}});
+        send(WorkerProtocol::Ping{});
     }
 }
 

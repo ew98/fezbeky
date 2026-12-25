@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "worker/WorkerHost.hpp"
 
-#include "index/WorkerProtocol.hpp"
-
-#include <QCborArray>
 #include <QCoreApplication>
 #include <QMetaObject>
 
@@ -39,9 +36,9 @@ private:
 WorkerHost::WorkerHost(UniqueFd socket) : channel_(std::move(socket))
 {
     connect(&channel_, &MessageChannel::received, this,
-            [this](const QCborMap& message)
+            [this](const QCborMap& map)
             {
-                handle(message);
+                receive(map);
             });
     connect(&channel_, &MessageChannel::closed, qApp, &QCoreApplication::quit);
     changeTimer_.setSingleShot(true);
@@ -53,7 +50,7 @@ WorkerHost::WorkerHost(UniqueFd socket) : channel_(std::move(socket))
     indexThread_.start(QThread::LowestPriority);
     lookThread_.setObjectName(QStringLiteral("look"));
     lookThread_.start(QThread::LowPriority);
-    channel_.send({{QStringLiteral("type"), QStringLiteral("hello")}});
+    send(WorkerProtocol::Hello{});
 }
 
 WorkerHost::~WorkerHost()
@@ -80,75 +77,82 @@ WorkerHost::~WorkerHost()
     lookThread_.wait();
 }
 
-void WorkerHost::handle(const QCborMap& message)
+void WorkerHost::send(const WorkerProtocol::ToApp& message)
 {
-    const QString type = message[QStringLiteral("type")].toString();
-    if (type == u"ping")
-    {
-        channel_.send({{QStringLiteral("type"), QStringLiteral("pong")}});
-    }
-    else if (type == u"configure")
-    {
-        configure(message);
-    }
-    else if (type == u"scan" && scanTask_)
-    {
-        ScanRequest request;
-        request.job = message[QStringLiteral("job")].toInteger();
-        request.volumeId = message[QStringLiteral("volume")].toInteger();
-        request.mountPoint = WorkerProtocol::path(message[QStringLiteral("mount")]);
-        request.folder = WorkerProtocol::path(message[QStringLiteral("folder")]);
-        scans_.push_back(std::move(request));
-        startNextScan();
-    }
-    else if (type == u"index" && indexTask_)
-    {
-        mounts_.clear();
-        for (const QCborValue& item : message[QStringLiteral("mounts")].toArray())
-        {
-            const QCborMap mount = item.toMap();
-            mounts_.insert(mount[QStringLiteral("volume")].toInteger(),
-                           mount[QStringLiteral("path")].toByteArray());
-        }
-        startIndex();
-    }
-    else if (type == u"look" && lookTask_)
-    {
-        const std::int64_t job = message[QStringLiteral("job")].toInteger();
-        std::vector<std::int64_t> times;
-        for (const QCborValue& time : message[QStringLiteral("times")].toArray())
-        {
-            times.push_back(time.toInteger());
-        }
-        lookTask_->expect(job);
-        QMetaObject::invokeMethod(lookTask_.get(),
-                                  [task = lookTask_.get(), job, times,
-                                   file = WorkerProtocol::path(message[QStringLiteral("file")])]
-                                  {
-                                      task->run(job, file, times);
-                                  });
-    }
-    else if (type == u"pause")
-    {
-        gate_.setPaused(message[QStringLiteral("on")].toBool());
-    }
-    else if (type == u"watch")
-    {
-        watch(message[QStringLiteral("folders")].toArray());
-    }
+    channel_.send(WorkerProtocol::encode(message));
 }
 
-void WorkerHost::configure(const QCborMap& message)
+void WorkerHost::receive(const QCborMap& map)
+{
+    const std::optional<WorkerProtocol::ToWorker> received = WorkerProtocol::decodeToWorker(map);
+    if (!received)
+    {
+        qWarning("The app sent an unknown message");
+        return;
+    }
+    std::visit(
+        [this](const auto& message)
+        {
+            handle(message);
+        },
+        *received);
+}
+
+void WorkerHost::handle(const WorkerProtocol::Ping&)
+{
+    send(WorkerProtocol::Pong{});
+}
+
+void WorkerHost::handle(const WorkerProtocol::Scan& message)
+{
+    if (!scanTask_)
+    {
+        return;
+    }
+    scans_.push_back({message.job, message.volumeId, message.mountPoint, message.folder});
+    startNextScan();
+}
+
+void WorkerHost::handle(const WorkerProtocol::Index& message)
+{
+    if (!indexTask_)
+    {
+        return;
+    }
+    mounts_ = message.mounts;
+    startIndex();
+}
+
+void WorkerHost::handle(const WorkerProtocol::Look& message)
+{
+    if (!lookTask_)
+    {
+        return;
+    }
+    lookTask_->expect(message.job);
+    QMetaObject::invokeMethod(lookTask_.get(),
+                              [task = lookTask_.get(), message]
+                              {
+                                  task->run(message.job, message.file, message.timesMs);
+                              });
+}
+
+void WorkerHost::handle(const WorkerProtocol::Pause& message)
+{
+    gate_.setPaused(message.on);
+}
+
+void WorkerHost::handle(const WorkerProtocol::Configure& message)
 {
     if (scanTask_)
     {
         return;
     }
     IndexTask::Paths paths;
-    paths.libraryDb = WorkerProtocol::path(message[QStringLiteral("library")]);
-    paths.derivedDb = WorkerProtocol::path(message[QStringLiteral("derived")]);
-    paths.thumbnails = WorkerProtocol::path(message[QStringLiteral("thumbnails")]);
-    paths.previousCrashed = message[QStringLiteral("previousCrashed")].toBool();
+    paths.libraryDb = message.libraryDb;
+    paths.derivedDb = message.derivedDb;
+    paths.thumbnails = message.thumbnails;
+    paths.previousCrashed = message.previousCrashed;
     scanTask_ = std::make_unique<ScanTask>(paths.libraryDb, gate_);
     indexTask_ = std::make_unique<IndexTask>(paths, gate_);
     scanTask_->moveToThread(&scanThread_);
@@ -158,23 +162,13 @@ void WorkerHost::configure(const QCborMap& message)
     connect(lookTask_.get(), &LookTask::looked, this,
             [this](std::int64_t job, const std::vector<QByteArray>& pictures)
             {
-                QCborArray list;
-                for (const QByteArray& picture : pictures)
-                {
-                    list.append(picture);
-                }
-                channel_.send({{QStringLiteral("type"), QStringLiteral("looked")},
-                               {QStringLiteral("job"), static_cast<qint64>(job)},
-                               {QStringLiteral("pictures"), list}});
+                send(WorkerProtocol::Looked{job, pictures});
             });
 
     connect(scanTask_.get(), &ScanTask::found, this,
             [this](std::int64_t job, std::int64_t volumeId, const std::vector<ScanEntry>& entries)
             {
-                channel_.send({{QStringLiteral("type"), QStringLiteral("found")},
-                               {QStringLiteral("job"), static_cast<qint64>(job)},
-                               {QStringLiteral("volume"), static_cast<qint64>(volumeId)},
-                               {QStringLiteral("entries"), WorkerProtocol::encode(entries)}});
+                send(WorkerProtocol::Found{job, volumeId, entries});
             });
     connect(scanTask_.get(), &ScanTask::finished, this,
             [this](std::int64_t job, std::int64_t volumeId, const QByteArray& prefix,
@@ -183,17 +177,16 @@ void WorkerHost::configure(const QCborMap& message)
             {
                 // Kept small: the full list is only for display. Found on 2026-12-24: with very
                 // long paths this was still too large, and the app waited for the scan forever.
-                const QCborArray paths = WorkerProtocol::parts(
+                const QList<QByteArray> shown = WorkerProtocol::parts(
                     unreadable.first(std::min<qsizetype>(unreadable.size(), 100)))[0];
-                channel_.send({{QStringLiteral("type"), QStringLiteral("scanned")},
-                               {QStringLiteral("job"), static_cast<qint64>(job)},
-                               {QStringLiteral("volume"), static_cast<qint64>(volumeId)},
-                               {QStringLiteral("prefix"), prefix},
-                               {QStringLiteral("unreadable"), paths},
-                               {QStringLiteral("unreadableCount"), unreadable.size()},
-                               {QStringLiteral("rootMissing"), rootMissing},
-                               {QStringLiteral("cancelled"), cancelled},
-                               {QStringLiteral("settling"), settling}});
+                send(WorkerProtocol::Scanned{.job = job,
+                                             .volumeId = volumeId,
+                                             .prefix = prefix,
+                                             .unreadable = shown,
+                                             .unreadableCount = unreadable.size(),
+                                             .rootMissing = rootMissing,
+                                             .cancelled = cancelled,
+                                             .settling = settling});
                 scanning_ = false;
                 startNextScan();
             });
@@ -201,36 +194,23 @@ void WorkerHost::configure(const QCborMap& message)
             [this](std::int64_t videoId, const QByteArray& file)
             {
                 indexedFile_ = file;
-                channel_.send({{QStringLiteral("type"), QStringLiteral("indexing")},
-                               {QStringLiteral("file"), file},
-                               {QStringLiteral("video"), static_cast<qint64>(videoId)}});
+                send(WorkerProtocol::Indexing{videoId, file});
             });
     connect(indexTask_.get(), &IndexTask::indexed, this,
             [this](std::int64_t videoId, bool ok, const QString& error)
             {
-                channel_.send({{QStringLiteral("type"), QStringLiteral("indexed")},
-                               {QStringLiteral("file"), indexedFile_},
-                               {QStringLiteral("video"), static_cast<qint64>(videoId)},
-                               {QStringLiteral("ok"), ok},
-                               {QStringLiteral("error"), error}});
+                send(WorkerProtocol::Indexed{videoId, indexedFile_, ok, error});
             });
     connect(indexTask_.get(), &IndexTask::stripping, this,
             [this](std::int64_t videoId, const QByteArray& file, int left)
             {
                 indexedFile_ = file;
-                channel_.send({{QStringLiteral("type"), QStringLiteral("stripping")},
-                               {QStringLiteral("file"), file},
-                               {QStringLiteral("video"), static_cast<qint64>(videoId)},
-                               {QStringLiteral("left"), left}});
+                send(WorkerProtocol::Stripping{videoId, file, left});
             });
     connect(indexTask_.get(), &IndexTask::stripped, this,
             [this](std::int64_t videoId, bool ok, const QString& error)
             {
-                channel_.send({{QStringLiteral("type"), QStringLiteral("stripped")},
-                               {QStringLiteral("file"), indexedFile_},
-                               {QStringLiteral("video"), static_cast<qint64>(videoId)},
-                               {QStringLiteral("ok"), ok},
-                               {QStringLiteral("error"), error}});
+                send(WorkerProtocol::Stripped{videoId, indexedFile_, ok, error});
             });
     connect(indexTask_.get(), &IndexTask::idle, this,
             [this](int recovered, int done, int unreachable)
@@ -242,10 +222,7 @@ void WorkerHost::configure(const QCborMap& message)
                     startIndex();
                     return;
                 }
-                channel_.send({{QStringLiteral("type"), QStringLiteral("indexIdle")},
-                               {QStringLiteral("recovered"), recovered},
-                               {QStringLiteral("done"), done},
-                               {QStringLiteral("unreachable"), unreachable}});
+                send(WorkerProtocol::IndexIdle{recovered, done, unreachable});
             });
 }
 
@@ -282,15 +259,15 @@ void WorkerHost::startIndex()
                               });
 }
 
-void WorkerHost::watch(const QCborArray& folders)
+void WorkerHost::handle(const WorkerProtocol::Watch& message)
 {
     watcher_.reset();
     listener_ = std::make_unique<FolderListener>(this);
     watcher_ = std::make_unique<efsw::FileWatcher>();
     watcher_->followSymlinks(false);
-    for (const QCborValue& folder : folders)
+    for (const QByteArray& folder : message.folders)
     {
-        const std::string path = folder.toByteArray().toStdString();
+        const std::string path = folder.toStdString();
         if (watcher_->addWatch(path, listener_.get(), true) < 0)
         {
             qWarning("Cannot watch %s; changes there are found by the periodic rescan",
@@ -327,10 +304,9 @@ void WorkerHost::flushChanges()
     changed_.clear();
     // Found on 2026-12-24: after a large copy the one message was too large and was dropped, so
     // these folders weren't noticed.
-    for (const QCborArray& part : WorkerProtocol::parts(folders))
+    for (const QList<QByteArray>& part : WorkerProtocol::parts(folders))
     {
-        channel_.send({{QStringLiteral("type"), QStringLiteral("changed")},
-                       {QStringLiteral("folders"), part}});
+        send(WorkerProtocol::Changed{part});
     }
 }
 

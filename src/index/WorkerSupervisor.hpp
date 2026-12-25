@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "index/WorkerProtocol.hpp"
 #include "ipc/MessageChannel.hpp"
 
 #include <QElapsedTimer>
@@ -24,11 +25,11 @@ public:
     ~WorkerSupervisor() override;
 
     // Sent first to every worker process this supervisor starts.
-    void setConfiguration(const QCborMap& configure);
+    void setConfiguration(const WorkerProtocol::Configure& configure);
     void start();
     void stop();
     // Dropped if the worker is not running; callers resend after restarted().
-    void send(const QCborMap& message);
+    void send(const WorkerProtocol::ToWorker& message);
     // While paused, the worker neither scans nor reads videos. It stops within moments and goes on
     // where it was. Remembered for the next worker process.
     void setPaused(bool paused);
@@ -39,18 +40,20 @@ public:
     void setRestartDelay(int firstMs, int maxMs);
 
 signals:
-    void received(const QCborMap& message);
+    // Everything but Pong.
+    void received(const fezbeky::WorkerProtocol::ToApp& message);
     // A new worker process is ready after the previous one died.
     void restarted(const QString& reason);
 
 private:
     void launch();
-    void handle(const QCborMap& message);
+    void receive(const QCborMap& map);
+    void beganFile(const QByteArray& file);
     void died(const QString& reason);
     void checkAlive();
 
     QString program_;
-    QCborMap configure_;
+    WorkerProtocol::Configure configure_;
     std::unique_ptr<QProcess> process_;
     std::unique_ptr<MessageChannel> channel_;
     QTimer watchdog_;

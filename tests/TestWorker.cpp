@@ -40,7 +40,17 @@ private:
     std::unique_ptr<WorkerSupervisor> worker_;
     std::int64_t volume_ = 0;
     std::int64_t nextJob_ = 1;
-    QList<QCborMap> messages_;
+    QList<WorkerProtocol::ToApp> messages_;
+
+    template <typename Message> static bool is(const WorkerProtocol::ToApp& message)
+    {
+        return std::holds_alternative<Message>(message);
+    }
+
+    static QByteArray bytes(const std::filesystem::path& path)
+    {
+        return QByteArray::fromStdString(path.native());
+    }
 
     std::filesystem::path dataPath(const char* name) const
     {
@@ -51,8 +61,8 @@ private:
     std::unique_ptr<WorkerSupervisor> secondWorker() const
     {
         auto worker = std::make_unique<WorkerSupervisor>(QStringLiteral(WORKER_PROGRAM));
-        worker->setConfiguration(WorkerProtocol::configure(
-            dataPath("library.db"), dataPath("second.db"), dataPath("thumbnails")));
+        worker->setConfiguration(
+            {dataPath("library.db"), dataPath("second.db"), dataPath("thumbnails")});
         worker->setRestartDelay(100, 1000);
         return worker;
     }
@@ -88,27 +98,21 @@ private:
         bool done = false;
         auto connection = connect(
             worker_.get(), &WorkerSupervisor::received, this,
-            [&](const QCborMap& message)
+            [&](const WorkerProtocol::ToApp& message)
             {
-                const QString type = message[QStringLiteral("type")].toString();
-                if (message[QStringLiteral("job")].toInteger() != job)
+                if (const auto* found = std::get_if<WorkerProtocol::Found>(&message);
+                    found && found->job == job)
                 {
-                    return;
+                    store_->applyScan(volume_, scanId, found->entries);
                 }
-                if (type == u"found")
+                else if (const auto* scanned = std::get_if<WorkerProtocol::Scanned>(&message);
+                         scanned && scanned->job == job)
                 {
-                    store_->applyScan(
-                        volume_, scanId,
-                        WorkerProtocol::decode(message[QStringLiteral("entries")].toArray()));
-                }
-                else if (type == u"scanned")
-                {
-                    store_->finishScan(volume_, message[QStringLiteral("prefix")].toByteArray(),
-                                       scanId);
+                    store_->finishScan(volume_, scanned->prefix, scanId);
                     done = true;
                 }
             });
-        worker_->send(WorkerProtocol::scan(job, volume_, root_, folder_));
+        worker_->send(WorkerProtocol::Scan{job, volume_, root_, folder_});
         QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
         disconnect(connection);
     }
@@ -116,18 +120,18 @@ private:
     // Whether the indexer has said that it has nothing left to do.
     static bool isIdle(const QSignalSpy& received)
     {
-        return std::any_of(
-            received.cbegin(), received.cend(),
-            [](const QList<QVariant>& args)
-            {
-                return args[0].value<QCborMap>()[QStringLiteral("type")].toString() == u"indexIdle";
-            });
+        return std::any_of(received.cbegin(), received.cend(),
+                           [](const QList<QVariant>& args)
+                           {
+                               return is<WorkerProtocol::IndexIdle>(
+                                   args[0].value<WorkerProtocol::ToApp>());
+                           });
     }
 
     void index()
     {
         QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
-        worker_->send(WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}}));
+        worker_->send(WorkerProtocol::Index{{{volume_, bytes(root_)}}});
         QTRY_VERIFY_WITH_TIMEOUT(isIdle(received), 60000);
     }
 
@@ -157,10 +161,10 @@ private slots:
         volume_ = store_->volumeId(QStringLiteral("test"), QStringLiteral("Test"));
         std::filesystem::create_directories(dataPath("thumbnails"));
         worker_ = std::make_unique<WorkerSupervisor>(QStringLiteral(WORKER_PROGRAM));
-        worker_->setConfiguration(WorkerProtocol::configure(
-            dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")));
+        worker_->setConfiguration(
+            {dataPath("library.db"), dataPath("derived.db"), dataPath("thumbnails")});
         connect(worker_.get(), &WorkerSupervisor::received, this,
-                [this](const QCborMap& message)
+                [this](const WorkerProtocol::ToApp& message)
                 {
                     messages_.append(message);
                 });
@@ -208,12 +212,12 @@ private slots:
     {
         bool strips = false;
         int made = 0;
-        for (const QCborMap& message : std::as_const(messages_))
+        for (const WorkerProtocol::ToApp& message : std::as_const(messages_))
         {
-            const QString type = message[QStringLiteral("type")].toString();
-            strips = strips || type == u"stripping";
-            QVERIFY(!(strips && type == u"indexing"));
-            made += type == u"stripped" && message[QStringLiteral("ok")].toBool() ? 1 : 0;
+            strips = strips || is<WorkerProtocol::Stripping>(message);
+            QVERIFY(!(strips && is<WorkerProtocol::Indexing>(message)));
+            const auto* stripped = std::get_if<WorkerProtocol::Stripped>(&message);
+            made += stripped && stripped->ok ? 1 : 0;
         }
         QCOMPARE(made, 2); // not for the broken file
         QFile strip(QFile::decodeName(
@@ -227,13 +231,13 @@ private slots:
     {
         const std::int64_t broken = videoAt("Videos/broken.mp4");
         bool reported = false;
-        for (const QCborMap& message : std::as_const(messages_))
+        for (const WorkerProtocol::ToApp& message : std::as_const(messages_))
         {
-            if (message[QStringLiteral("type")].toString() == u"indexed" &&
-                message[QStringLiteral("video")].toInteger() == broken)
+            const auto* indexed = std::get_if<WorkerProtocol::Indexed>(&message);
+            if (indexed && indexed->videoId == broken)
             {
-                QVERIFY(!message[QStringLiteral("ok")].toBool());
-                QVERIFY(!message[QStringLiteral("error")].toString().isEmpty());
+                QVERIFY(!indexed->ok);
+                QVERIFY(!indexed->error.isEmpty());
                 reported = true;
             }
         }
@@ -248,10 +252,10 @@ private slots:
     {
         messages_.clear();
         index();
-        for (const QCborMap& message : std::as_const(messages_))
+        for (const WorkerProtocol::ToApp& message : std::as_const(messages_))
         {
-            QVERIFY(message[QStringLiteral("type")].toString() != u"indexing");
-            QVERIFY(message[QStringLiteral("type")].toString() != u"stripping");
+            QVERIFY(!is<WorkerProtocol::Indexing>(message));
+            QVERIFY(!is<WorkerProtocol::Stripping>(message));
         }
     }
 
@@ -264,7 +268,7 @@ private slots:
             QVERIFY(
                 std::filesystem::remove(PictureStrip::file(dataPath("thumbnails"), videoAt(rel))));
         }
-        const QCborMap request = WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}});
+        const WorkerProtocol::Index request = WorkerProtocol::Index{{{volume_, bytes(root_)}}};
         QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
         worker_->send(request);
         worker_->send(request);
@@ -311,25 +315,25 @@ private slots:
         // Before it begins.
         messages_.clear();
         worker_->setPaused(true);
-        worker_->send(WorkerProtocol::index({{volume_, WorkerProtocol::bytes(root_)}}));
-        worker_->send(WorkerProtocol::scan(nextJob_++, volume_, root_, folder_));
+        worker_->send(WorkerProtocol::Index{{{volume_, bytes(root_)}}});
+        worker_->send(WorkerProtocol::Scan{nextJob_++, volume_, root_, folder_});
         QTest::qWait(1500);
-        for (const QCborMap& message : std::as_const(messages_))
+        for (const WorkerProtocol::ToApp& message : std::as_const(messages_))
         {
-            QVERIFY2(message[QStringLiteral("type")].toString() == u"changed", // the watcher
-                     qPrintable(QCborValue(message).toDiagnosticNotation()));
+            QVERIFY2(
+                is<WorkerProtocol::Changed>(message), // the watcher
+                qPrintable(QCborValue(WorkerProtocol::encode(message)).toDiagnosticNotation()));
         }
 
         // In the middle of the first strip.
-        const auto connection =
-            connect(worker_.get(), &WorkerSupervisor::received, this,
-                    [this](const QCborMap& message)
-                    {
-                        if (message[QStringLiteral("type")].toString() == u"stripping")
-                        {
-                            worker_->setPaused(true);
-                        }
-                    });
+        const auto connection = connect(worker_.get(), &WorkerSupervisor::received, this,
+                                        [this](const WorkerProtocol::ToApp& message)
+                                        {
+                                            if (is<WorkerProtocol::Stripping>(message))
+                                            {
+                                                worker_->setPaused(true);
+                                            }
+                                        });
         worker_->setPaused(false);
         QTest::qWait(3500); // past the time for one file, and the checks
         disconnect(connection);
@@ -345,20 +349,22 @@ private slots:
     void pauseHoldsForTheNextWorkerProcess()
     {
         const auto worker = secondWorker();
-        QStringList types;
+        bool ready = false;
+        bool scanned = false;
         connect(worker.get(), &WorkerSupervisor::received, this,
-                [&types](const QCborMap& message)
+                [&](const WorkerProtocol::ToApp& message)
                 {
-                    types.append(message[QStringLiteral("type")].toString());
+                    ready = ready || is<WorkerProtocol::Hello>(message);
+                    scanned = scanned || is<WorkerProtocol::Scanned>(message);
                 });
         worker->setPaused(true);
         worker->start();
-        worker->send(WorkerProtocol::scan(1, volume_, root_, folder_));
-        QTRY_VERIFY_WITH_TIMEOUT(types.contains(QStringLiteral("hello")), 10000);
+        worker->send(WorkerProtocol::Scan{1, volume_, root_, folder_});
+        QTRY_VERIFY_WITH_TIMEOUT(ready, 10000);
         QTest::qWait(700);
-        QVERIFY(!types.contains(QStringLiteral("scanned")));
+        QVERIFY(!scanned);
         worker->setPaused(false);
-        QTRY_VERIFY_WITH_TIMEOUT(types.contains(QStringLiteral("scanned")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(scanned, 10000);
     }
 
     void filesOfForgottenVideosAreRemoved()
@@ -392,7 +398,7 @@ private slots:
     void watcherReportsNewFiles()
     {
         QSignalSpy received(worker_.get(), &WorkerSupervisor::received);
-        worker_->send(WorkerProtocol::watch({WorkerProtocol::bytes(folder_)}));
+        worker_->send(WorkerProtocol::Watch{{bytes(folder_)}});
         QTest::qWait(300);
         std::filesystem::create_directories(folder_ / "New");
         std::ofstream(folder_ / "New/clip.mp4") << "x";
@@ -400,21 +406,10 @@ private slots:
             std::any_of(received.cbegin(), received.cend(),
                         [this](const QList<QVariant>& args)
                         {
-                            const QCborMap message = args[0].value<QCborMap>();
-                            if (message[QStringLiteral("type")].toString() != u"changed")
-                            {
-                                return false;
-                            }
-                            for (const QCborValue& folder :
-                                 message[QStringLiteral("folders")].toArray())
-                            {
-                                if (WorkerProtocol::path(folder) == folder_ / "New" ||
-                                    WorkerProtocol::path(folder) == folder_)
-                                {
-                                    return true;
-                                }
-                            }
-                            return false;
+                            const auto message = args[0].value<WorkerProtocol::ToApp>();
+                            const auto* changed = std::get_if<WorkerProtocol::Changed>(&message);
+                            return changed && (changed->folders.contains(bytes(folder_ / "New")) ||
+                                               changed->folders.contains(bytes(folder_)));
                         }),
             10000);
         std::filesystem::remove_all(folder_ / "New");
@@ -456,20 +451,19 @@ private slots:
         qsizetype found = 0;
         qint64 unreadable = -1;
         connect(worker.get(), &WorkerSupervisor::received, this,
-                [&](const QCborMap& message)
+                [&](const WorkerProtocol::ToApp& message)
                 {
-                    const QString type = message[QStringLiteral("type")].toString();
-                    if (type == u"found")
+                    if (const auto* some = std::get_if<WorkerProtocol::Found>(&message))
                     {
-                        found += message[QStringLiteral("entries")].toArray().size();
+                        found += static_cast<qsizetype>(some->entries.size());
                     }
-                    else if (type == u"scanned")
+                    else if (const auto* scanned = std::get_if<WorkerProtocol::Scanned>(&message))
                     {
-                        unreadable = message[QStringLiteral("unreadableCount")].toInteger();
+                        unreadable = scanned->unreadableCount;
                     }
                 });
         worker->start();
-        worker->send(WorkerProtocol::scan(1, volume_ + 1, root, root));
+        worker->send(WorkerProtocol::Scan{1, volume_ + 1, root, root});
         QTRY_VERIFY_WITH_TIMEOUT(unreadable >= 0, 10000);
         QCOMPARE(found, readable ? files : 0);
         QCOMPARE(unreadable, readable ? 0 : files);
@@ -492,22 +486,18 @@ private slots:
         const auto worker = secondWorker();
         QSet<QByteArray> told;
         connect(worker.get(), &WorkerSupervisor::received, this,
-                [&told](const QCborMap& message)
+                [&told](const WorkerProtocol::ToApp& message)
                 {
-                    if (message[QStringLiteral("type")].toString() == u"changed")
+                    if (const auto* changed = std::get_if<WorkerProtocol::Changed>(&message))
                     {
-                        for (const QCborValue& path : message[QStringLiteral("folders")].toArray())
-                        {
-                            told.insert(path.toByteArray());
-                        }
+                        told.unite(QSet(changed->folders.cbegin(), changed->folders.cend()));
                     }
                 });
         worker->start();
-        worker->send(WorkerProtocol::watch({WorkerProtocol::bytes(root)}));
+        worker->send(WorkerProtocol::Watch{{bytes(root)}});
         // Until it watches: a folder is told as soon as something in it changes.
         QTRY_VERIFY_WITH_TIMEOUT(
-            (std::ofstream(root / "first.mp4") << "x", told.contains(WorkerProtocol::bytes(root))),
-            10000);
+            (std::ofstream(root / "first.mp4") << "x", told.contains(bytes(root))), 10000);
         for (int i = 0; i < kFolders; ++i)
         {
             std::ofstream(folder(i) / "clip.mp4") << "x";

@@ -3,6 +3,7 @@
 
 #include "catalog/LibraryWriter.hpp"
 #include "core/AppSettings.hpp"
+#include "index/WorkerProtocol.hpp"
 #include "index/WorkerSupervisor.hpp"
 #include "library/DriveMonitor.hpp"
 
@@ -128,7 +129,17 @@ signals:
     void restoreFinished(bool ok, const QString& message);
 
 private:
-    void handleWorker(const QCborMap& message);
+    void handle(const WorkerProtocol::Hello& message);
+    void handle(const WorkerProtocol::Pong& message);
+    void handle(const WorkerProtocol::Found& message);
+    void handle(const WorkerProtocol::Scanned& message);
+    void handle(const WorkerProtocol::Changed& message);
+    void handle(const WorkerProtocol::Indexing& message);
+    void handle(const WorkerProtocol::Indexed& message);
+    void handle(const WorkerProtocol::Stripping& message);
+    void handle(const WorkerProtocol::Stripped& message);
+    void handle(const WorkerProtocol::IndexIdle& message);
+    void handle(const WorkerProtocol::Looked& message);
     void planned(const std::vector<ScanPlan>& plans, const QHash<std::int64_t, QByteArray>& mounts,
                  const QStringList& unreachable, const QStringList& notFound, bool fullSync);
     void scanSaved(std::int64_t job, const QHash<std::int64_t, QByteArray>& mounts);
