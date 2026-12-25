@@ -17,6 +17,7 @@ namespace fezbeky
 {
 
 class DerivedStore;
+class VideoReader;
 
 struct IndexCandidate
 {
@@ -69,8 +70,51 @@ signals:
     void idle(int recoveredCrashes, int done, int unreachable);
 
 private:
+    struct LibraryVideos
+    {
+        std::vector<IndexCandidate> present; // newest first
+        QSet<std::int64_t> known;            // also those whose drive isn't connected
+    };
+
+    struct Counts
+    {
+        int read = 0;
+        int unreachable = 0;
+    };
+
+    // What is still to be read from a video.
+    struct Needs
+    {
+        bool details = false;
+        bool poster = false;
+    };
+
+    LibraryVideos readLibrary() const;
+    static std::filesystem::path fileOf(const IndexCandidate& video, const QByteArray& mount);
+    std::filesystem::path posterFile(std::int64_t videoId) const;
+    static bool isPictureNeeded(DerivedStore& derived, const IndexCandidate& video,
+                                const QString& stage, const std::filesystem::path& picture,
+                                bool triedNow);
+
+    void readVideos(DerivedStore& derived, const std::vector<IndexCandidate>& videos,
+                    const QHash<std::int64_t, QByteArray>& mounts, Counts& counts);
+    void readVideo(DerivedStore& derived, const IndexCandidate& video,
+                   const std::filesystem::path& file, Needs needs);
+    // Returns why the video has no poster. Empty if it has one now, or if it has to wait.
+    QString makePoster(DerivedStore& derived, VideoReader& reader, std::int64_t videoId);
+    // Counts against the video only if its file is still there.
+    static void recordFailure(DerivedStore& derived, std::int64_t videoId, const QString& stage,
+                              const std::filesystem::path& file, const QString& error);
+
+    std::vector<IndexCandidate>
+    videosWithoutStrip(DerivedStore& derived, const std::vector<IndexCandidate>& videos,
+                       const QHash<std::int64_t, QByteArray>& mounts) const;
     void makeStrips(DerivedStore& derived, const std::vector<IndexCandidate>& videos,
                     const QHash<std::int64_t, QByteArray>& mounts);
+    // left: how many strips are still to be made, with this one.
+    void makeStrip(DerivedStore& derived, const IndexCandidate& video,
+                   const std::filesystem::path& file, int left);
+
     // False if the picture can't be saved, for example because the disk is full.
     bool savePicture(const std::filesystem::path& file, const QByteArray& bytes);
     void removeLeftovers(DerivedStore& derived, const QSet<std::int64_t>& videoIds) const;
