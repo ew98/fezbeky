@@ -62,7 +62,7 @@ Item {
             spacing: 0
 
             Sidebar {
-                Layout.preferredWidth: 220
+                Layout.preferredWidth: 264
                 Layout.fillHeight: true
                 library: view.library
                 model: view.model
